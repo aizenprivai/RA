@@ -102,15 +102,36 @@ def _verify_and_connect(host_url: str, timeout: float = 30.0) -> http.client.HTT
     return conn
 
 
-def _get_auth_header() -> str:
-    user = os.environ.get("XBOX_PORTAL_USER") or input("Device Portal username: ").strip()
+def _get_auth_header() -> str | None:
+    if "XBOX_PORTAL_USER" in os.environ:
+        user = os.environ["XBOX_PORTAL_USER"].strip()
+    else:
+        user = input("Device Portal username (press Enter if auth disabled): ").strip()
     if not user:
-        raise RuntimeError("Device Portal username cannot be empty.")
-    password = os.environ.get("XBOX_PORTAL_PASS") or getpass.getpass("Device Portal password: ")
-    # Microsoft Learn: prepend 'auto-' for standalone CLI clients so WDP bypasses CSRF cookie check.
-    api_user = user if user.startswith("auto-") else f"auto-{user}"
-    token = base64.b64encode(f"{api_user}:{password}".encode("utf-8")).decode("ascii")
+        return None
+    if "XBOX_PORTAL_PASS" in os.environ:
+        password = os.environ["XBOX_PORTAL_PASS"]
+    else:
+        password = getpass.getpass("Device Portal password: ")
+    token = base64.b64encode(f"{user}:{password}".encode("utf-8")).decode("ascii")
     return f"Basic {token}"
+
+
+def _parse_cookies_and_csrf(set_cookie_headers: list[str]) -> tuple[str | None, str | None]:
+    cookie_pairs: list[str] = []
+    csrf_token: str | None = None
+    for header in set_cookie_headers:
+        first_part = header.split(";", 1)[0].strip()
+        if "=" not in first_part:
+            continue
+        name, value = first_part.split("=", 1)
+        name = name.strip()
+        value = value.strip()
+        cookie_pairs.append(f"{name}={value}")
+        if name.lower() == "csrf-token":
+            csrf_token = urllib.parse.unquote(value.strip('"'))
+    cookie_header = "; ".join(cookie_pairs) if cookie_pairs else None
+    return cookie_header, csrf_token
 
 
 def _encode_multipart(files: list[tuple[str, pathlib.Path]]) -> tuple[bytes, str]:
@@ -133,22 +154,51 @@ def _request(
     host_url: str,
     method: str,
     path: str,
-    auth_header: str,
+    auth_header: str | None,
     body: bytes | None = None,
     content_type: str | None = None,
+    extra_headers: dict[str, str] | None = None,
     timeout: float = 60.0,
-) -> tuple[int, str]:
+) -> tuple[int, str, str, list[str]]:
     conn = _verify_and_connect(host_url, timeout=timeout)
     try:
-        headers = {"Authorization": auth_header}
+        headers: dict[str, str] = {}
+        if auth_header:
+            headers["Authorization"] = auth_header
         if content_type:
             headers["Content-Type"] = content_type
+        if extra_headers:
+            headers.update(extra_headers)
         conn.request(method, path, body=body, headers=headers)
         resp = conn.getresponse()
         raw = resp.read().decode("utf-8", errors="replace")
-        return resp.status, raw
+        cookies = resp.headers.get_all("Set-Cookie") or []
+        return resp.status, resp.reason or "", raw, cookies
     finally:
         conn.close()
+
+
+def _acquire_csrf_session(host_url: str, auth_header: str | None) -> dict[str, str]:
+    """Performs an initial GET to validate auth/connectivity and obtain CSRF cookies."""
+    status, reason, _body, set_cookies = _request(
+        host_url, "GET", "/api/os/machinename", auth_header, timeout=15.0
+    )
+    if status == 401:
+        raise RuntimeError(
+            "Authentication failed (HTTP 401). Check your Xbox Device Portal username/password, "
+            "or press Enter if auth is disabled."
+        )
+    if status >= 400:
+        raise RuntimeError(
+            f"Device Portal handshake failed (HTTP {status} {reason}). Check URL and Dev Mode status."
+        )
+    cookie_header, csrf_token = _parse_cookies_and_csrf(set_cookies)
+    headers: dict[str, str] = {}
+    if cookie_header:
+        headers["Cookie"] = cookie_header
+    if csrf_token:
+        headers["X-CSRF-Token"] = csrf_token
+    return headers
 
 
 def _resolve_host(cli_host: str | None) -> str:
@@ -188,8 +238,8 @@ def cmd_config(args: argparse.Namespace) -> int:
 def cmd_info(args: argparse.Namespace) -> int:
     host = _resolve_host(args.host)
     auth = _get_auth_header()
-    status, body = _request(host, "GET", "/api/os/machinename", auth)
-    print(f"GET /api/os/machinename -> HTTP {status}")
+    status, reason, body, _ = _request(host, "GET", "/api/os/machinename", auth)
+    print(f"GET /api/os/machinename -> HTTP {status} {reason}".rstrip())
     print(body)
     return 0 if status == 200 else 1
 
@@ -197,9 +247,9 @@ def cmd_info(args: argparse.Namespace) -> int:
 def cmd_apps(args: argparse.Namespace) -> int:
     host = _resolve_host(args.host)
     auth = _get_auth_header()
-    status, body = _request(host, "GET", "/api/app/packagemanager/packages", auth)
+    status, reason, body, _ = _request(host, "GET", "/api/app/packagemanager/packages", auth)
     if status != 200:
-        print(f"HTTP {status}: {body}", file=sys.stderr)
+        print(f"HTTP {status} {reason}: {body}".strip(), file=sys.stderr)
         return 1
     data = json.loads(body)
     packages = data.get("InstalledPackages", [])
@@ -229,27 +279,32 @@ def cmd_deploy(args: argparse.Namespace) -> int:
             if dep.is_file() and dep.suffix.lower() in (".appx", ".msix"):
                 files.append((dep.name, dep))
 
+    auth = _get_auth_header()
+    csrf_headers = _acquire_csrf_session(host, auth)
+
     print(f"Uploading {len(files)} file(s) to {host}...")
     body, ctype = _encode_multipart(files)
-    auth = _get_auth_header()
     query = urllib.parse.urlencode({"package": package_path.name})
-    status, resp = _request(
+    status, reason, resp, _ = _request(
         host,
         "POST",
         f"/api/app/packagemanager/package?{query}",
         auth,
         body=body,
         content_type=ctype,
+        extra_headers=csrf_headers,
         timeout=300.0,
     )
-    print(f"POST /api/app/packagemanager/package -> HTTP {status}")
+    print(f"POST /api/app/packagemanager/package -> HTTP {status} {reason}".rstrip())
     if status not in (200, 202, 204):
         print(resp, file=sys.stderr)
         return 1
 
     print("Polling installation status...")
     for attempt in range(1, 61):
-        st_code, st_body = _request(host, "GET", "/api/app/packagemanager/state", auth)
+        st_code, st_reason, st_body, _ = _request(
+            host, "GET", "/api/app/packagemanager/state", auth, extra_headers=csrf_headers
+        )
         if st_code == 200:
             print(f"Installation finished (attempt {attempt}): {st_body}")
             return 0
@@ -257,7 +312,7 @@ def cmd_deploy(args: argparse.Namespace) -> int:
             print(f"  [{attempt}/60] Installing...")
             time.sleep(2.0)
             continue
-        print(f"Unexpected state HTTP {st_code}: {st_body}", file=sys.stderr)
+        print(f"Unexpected state HTTP {st_code} {st_reason}: {st_body}", file=sys.stderr)
         return 1
 
     print("Timed out waiting for installation state.", file=sys.stderr)
@@ -267,26 +322,32 @@ def cmd_deploy(args: argparse.Namespace) -> int:
 def cmd_launch(args: argparse.Namespace) -> int:
     host = _resolve_host(args.host)
     auth = _get_auth_header()
+    csrf_headers = _acquire_csrf_session(host, auth)
     params = {"appid": base64.b64encode(args.appid.encode("utf-8")).decode("ascii")}
     if args.package:
         params["package"] = base64.b64encode(args.package.encode("utf-8")).decode("ascii")
     query = urllib.parse.urlencode(params)
-    status, body = _request(host, "POST", f"/api/taskmanager/app?{query}", auth)
-    print(f"POST /api/taskmanager/app -> HTTP {status} {body}")
+    status, reason, body, _ = _request(
+        host, "POST", f"/api/taskmanager/app?{query}", auth, extra_headers=csrf_headers
+    )
+    print(f"POST /api/taskmanager/app -> HTTP {status} {reason} {body}".strip())
     return 0 if status in (200, 204) else 1
 
 
 def cmd_stop(args: argparse.Namespace) -> int:
     host = _resolve_host(args.host)
     auth = _get_auth_header()
+    csrf_headers = _acquire_csrf_session(host, auth)
     query = urllib.parse.urlencode(
         {
             "package": base64.b64encode(args.package.encode("utf-8")).decode("ascii"),
             "forcestop": "yes",
         }
     )
-    status, body = _request(host, "DELETE", f"/api/taskmanager/app?{query}", auth)
-    print(f"DELETE /api/taskmanager/app -> HTTP {status} {body}")
+    status, reason, body, _ = _request(
+        host, "DELETE", f"/api/taskmanager/app?{query}", auth, extra_headers=csrf_headers
+    )
+    print(f"DELETE /api/taskmanager/app -> HTTP {status} {reason} {body}".strip())
     return 0 if status in (200, 204) else 1
 
 
