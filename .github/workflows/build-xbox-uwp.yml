@@ -1,0 +1,152 @@
+name: Build Xbox UWP Package (x64)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-xbox-x64:
+    name: Rust UWP DLL + Signed UWP MSIX (x64)
+    runs-on: windows-2022
+
+    env:
+      SOLUTION_PATH: XenonStudio.sln
+      RUST_CRATE_DIR: src/Core/xenon_core
+      NATIVE_OUT_DIR: src/UI/XenonStudio.Xbox/Native/x64
+      CERT_SUBJECT: CN=XENON-Studio-Dev
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust nightly with rust-src
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+
+      - name: Run xenon_core tests on Windows
+        working-directory: ${{ env.RUST_CRATE_DIR }}
+        run: cargo +nightly test --verbose
+
+      - name: Build xenon_core.dll for x86_64-uwp-windows-msvc
+        working-directory: ${{ env.RUST_CRATE_DIR }}
+        run: cargo +nightly build -Z build-std=std,panic_abort --target x86_64-uwp-windows-msvc --release
+
+      - name: Stage xenon_core.dll into UWP package root
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "${{ env.NATIVE_OUT_DIR }}" | Out-Null
+          $dll = "${{ env.RUST_CRATE_DIR }}/target/x86_64-uwp-windows-msvc/release/xenon_core.dll"
+          if (-not (Test-Path $dll)) {
+            throw "Expected compiled Rust UWP DLL not found at $dll"
+          }
+          Copy-Item -Path $dll -Destination "${{ env.NATIVE_OUT_DIR }}/xenon_core.dll" -Force
+          Get-Item "${{ env.NATIVE_OUT_DIR }}/xenon_core.dll" | Format-List Name, Length
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Restore UWP NuGet packages
+        run: msbuild ${{ env.SOLUTION_PATH }} /t:Restore /p:Configuration=Release /p:Platform=x64
+
+      - name: Prepare dev code-signing certificate (ephemeral or secret)
+        id: cert
+        shell: pwsh
+        env:
+          SECRET_PFX_B64: ${{ secrets.XENON_CERT_BASE64 }}
+          SECRET_PFX_PASS: ${{ secrets.XENON_CERT_PASSWORD }}
+        run: |
+          $pfxPath = Join-Path $env:RUNNER_TEMP "xenon_dev.pfx"
+          $cerPath = Join-Path $env:RUNNER_TEMP "xenon_dev.cer"
+          if ($env:SECRET_PFX_B64 -and $env:SECRET_PFX_PASS) {
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:SECRET_PFX_B64))
+            $pfxPass = $env:SECRET_PFX_PASS
+            $cert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($pfxPath, $pfxPass)
+            Export-Certificate -Cert $cert -FilePath $cerPath | Out-Null
+            Write-Host "Using repository signing certificate secret."
+          } else {
+            $randBytes = New-Object byte[] 24
+            [System.Security.Cryptography.RandomNumberGenerator]::Fill($randBytes)
+            $pfxPass = [Convert]::ToBase64String($randBytes)
+            $secPass = ConvertTo-SecureString -String $pfxPass -Force -AsPlainText
+            $cert = New-SelfSignedCertificate -Type CodeSigningCert `
+              -Subject "${{ env.CERT_SUBJECT }}" `
+              -KeyExportPolicy Exportable `
+              -KeySpec Signature `
+              -CertStoreLocation "Cert:\CurrentUser\My" `
+              -NotAfter (Get-Date).AddYears(2)
+            Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $secPass | Out-Null
+            Export-Certificate -Cert $cert -FilePath $cerPath | Out-Null
+            Write-Host "Generated ephemeral self-signed dev certificate for ${{ env.CERT_SUBJECT }}."
+          }
+          echo "::add-mask::$pfxPass"
+          "pfx_path=$pfxPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "cer_path=$cerPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "pfx_pass=$pfxPass" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Build and package signed UWP x64 sideload package
+        shell: pwsh
+        run: |
+          msbuild "${{ env.SOLUTION_PATH }}" `
+            /t:Rebuild `
+            /p:Configuration=Release `
+            /p:Platform=x64 `
+            /p:AppxBundle=Never `
+            /p:UapAppxPackageBuildMode=SideloadOnly `
+            /p:GenerateAppxPackageOnBuild=true `
+            /p:AppxPackageSigningEnabled=true `
+            /p:PackageCertificateKeyFile="${{ steps.cert.outputs.pfx_path }}" `
+            /p:PackageCertificatePassword="${{ steps.cert.outputs.pfx_pass }}"
+
+      - name: Collect Xbox sideload artifact and metadata
+        shell: pwsh
+        run: |
+          $dist = "dist/xbox-x64"
+          New-Item -ItemType Directory -Force -Path $dist | Out-Null
+          $pkgFiles = Get-ChildItem -Path "src/UI/XenonStudio.Xbox/AppPackages" -Recurse -Include *.msix,*.appx,*.msixbundle,*.appxbundle |
+            Where-Object { $_.FullName -notmatch "\\Dependencies\\" }
+          if (-not $pkgFiles) {
+            throw "No UWP package (.msix/.appx) generated in AppPackages."
+          }
+          foreach ($pkg in $pkgFiles) {
+            Copy-Item $pkg.FullName -Destination $dist -Force
+          }
+          $deps = Get-ChildItem -Path "src/UI/XenonStudio.Xbox/AppPackages" -Recurse -Directory -Filter "Dependencies" | Select-Object -First 1
+          if ($deps) {
+            $x64Deps = Join-Path $deps.FullName "x64"
+            if (Test-Path $x64Deps) {
+              New-Item -ItemType Directory -Force -Path "$dist/Dependencies/x64" | Out-Null
+              Copy-Item "$x64Deps/*" -Destination "$dist/Dependencies/x64" -Recurse -Force
+            }
+          }
+          Copy-Item "${{ steps.cert.outputs.cer_path }}" -Destination "$dist/XenonStudio-Dev.cer" -Force
+          $meta = @{
+            commit = "${{ github.sha }}"
+            ref = "${{ github.ref }}"
+            built_at_utc = (Get-Date).ToUniversalTime().ToString("o")
+            rust_target = "x86_64-uwp-windows-msvc"
+            uwp_platform = "x64"
+            configuration = "Release"
+            packages = @($pkgFiles | ForEach-Object { $_.Name })
+          } | ConvertTo-Json -Depth 4
+          Set-Content -Path "$dist/build-metadata.json" -Value $meta -Encoding UTF8
+
+      - name: Remove temporary signing key
+        if: always()
+        shell: pwsh
+        run: |
+          $pfx = "${{ steps.cert.outputs.pfx_path }}"
+          if ($pfx -and (Test-Path $pfx)) {
+            Remove-Item -Path $pfx -Force
+          }
+
+      - name: Upload Xbox x64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: XenonStudio-Xbox-x64
+          path: dist/xbox-x64
+          if-no-files-found: error
+          retention-days: 30

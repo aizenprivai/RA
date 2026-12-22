@@ -1,0 +1,57 @@
+# Rust
+target/
+**/*.rs.bk
+Cargo.lock
+
+# Visual Studio / MSBuild / UWP
+.vs/
+bin/
+obj/
+AppPackages/
+BundleArtifacts/
+Debug/
+Release/
+x64/
+x86/
+ARM/
+ARM64/
+*.user
+*.suo
+*.cache
+*.log
+*.tlog
+*.appx
+*.appxbundle
+*.msix
+*.msixbundle
+*.appxupload
+*.cer
+
+# Generated native binaries (copied by CI into UWP package)
+src/UI/XenonStudio.Xbox/Native/
+
+# Build output
+dist/
+
+# Signing keys & secrets — NEVER commit
+*.pfx
+*.p12
+*.key
+*.pem
+*.snk
+.env
+.env.*
+secrets.json
+device.json
+trusted_certs.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Termux / Android / OS
+.DS_Store
+Thumbs.db
+*~
+*.swp

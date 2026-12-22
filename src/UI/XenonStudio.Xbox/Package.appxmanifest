@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  IgnorableNamespaces="uap mp">
+
+  <Identity
+    Name="XENONStudio.Xbox"
+    Publisher="CN=XENON-Studio-Dev"
+    Version="0.1.0.0" />
+
+  <mp:PhoneIdentity PhoneProductId="b94f2a10-6c8e-4d1a-9f7b-2e5c8a3d1001" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
+
+  <Properties>
+    <DisplayName>XENON Studio</DisplayName>
+    <PublisherDisplayName>swa17448</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19041.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="fr-FR" />
+    <Resource Language="en-US" />
+  </Resources>
+
+  <Applications>
+    <Application Id="App" Executable="$targetnametoken$.exe" EntryPoint="XenonStudio.Xbox.App">
+      <uap:VisualElements
+        DisplayName="XENON Studio"
+        Square150x150Logo="Assets\Square150x150Logo.scale-200.png"
+        Square44x44Logo="Assets\Square44x44Logo.scale-200.png"
+        Description="Autonomous AI-powered development environment designed natively for Xbox Series S and X."
+        BackgroundColor="#0B0D12">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.scale-200.png" ShortName="XENON Studio" />
+        <uap:SplashScreen Image="Assets\SplashScreen.scale-200.png" BackgroundColor="#0B0D12" />
+      </uap:VisualElements>
+      <Extensions>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="xenon-source-files">
+            <uap:DisplayName>XENON Studio Source Files</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.rs</uap:FileType>
+              <uap:FileType>.cs</uap:FileType>
+              <uap:FileType>.xaml</uap:FileType>
+              <uap:FileType>.ts</uap:FileType>
+              <uap:FileType>.js</uap:FileType>
+              <uap:FileType>.py</uap:FileType>
+              <uap:FileType>.json</uap:FileType>
+              <uap:FileType>.md</uap:FileType>
+              <uap:FileType>.toml</uap:FileType>
+              <uap:FileType>.yml</uap:FileType>
+              <uap:FileType>.yaml</uap:FileType>
+              <uap:FileType>.txt</uap:FileType>
+              <uap:FileType>.zip</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <Capability Name="internetClient" />
+    <Capability Name="privateNetworkClientServer" />
+    <DeviceCapability Name="removableStorage" />
+  </Capabilities>
+</Package>

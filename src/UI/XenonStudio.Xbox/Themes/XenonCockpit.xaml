@@ -1,0 +1,115 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Xenon Cockpit Color Tokens -->
+    <Color x:Key="XenonBgBaseColor">#FF0B0D12</Color>
+    <Color x:Key="XenonBgPanelColor">#FF11141C</Color>
+    <Color x:Key="XenonBgElevatedColor">#FF171B26</Color>
+    <Color x:Key="XenonBorderSubtleColor">#14FFFFFF</Color>
+    <Color x:Key="XenonBorderStrongColor">#28FFFFFF</Color>
+    <Color x:Key="XenonAccentBlueColor">#FF38A1FF</Color>
+    <Color x:Key="XenonAccentVioletColor">#FFA371F7</Color>
+    <Color x:Key="XenonSuccessColor">#FF2DD4A3</Color>
+    <Color x:Key="XenonWarningColor">#FFF5B041</Color>
+    <Color x:Key="XenonDangerColor">#FFF2636F</Color>
+    <Color x:Key="XenonTextPrimaryColor">#FFE8ECF4</Color>
+    <Color x:Key="XenonTextSecondaryColor">#FF96A0B5</Color>
+    <Color x:Key="XenonTextMutedColor">#FF636E84</Color>
+
+    <!-- Solid Brushes -->
+    <SolidColorBrush x:Key="XenonBgBaseBrush" Color="{StaticResource XenonBgBaseColor}" />
+    <SolidColorBrush x:Key="XenonBgPanelBrush" Color="{StaticResource XenonBgPanelColor}" />
+    <SolidColorBrush x:Key="XenonBgElevatedBrush" Color="{StaticResource XenonBgElevatedColor}" />
+    <SolidColorBrush x:Key="XenonBorderSubtleBrush" Color="{StaticResource XenonBorderSubtleColor}" />
+    <SolidColorBrush x:Key="XenonBorderStrongBrush" Color="{StaticResource XenonBorderStrongColor}" />
+    <SolidColorBrush x:Key="XenonAccentBlueBrush" Color="{StaticResource XenonAccentBlueColor}" />
+    <SolidColorBrush x:Key="XenonAccentVioletBrush" Color="{StaticResource XenonAccentVioletColor}" />
+    <SolidColorBrush x:Key="XenonSuccessBrush" Color="{StaticResource XenonSuccessColor}" />
+    <SolidColorBrush x:Key="XenonWarningBrush" Color="{StaticResource XenonWarningColor}" />
+    <SolidColorBrush x:Key="XenonDangerBrush" Color="{StaticResource XenonDangerColor}" />
+    <SolidColorBrush x:Key="XenonTextPrimaryBrush" Color="{StaticResource XenonTextPrimaryColor}" />
+    <SolidColorBrush x:Key="XenonTextSecondaryBrush" Color="{StaticResource XenonTextSecondaryColor}" />
+    <SolidColorBrush x:Key="XenonTextMutedBrush" Color="{StaticResource XenonTextMutedColor}" />
+
+    <!-- Controlled Acrylic Translucency with Solid Fallback -->
+    <AcrylicBrush x:Key="XenonPanelAcrylicBrush"
+                  BackgroundSource="Backdrop"
+                  TintColor="#11141C"
+                  TintOpacity="0.86"
+                  FallbackColor="#11141C" />
+
+    <AcrylicBrush x:Key="XenonOverlayAcrylicBrush"
+                  BackgroundSource="Backdrop"
+                  TintColor="#171B26"
+                  TintOpacity="0.92"
+                  FallbackColor="#171B26" />
+
+    <!-- High-visibility Xbox XYFocus Brushes -->
+    <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="#FF38A1FF" />
+    <SolidColorBrush x:Key="SystemControlFocusVisualSecondaryBrush" Color="#FF0B0D12" />
+
+    <!-- Button Styles (Snappy Cockpit Precision) -->
+    <Style x:Key="XenonRailButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource XenonTextSecondaryBrush}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="10,10" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="FocusVisualPrimaryThickness" Value="2" />
+        <Setter Property="FocusVisualMargin" Value="-2" />
+    </Style>
+
+    <Style x:Key="XenonPrimaryButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="#2438A1FF" />
+        <Setter Property="Foreground" Value="{StaticResource XenonTextPrimaryBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource XenonAccentBlueBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="16,9" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="FocusVisualPrimaryThickness" Value="2" />
+    </Style>
+
+    <Style x:Key="XenonGhostButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="{StaticResource XenonBgElevatedBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource XenonTextPrimaryBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource XenonBorderSubtleBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="14,8" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FocusVisualPrimaryThickness" Value="2" />
+    </Style>
+
+    <Style x:Key="XenonTabButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource XenonTextSecondaryBrush}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0,0,0,2" />
+        <Setter Property="CornerRadius" Value="0" />
+        <Setter Property="Padding" Value="14,8" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FocusVisualPrimaryThickness" Value="2" />
+    </Style>
+
+    <Style x:Key="XenonCardBorderStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource XenonBgElevatedBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource XenonBorderSubtleBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Padding" Value="18,16" />
+    </Style>
+
+    <Style x:Key="XenonAgentPillStyle" TargetType="Border">
+        <Setter Property="Background" Value="#1FA371F7" />
+        <Setter Property="BorderBrush" Value="#48A371F7" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="12" />
+        <Setter Property="Padding" Value="10,4" />
+    </Style>
+</ResourceDictionary>

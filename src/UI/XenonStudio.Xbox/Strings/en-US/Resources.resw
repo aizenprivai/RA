@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="AppTitle" xml:space="preserve">
+    <value>XENON Studio</value>
+  </data>
+  <data name="WorkspaceBadge" xml:space="preserve">
+    <value>XENON-Studio · main</value>
+  </data>
+  <data name="GeminiStatusOffline" xml:space="preserve">
+    <value>Gemini · Offline</value>
+  </data>
+  <data name="NavHome" xml:space="preserve">
+    <value>AI Center</value>
+  </data>
+  <data name="NavCode" xml:space="preserve">
+    <value>Code Studio</value>
+  </data>
+  <data name="NavTerminal" xml:space="preserve">
+    <value>Terminal</value>
+  </data>
+  <data name="NavDiagnostics" xml:space="preserve">
+    <value>Diagnostics</value>
+  </data>
+  <data name="TabCockpit" xml:space="preserve">
+    <value>Phase 1 Validation</value>
+  </data>
+  <data name="TabTerminal" xml:space="preserve">
+    <value>Internal Terminal</value>
+  </data>
+  <data name="TabCodePreview" xml:space="preserve">
+    <value>Code Studio</value>
+  </data>
+  <data name="HeroTitle" xml:space="preserve">
+    <value>Xbox Validation Cockpit</value>
+  </data>
+  <data name="HeroSubtitle" xml:space="preserve">
+    <value>Autonomous AI IDE for Xbox Series S/X — native Rust core engine + UWP WinUI 2.8 shell with zero required PC.</value>
+  </data>
+  <data name="RunHealthCheckBtn" xml:space="preserve">
+    <value>Re-run local checks</value>
+  </data>
+  <data name="ToggleContextBtn" xml:space="preserve">
+    <value>Context panel</value>
+  </data>
+  <data name="CardDeviceFamily" xml:space="preserve">
+    <value>Runtime platform</value>
+  </data>
+  <data name="CardLocalStorage" xml:space="preserve">
+    <value>LocalFolder storage</value>
+  </data>
+  <data name="CardVault" xml:space="preserve">
+    <value>PasswordVault</value>
+  </data>
+  <data name="CardRustCore" xml:space="preserve">
+    <value>xenon_core.dll engine</value>
+  </data>
+  <data name="StatusOk" xml:space="preserve">
+    <value>OK</value>
+  </data>
+  <data name="StatusWarn" xml:space="preserve">
+    <value>Warning</value>
+  </data>
+  <data name="StatusPending" xml:space="preserve">
+    <value>Pending</value>
+  </data>
+  <data name="TerminalPlaceholder" xml:space="preserve">
+    <value>Enter an internal command (help, pwd, ls, project info, diagnostics)...</value>
+  </data>
+  <data name="TerminalRunBtn" xml:space="preserve">
+    <value>Run</value>
+  </data>
+  <data name="ContextPanelTitle" xml:space="preserve">
+    <value>Plan &amp; Context</value>
+  </data>
+  <data name="ContextStep1" xml:space="preserve">
+    <value>Rust UWP x64 validation</value>
+  </data>
+  <data name="ContextStep2" xml:space="preserve">
+    <value>Xenon Cockpit WinUI 2 shell</value>
+  </data>
+  <data name="ContextStep3" xml:space="preserve">
+    <value>GitHub Actions workflow</value>
+  </data>
+  <data name="ContextStep4" xml:space="preserve">
+    <value>Device Portal deployment</value>
+  </data>
+  <data name="SandboxNoticeTitle" xml:space="preserve">
+    <value>Xbox sandbox limits</value>
+  </data>
+  <data name="SandboxNoticeBody" xml:space="preserve">
+    <value>broadFileSystemAccess and local OS compilers are disabled on Xbox. Builds run in GitHub Actions and files live in LocalFolder / USB.</value>
+  </data>
+  <data name="PaletteTitle" xml:space="preserve">
+    <value>Command Palette</value>
+  </data>
+  <data name="RadialTitle" xml:space="preserve">
+    <value>Quick Actions</value>
+  </data>
+  <data name="RadialClose" xml:space="preserve">
+    <value>Close [B]</value>
+  </data>
+  <data name="CodePreviewTitle" xml:space="preserve">
+    <value>Code Studio Preview (opened on demand)</value>
+  </data>
+  <data name="ControllerLegend" xml:space="preserve">
+    <value>[L-Stick / D-Pad] Navigate   ·   [LB / RB] Tabs   ·   [Y] Palette   ·   [Menu] Radial   ·   [A] Confirm   ·   [B] Close</value>
+  </data>
+</root>
