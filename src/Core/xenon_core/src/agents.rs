@@ -247,12 +247,13 @@ impl AgentRegistry {
     }
 
     /// Registers a new custom agent (e.g., created dynamically when requested via AI).
-    pub fn create_custom_agent(
-        &mut self,
-        req: CustomAgentRequest,
-    ) -> Result<AgentProfile, String> {
+    pub fn create_custom_agent(&mut self, req: CustomAgentRequest) -> Result<AgentProfile, String> {
         let id = req.id.trim().to_ascii_lowercase();
-        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        if id.is_empty()
+            || !id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
             return Err("Custom agent id must be alphanumeric with '-' or '_'".to_string());
         }
         if self.agents.iter().any(|a| a.id == id) {

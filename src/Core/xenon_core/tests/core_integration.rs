@@ -4,7 +4,7 @@ use xenon_core::dispatch_command;
 fn dispatch_health_check_succeeds() {
     let raw = dispatch_command(r#"{"command":"health_check","payload":{}}"#);
     let parsed: serde_json::Value = serde_json::from_str(&raw).expect("valid json");
-    assert_eq!(parsed["ok"], true);
+    assert_eq!(parsed["ok"], true, "health check failed: {}", parsed);
     assert_eq!(parsed["checks"].as_array().unwrap().len(), 6);
 }
 

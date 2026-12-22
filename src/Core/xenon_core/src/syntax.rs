@@ -25,9 +25,15 @@ pub struct Token {
 /// Tokenizes `source` into exact UTF-8 byte spans for the requested `language`.
 pub fn tokenize(language: &str, source: &str) -> Vec<Token> {
     let lang = language.to_ascii_lowercase();
-    let hash_comments = matches!(lang.as_str(), "python" | "py" | "toml" | "yaml" | "yml" | "sh");
+    let hash_comments = matches!(
+        lang.as_str(),
+        "python" | "py" | "toml" | "yaml" | "yml" | "sh"
+    );
     let slash_comments = !hash_comments
-        && !matches!(lang.as_str(), "html" | "xml" | "xaml" | "markdown" | "md" | "plain");
+        && !matches!(
+            lang.as_str(),
+            "html" | "xml" | "xaml" | "markdown" | "md" | "plain"
+        );
     let xml_comments = matches!(lang.as_str(), "html" | "xml" | "xaml");
     let keywords = keywords_for(&lang);
 
@@ -204,17 +210,90 @@ fn keywords_for(lang: &str) -> &'static [&'static str] {
             "trait", "true", "type", "unsafe", "use", "where", "while",
         ],
         "csharp" | "cs" | "c#" => &[
-            "abstract", "async", "await", "bool", "break", "case", "catch", "class", "const",
-            "continue", "default", "else", "enum", "false", "finally", "for", "foreach", "if",
-            "in", "int", "interface", "internal", "is", "namespace", "new", "null", "override",
-            "private", "protected", "public", "readonly", "return", "sealed", "static", "string",
-            "struct", "switch", "this", "throw", "true", "try", "using", "var", "void", "while",
+            "abstract",
+            "async",
+            "await",
+            "bool",
+            "break",
+            "case",
+            "catch",
+            "class",
+            "const",
+            "continue",
+            "default",
+            "else",
+            "enum",
+            "false",
+            "finally",
+            "for",
+            "foreach",
+            "if",
+            "in",
+            "int",
+            "interface",
+            "internal",
+            "is",
+            "namespace",
+            "new",
+            "null",
+            "override",
+            "private",
+            "protected",
+            "public",
+            "readonly",
+            "return",
+            "sealed",
+            "static",
+            "string",
+            "struct",
+            "switch",
+            "this",
+            "throw",
+            "true",
+            "try",
+            "using",
+            "var",
+            "void",
+            "while",
         ],
         "javascript" | "js" | "typescript" | "ts" => &[
-            "async", "await", "break", "case", "catch", "class", "const", "continue", "default",
-            "else", "export", "extends", "false", "finally", "for", "from", "function", "if",
-            "import", "in", "interface", "let", "new", "null", "of", "return", "static", "switch",
-            "this", "throw", "true", "try", "type", "typeof", "undefined", "var", "while",
+            "async",
+            "await",
+            "break",
+            "case",
+            "catch",
+            "class",
+            "const",
+            "continue",
+            "default",
+            "else",
+            "export",
+            "extends",
+            "false",
+            "finally",
+            "for",
+            "from",
+            "function",
+            "if",
+            "import",
+            "in",
+            "interface",
+            "let",
+            "new",
+            "null",
+            "of",
+            "return",
+            "static",
+            "switch",
+            "this",
+            "throw",
+            "true",
+            "try",
+            "type",
+            "typeof",
+            "undefined",
+            "var",
+            "while",
         ],
         "python" | "py" => &[
             "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "elif",
@@ -224,8 +303,19 @@ fn keywords_for(lang: &str) -> &'static [&'static str] {
         ],
         "json" => &["true", "false", "null"],
         "css" => &[
-            "color", "background", "display", "flex", "grid", "margin", "padding", "border",
-            "font", "width", "height", "position", "important",
+            "color",
+            "background",
+            "display",
+            "flex",
+            "grid",
+            "margin",
+            "padding",
+            "border",
+            "font",
+            "width",
+            "height",
+            "position",
+            "important",
         ],
         _ => &[],
     }
@@ -241,8 +331,12 @@ mod tests {
         let tokens = tokenize("rust", src);
         let total_len: usize = tokens.iter().map(|t| t.len).sum();
         assert_eq!(total_len, src.len());
-        assert!(tokens.iter().any(|t| t.kind == TokenKind::Keyword && &src[t.start..t.start + t.len] == "pub"));
-        assert!(tokens.iter().any(|t| t.kind == TokenKind::Number && &src[t.start..t.start + t.len] == "42"));
+        assert!(tokens
+            .iter()
+            .any(|t| t.kind == TokenKind::Keyword && &src[t.start..t.start + t.len] == "pub"));
+        assert!(tokens
+            .iter()
+            .any(|t| t.kind == TokenKind::Number && &src[t.start..t.start + t.len] == "42"));
         assert!(tokens.iter().any(|t| t.kind == TokenKind::Comment));
     }
 
@@ -250,7 +344,9 @@ mod tests {
     fn tokenizes_python_strings_and_comments() {
         let src = "def hi():\n    return \"xenon\" # greet";
         let tokens = tokenize("python", src);
-        assert!(tokens.iter().any(|t| t.kind == TokenKind::Keyword && &src[t.start..t.start + t.len] == "def"));
+        assert!(tokens
+            .iter()
+            .any(|t| t.kind == TokenKind::Keyword && &src[t.start..t.start + t.len] == "def"));
         assert!(tokens.iter().any(|t| t.kind == TokenKind::StringLiteral));
         assert!(tokens.iter().any(|t| t.kind == TokenKind::Comment));
     }
@@ -260,6 +356,8 @@ mod tests {
         let src = "<!-- Xenon Cockpit -->\n<Grid />";
         let tokens = tokenize("xaml", src);
         assert_eq!(tokens[0].kind, TokenKind::Comment);
-        assert!(tokens.iter().any(|t| t.kind == TokenKind::TypeName && &src[t.start..t.start + t.len] == "Grid"));
+        assert!(tokens
+            .iter()
+            .any(|t| t.kind == TokenKind::TypeName && &src[t.start..t.start + t.len] == "Grid"));
     }
 }

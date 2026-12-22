@@ -115,7 +115,10 @@ mod tests {
     #[test]
     fn enforces_safe_defaults_and_session_grants() {
         let mut policy = PermissionPolicy::new();
-        assert_eq!(policy.evaluate(PermissionKind::ReadFile, "README.md"), Decision::Allow);
+        assert_eq!(
+            policy.evaluate(PermissionKind::ReadFile, "README.md"),
+            Decision::Allow
+        );
         assert_eq!(
             policy.evaluate(PermissionKind::ModifyFile, "src/lib.rs"),
             Decision::RequireApproval
@@ -126,10 +129,16 @@ mod tests {
         );
 
         policy.record_user_choice(PermissionKind::ModifyFile, ApprovalChoice::AllowSession);
-        assert_eq!(policy.evaluate(PermissionKind::ModifyFile, "src/lib.rs"), Decision::Allow);
+        assert_eq!(
+            policy.evaluate(PermissionKind::ModifyFile, "src/lib.rs"),
+            Decision::Allow
+        );
 
         // Even session grant must not expose raw credentials to agents.
-        policy.record_user_choice(PermissionKind::CredentialAccess, ApprovalChoice::AllowSession);
+        policy.record_user_choice(
+            PermissionKind::CredentialAccess,
+            ApprovalChoice::AllowSession,
+        );
         assert_eq!(
             policy.evaluate(PermissionKind::CredentialAccess, "gemini_key"),
             Decision::Deny

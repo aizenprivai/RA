@@ -35,11 +35,18 @@ pub fn run_health_check() -> Value {
     let mut checks = Vec::new();
 
     // 1. Diff engine
-    let diff_res = diff::compute_diff("fn main() {}\n", "fn main() {\n    println!(\"ok\");\n}\n", 2);
+    let diff_res = diff::compute_diff(
+        "fn main() {}\n",
+        "fn main() {\n    println!(\"ok\");\n}\n",
+        2,
+    );
     checks.push(HealthSubsystem {
         name: "diff",
-        ok: diff_res.stats.added == 2 && diff_res.stats.removed == 0,
-        detail: format!("+{} -{} lines", diff_res.stats.added, diff_res.stats.removed),
+        ok: diff_res.stats.added == 3 && diff_res.stats.removed == 1,
+        detail: format!(
+            "+{} -{} lines",
+            diff_res.stats.added, diff_res.stats.removed
+        ),
     });
 
     // 2. Syntax tokenizer
@@ -58,7 +65,8 @@ pub fn run_health_check() -> Value {
     let del_dec = perm.evaluate(permissions::PermissionKind::DeleteFile, "src/main.rs");
     checks.push(HealthSubsystem {
         name: "permissions",
-        ok: read_dec == permissions::Decision::Allow && del_dec == permissions::Decision::RequireApproval,
+        ok: read_dec == permissions::Decision::Allow
+            && del_dec == permissions::Decision::RequireApproval,
         detail: "default-safe read / gated destructive".to_string(),
     });
 
@@ -97,7 +105,10 @@ pub fn run_health_check() -> Value {
     checks.push(HealthSubsystem {
         name: "context",
         ok: ctx_res.included.len() == 1 && ctx_res.used_tokens <= 512,
-        detail: format!("{}/{} tokens used", ctx_res.used_tokens, ctx_res.token_budget),
+        detail: format!(
+            "{}/{} tokens used",
+            ctx_res.used_tokens, ctx_res.token_budget
+        ),
     });
 
     // 6. Internal terminal
@@ -151,7 +162,11 @@ pub fn dispatch_command(json_input: &str) -> String {
                 .get("language")
                 .and_then(Value::as_str)
                 .unwrap_or("plain");
-            let source = req.payload.get("source").and_then(Value::as_str).unwrap_or("");
+            let source = req
+                .payload
+                .get("source")
+                .and_then(Value::as_str)
+                .unwrap_or("");
             let tokens = syntax::tokenize(language, source);
             json!({ "ok": true, "language": language, "tokens": tokens })
         }
@@ -188,12 +203,8 @@ pub fn dispatch_command(json_input: &str) -> String {
             }
         }
         "permissions.check" => {
-            let kind_res: Result<permissions::PermissionKind, _> = serde_json::from_value(
-                req.payload
-                    .get("kind")
-                    .cloned()
-                    .unwrap_or(Value::Null),
-            );
+            let kind_res: Result<permissions::PermissionKind, _> =
+                serde_json::from_value(req.payload.get("kind").cloned().unwrap_or(Value::Null));
             let target = req
                 .payload
                 .get("target")
