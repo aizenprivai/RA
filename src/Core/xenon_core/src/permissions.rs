@@ -58,9 +58,8 @@ impl PermissionPolicy {
     /// Credential access is always denied unless explicitly overridden at runtime
     /// by a user confirmation; destructive or external operations always require approval.
     pub fn evaluate(&mut self, kind: PermissionKind, target: &str) -> Decision {
-        let decision = if self.hard_denies.contains(&kind) {
-            Decision::Deny
-        } else if kind == PermissionKind::CredentialAccess {
+        let blocked = self.hard_denies.contains(&kind) || kind == PermissionKind::CredentialAccess;
+        let decision = if blocked {
             Decision::Deny
         } else if self.session_allows.contains(&kind) {
             Decision::Allow
