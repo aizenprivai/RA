@@ -8,7 +8,7 @@ Each phase ends with measurable, verifiable completion criteria.
 - [x] Native UWP WinUI 2.8 `x64` shell ("Xenon Cockpit") with FR/EN parity, `XYFocus`, radial overlay, and graceful Rust bridge diagnostics.
 - [x] GitHub Actions workflows (`ubuntu-latest` Rust CI + `windows-2022` Rust UWP + MSBuild MSIX packaging).
 - [x] Termux Device Portal deployment CLI (`scripts/xbox_deploy.py`) with TLS fingerprint pinning.
-- [ ] First green `ci-core-rust` and `build-xbox-uwp` GitHub Actions runs on remote repository `swa17448/XENON-Studio`.
+- [ ] First green `ci-core-rust` and `build-xbox-uwp` GitHub Actions runs on remote repository `aizenprivai/XENON-Studio`.
 - [ ] First successful sideload install & launch on Xbox Series S with `xenon_core_health_check` reporting `ok: true`.
 
 ## Phase 2 — Xenon Cockpit Shell & Platform Foundation
