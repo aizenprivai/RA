@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEPLOY_PY="$SCRIPT_DIR/scripts/xbox_deploy.py"
+DEFAULT_DIST="$HOME/downloads/xenon-x64"
+REPO="aizenprivai/XENON-Studio"
+CONFIG_FILE="$HOME/.config/xenon-studio/device.json"
+
+cmd="${1:-help}"
+shift || true
+
+case "$cmd" in
+  trust)
+    if [[ $# -ge 1 ]]; then
+      python3 "$DEPLOY_PY" config --host "$1" --trust-cert
+    elif [[ ! -f "$CONFIG_FILE" ]]; then
+      python3 "$DEPLOY_PY" config --host "https://192.168.1.16:11443" --trust-cert
+    else
+      python3 "$DEPLOY_PY" config --trust-cert
+    fi
+    ;;
+  host)
+    if [[ $# -lt 1 ]]; then
+      python3 "$DEPLOY_PY" config
+    else
+      python3 "$DEPLOY_PY" config --host "$1"
+    fi
+    ;;
+  info)
+    python3 "$DEPLOY_PY" info
+    ;;
+  apps)
+    python3 "$DEPLOY_PY" apps
+    ;;
+  pull)
+    run_id="$(gh run list -R "$REPO" --workflow "Build Xbox UWP Package (x64)" --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
+    if [[ -z "$run_id" || "$run_id" == "null" ]]; then
+      echo "No successful Xbox UWP build run found in $REPO." >&2
+      exit 1
+    fi
+    echo "Downloading artifact from run $run_id -> $DEFAULT_DIST"
+    rm -rf "$DEFAULT_DIST"
+    mkdir -p "$DEFAULT_DIST"
+    gh run download "$run_id" -R "$REPO" -n XenonStudio-Xbox-x64 -D "$DEFAULT_DIST"
+    ls -lh "$DEFAULT_DIST"
+    ;;
+  deploy)
+    dist_dir="${1:-$DEFAULT_DIST}"
+    pkg="$(find "$dist_dir" -maxdepth 1 \( -name '*.msix' -o -name '*.appx' \) | head -n 1)"
+    if [[ -z "$pkg" ]]; then
+      echo "No .msix/.appx found in $dist_dir (run './xbox pull' first)." >&2
+      exit 1
+    fi
+    deps_dir="$dist_dir/Dependencies/x64"
+    if [[ -d "$deps_dir" ]]; then
+      python3 "$DEPLOY_PY" deploy "$pkg" --deps-dir "$deps_dir"
+    else
+      python3 "$DEPLOY_PY" deploy "$pkg"
+    fi
+    ;;
+  launch)
+    if [[ $# -lt 1 ]]; then
+      echo "Usage: ./xbox launch <PackageFullName>" >&2
+      exit 1
+    fi
+    python3 "$DEPLOY_PY" launch --appid App --package "$1"
+    ;;
+  stop)
+    if [[ $# -lt 1 ]]; then
+      echo "Usage: ./xbox stop <PackageFullName>" >&2
+      exit 1
+    fi
+    python3 "$DEPLOY_PY" stop --package "$1"
+    ;;
+  help|-h|--help)
+    cat <<'EOF'
+XENON Studio — mobile CLI
+  ./xbox trust [url]   Pin Xbox TLS cert
+  ./xbox host [url]    View/set portal URL
+  ./xbox info          Check Xbox status
+  ./xbox apps          List installed apps
+  ./xbox pull          Download latest CI build
+  ./xbox deploy [dir]  Install MSIX + deps
+  ./xbox launch <pkg>  Launch installed app
+  ./xbox stop <pkg>    Stop running app
+EOF
+    ;;
+  *)
+    echo "Unknown command: $cmd (try './xbox help')" >&2
+    exit 1
+    ;;
+esac
