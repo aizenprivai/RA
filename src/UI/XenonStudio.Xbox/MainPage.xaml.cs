@@ -327,7 +327,7 @@ namespace XenonStudio.Xbox
             Brush lineBrush = GetResourceBrush(lineKey);
             if (lineBrush != null) HorizonRibbon.Background = lineBrush;
             Brush washBrush = GetResourceBrush(washKey);
-            if (washBrush != null) HorizonAtmosphericWash.Background = washBrush;
+            if (washBrush != null) HorizonAtmosphericWash.Fill = washBrush;
         }
 
         private void UpdateAgentBeacon(List<TaskViewModel> tasks)
