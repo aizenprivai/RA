@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Windows.Data.Json;
 using XenonStudio.Xbox.Models;
+using XenonStudio.Xbox.Services;
 
 namespace XenonStudio.Xbox.Interop
 {
@@ -32,7 +33,7 @@ namespace XenonStudio.Xbox.Interop
         private static extern IntPtr xenon_core_health_check();
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        private static extern IntPtr xenon_core_dispatch_json(byte[] requestUtf8NullTerminated);
+        private static extern IntPtr xenon_core_dispatch_json([In] byte[] requestUtf8NullTerminated);
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         private static extern void xenon_core_free_string(IntPtr ptr);
@@ -77,44 +78,55 @@ namespace XenonStudio.Xbox.Interop
                 JsonObject obj;
                 if (JsonObject.TryParse(json, out obj))
                 {
-                    result.Ok = obj.GetNamedBoolean("ok", false);
-                    int count = 0;
-                    if (obj.ContainsKey("checks"))
+                    result.Ok = JsonHelpers.GetBool(obj, "ok", false);
+                    int passed = 0;
+                    int total = 0;
+                    JsonArray arr;
+                    if (JsonHelpers.TryGetArray(obj, "checks", out arr))
                     {
-                        JsonArray arr = obj.GetNamedArray("checks");
-                        count = arr.Count;
+                        total = (int)arr.Count;
+                        for (uint i = 0; i < arr.Count; i++)
+                        {
+                            if (arr[i].ValueType == JsonValueType.Object &&
+                                JsonHelpers.GetBool(arr.GetObjectAt(i), "ok", false))
+                            {
+                                passed++;
+                            }
+                        }
                     }
-                    result.Summary = string.Format("v{0} · {1}/{1} checks", version, count);
+                    result.Summary = string.Format("v{0} · {1}/{2} checks", version, passed, total);
                 }
                 else
                 {
                     result.Ok = false;
-                    result.Summary = "Invalid JSON response";
+                    result.Summary = "Réponse JSON invalide";
                 }
             }
             catch (DllNotFoundException ex)
             {
                 result.Ok = false;
                 result.Error = ex.Message;
-                result.Summary = "DLL not found";
-                result.RawJson = "{\"ok\":false,\"error\":\"xenon_core.dll not found in package root\"}";
+                result.Summary = "DLL introuvable";
+                result.RawJson = JsonHelpers.BuildErrorJson("xenon_core.dll not found in package root");
             }
             catch (BadImageFormatException ex)
             {
                 result.Ok = false;
                 result.Error = ex.Message;
-                result.Summary = "Architecture mismatch";
-                result.RawJson = "{\"ok\":false,\"error\":\"xenon_core.dll architecture mismatch\"}";
+                result.Summary = "Architecture incompatible";
+                result.RawJson = JsonHelpers.BuildErrorJson("xenon_core.dll architecture mismatch");
             }
             catch (Exception ex)
             {
                 result.Ok = false;
                 result.Error = ex.Message;
                 result.Summary = ex.GetType().Name;
-                result.RawJson = "{\"ok\":false,\"error\":\"" + EscapeJson(ex.Message) + "\"}";
+                result.RawJson = JsonHelpers.BuildErrorJson(ex.Message);
             }
             return result;
         }
+
+        // ---- Terminal ----
 
         public static TerminalExecResult ExecuteTerminalWithState(string line, string stateJson)
         {
@@ -129,9 +141,9 @@ namespace XenonStudio.Xbox.Interop
             };
 
             JsonObject req = new JsonObject();
-            req.SetNamedValue("command", JsonValue.CreateStringValue("terminal.exec"));
+            JsonHelpers.SetSafeString(req, "command", "terminal.exec");
             JsonObject payload = new JsonObject();
-            payload.SetNamedValue("line", JsonValue.CreateStringValue(line ?? string.Empty));
+            JsonHelpers.SetSafeString(payload, "line", line ?? string.Empty);
             if (!string.IsNullOrEmpty(stateJson))
             {
                 JsonObject parsedState;
@@ -144,34 +156,36 @@ namespace XenonStudio.Xbox.Interop
 
             CoreCallResult call = DispatchJson(req.Stringify());
             JsonObject root;
-            if (!JsonObject.TryParse(call.RawJson, out root) || !root.ContainsKey("result"))
+            JsonObject res;
+            if (!JsonObject.TryParse(call.RawJson, out root) || !JsonHelpers.TryGetObject(root, "result", out res))
             {
                 fallback.Output = string.IsNullOrEmpty(call.Summary) ? call.RawJson : call.Summary;
                 return fallback;
             }
 
-            JsonObject res = root.GetNamedObject("result");
-            fallback.Ok = res.GetNamedBoolean("ok", false);
-            fallback.Internal = res.GetNamedBoolean("internal", true);
-            fallback.Command = res.GetNamedString("command", string.Empty);
-            fallback.Action = res.GetNamedString("action", "none");
-            fallback.TargetPath = res.GetNamedString("target_path", string.Empty);
-            fallback.Output = res.GetNamedString("output", string.Empty);
+            fallback.Ok = JsonHelpers.GetBool(res, "ok", false);
+            fallback.Internal = JsonHelpers.GetBool(res, "internal", true);
+            fallback.Command = JsonHelpers.GetString(res, "command");
+            fallback.Action = JsonHelpers.GetString(res, "action", "none");
+            fallback.TargetPath = JsonHelpers.GetString(res, "target_path");
+            fallback.Output = JsonHelpers.GetString(res, "output");
 
-            if (res.ContainsKey("styled_lines") && res["styled_lines"].ValueType == JsonValueType.Array)
+            JsonArray linesArr;
+            if (JsonHelpers.TryGetArray(res, "styled_lines", out linesArr))
             {
-                JsonArray linesArr = res.GetNamedArray("styled_lines");
                 for (uint i = 0; i < linesArr.Count; i++)
                 {
+                    if (linesArr[i].ValueType != JsonValueType.Array) continue;
                     JsonArray spansArr = linesArr.GetArrayAt(i);
                     List<StyledTerminalSpan> row = new List<StyledTerminalSpan>();
                     for (uint j = 0; j < spansArr.Count; j++)
                     {
+                        if (spansArr[j].ValueType != JsonValueType.Object) continue;
                         JsonObject sp = spansArr.GetObjectAt(j);
                         row.Add(new StyledTerminalSpan
                         {
-                            Text = sp.GetNamedString("text", string.Empty),
-                            Tone = sp.GetNamedString("tone", "primary")
+                            Text = JsonHelpers.GetString(sp, "text"),
+                            Tone = JsonHelpers.GetString(sp, "tone", "primary")
                         });
                     }
                     fallback.StyledLines.Add(row);
@@ -180,27 +194,71 @@ namespace XenonStudio.Xbox.Interop
             return fallback;
         }
 
+        public static List<TerminalSuggestionView> SuggestTerminalCommands(string prefix, string stateJson, int limit = 8)
+        {
+            List<TerminalSuggestionView> list = new List<TerminalSuggestionView>();
+            JsonObject req = new JsonObject();
+            JsonHelpers.SetSafeString(req, "command", "terminal.suggest");
+            JsonObject payload = new JsonObject();
+            JsonHelpers.SetSafeString(payload, "prefix", prefix ?? string.Empty);
+            JsonHelpers.SetSafeNumber(payload, "limit", limit);
+            if (!string.IsNullOrEmpty(stateJson))
+            {
+                JsonObject parsedState;
+                if (JsonObject.TryParse(stateJson, out parsedState))
+                {
+                    payload.SetNamedValue("state", parsedState);
+                }
+            }
+            req.SetNamedValue("payload", payload);
+
+            CoreCallResult call = DispatchJson(req.Stringify());
+            JsonObject root;
+            JsonArray arr;
+            if (!JsonObject.TryParse(call.RawJson, out root) || !JsonHelpers.TryGetArray(root, "suggestions", out arr))
+            {
+                return list;
+            }
+            for (uint i = 0; i < arr.Count; i++)
+            {
+                if (arr[i].ValueType != JsonValueType.Object) continue;
+                JsonObject o = arr.GetObjectAt(i);
+                list.Add(new TerminalSuggestionView
+                {
+                    Text = JsonHelpers.GetString(o, "text"),
+                    Display = JsonHelpers.GetString(o, "display"),
+                    Kind = JsonHelpers.GetString(o, "kind"),
+                    Description = JsonHelpers.GetString(o, "description"),
+                    ReplaceStart = JsonHelpers.GetInt32(o, "replace_start")
+                });
+            }
+            return list;
+        }
+
+        // ---- Templates ----
+
         public static List<TemplateInfoView> ListTemplates()
         {
             List<TemplateInfoView> list = new List<TemplateInfoView>();
             CoreCallResult call = DispatchJson("{\"command\":\"templates.list\",\"payload\":{}}");
             JsonObject root;
-            if (!JsonObject.TryParse(call.RawJson, out root) || !root.ContainsKey("templates"))
+            JsonArray arr;
+            if (!JsonObject.TryParse(call.RawJson, out root) || !JsonHelpers.TryGetArray(root, "templates", out arr))
             {
                 return list;
             }
-            JsonArray arr = root.GetNamedArray("templates");
             for (uint i = 0; i < arr.Count; i++)
             {
+                if (arr[i].ValueType != JsonValueType.Object) continue;
                 JsonObject t = arr.GetObjectAt(i);
                 list.Add(new TemplateInfoView
                 {
-                    Id = t.GetNamedString("id", string.Empty),
-                    Name = t.GetNamedString("name", string.Empty),
-                    Language = t.GetNamedString("language", "plain"),
-                    Description = t.GetNamedString("description", string.Empty),
-                    CanRunOnXbox = t.GetNamedBoolean("can_run_on_xbox", false),
-                    BuildStrategy = t.GetNamedString("build_strategy", string.Empty)
+                    Id = JsonHelpers.GetString(t, "id"),
+                    Name = JsonHelpers.GetString(t, "name"),
+                    Language = JsonHelpers.GetString(t, "language", "plain"),
+                    Description = JsonHelpers.GetString(t, "description"),
+                    CanRunOnXbox = JsonHelpers.GetBool(t, "can_run_on_xbox", false),
+                    BuildStrategy = JsonHelpers.GetString(t, "build_strategy")
                 });
             }
             return list;
@@ -210,48 +268,49 @@ namespace XenonStudio.Xbox.Interop
         {
             List<TemplateFileItem> files = new List<TemplateFileItem>();
             JsonObject req = new JsonObject();
-            req.SetNamedValue("command", JsonValue.CreateStringValue("templates.generate"));
+            JsonHelpers.SetSafeString(req, "command", "templates.generate");
             JsonObject payload = new JsonObject();
-            payload.SetNamedValue("template_id", JsonValue.CreateStringValue(templateId ?? "general-source"));
-            payload.SetNamedValue("project_name", JsonValue.CreateStringValue(projectName ?? "Project"));
+            JsonHelpers.SetSafeString(payload, "template_id", templateId ?? "general-source");
+            JsonHelpers.SetSafeString(payload, "project_name", projectName ?? "Project");
             req.SetNamedValue("payload", payload);
 
             CoreCallResult call = DispatchJson(req.Stringify());
             JsonObject root;
-            if (!JsonObject.TryParse(call.RawJson, out root) || !root.ContainsKey("result"))
+            JsonObject res;
+            JsonArray arr;
+            if (!JsonObject.TryParse(call.RawJson, out root) ||
+                !JsonHelpers.TryGetObject(root, "result", out res) ||
+                !JsonHelpers.TryGetArray(res, "files", out arr))
             {
                 return files;
             }
-            JsonObject res = root.GetNamedObject("result");
-            if (!res.ContainsKey("files"))
-            {
-                return files;
-            }
-            JsonArray arr = res.GetNamedArray("files");
             for (uint i = 0; i < arr.Count; i++)
             {
+                if (arr[i].ValueType != JsonValueType.Object) continue;
                 JsonObject f = arr.GetObjectAt(i);
                 files.Add(new TemplateFileItem
                 {
-                    RelativePath = f.GetNamedString("relative_path", string.Empty),
-                    Content = f.GetNamedString("content", string.Empty)
+                    RelativePath = JsonHelpers.GetString(f, "relative_path"),
+                    Content = JsonHelpers.GetString(f, "content")
                 });
             }
             return files;
         }
 
+        // ---- Code Studio Intelligence ----
+
         public static string DetectLanguage(string path)
         {
             JsonObject req = new JsonObject();
-            req.SetNamedValue("command", JsonValue.CreateStringValue("syntax.detect"));
+            JsonHelpers.SetSafeString(req, "command", "syntax.detect");
             JsonObject payload = new JsonObject();
-            payload.SetNamedValue("path", JsonValue.CreateStringValue(path ?? string.Empty));
+            JsonHelpers.SetSafeString(payload, "path", path ?? string.Empty);
             req.SetNamedValue("payload", payload);
             CoreCallResult call = DispatchJson(req.Stringify());
             JsonObject root;
-            if (JsonObject.TryParse(call.RawJson, out root) && root.ContainsKey("language"))
+            if (JsonObject.TryParse(call.RawJson, out root))
             {
-                return root.GetNamedString("language", "plain");
+                return JsonHelpers.GetString(root, "language", "plain");
             }
             return "plain";
         }
@@ -260,30 +319,178 @@ namespace XenonStudio.Xbox.Interop
         {
             List<SyntaxTokenInfo> tokens = new List<SyntaxTokenInfo>();
             JsonObject req = new JsonObject();
-            req.SetNamedValue("command", JsonValue.CreateStringValue("tokenize"));
+            JsonHelpers.SetSafeString(req, "command", "tokenize");
             JsonObject payload = new JsonObject();
-            payload.SetNamedValue("language", JsonValue.CreateStringValue(language ?? "plain"));
-            payload.SetNamedValue("source", JsonValue.CreateStringValue(source ?? string.Empty));
+            JsonHelpers.SetSafeString(payload, "language", language ?? "plain");
+            JsonHelpers.SetSafeString(payload, "source", source ?? string.Empty);
             req.SetNamedValue("payload", payload);
 
             CoreCallResult call = DispatchJson(req.Stringify());
             JsonObject root;
-            if (!JsonObject.TryParse(call.RawJson, out root) || !root.ContainsKey("tokens"))
+            JsonArray arr;
+            if (!JsonObject.TryParse(call.RawJson, out root) || !JsonHelpers.TryGetArray(root, "tokens", out arr))
             {
                 return tokens;
             }
-            JsonArray arr = root.GetNamedArray("tokens");
             for (uint i = 0; i < arr.Count; i++)
             {
+                if (arr[i].ValueType != JsonValueType.Object) continue;
                 JsonObject tok = arr.GetObjectAt(i);
                 tokens.Add(new SyntaxTokenInfo
                 {
-                    Kind = tok.GetNamedString("kind", "identifier"),
-                    Utf16Start = (int)tok.GetNamedNumber("utf16_start", 0),
-                    Utf16Len = (int)tok.GetNamedNumber("utf16_len", 0)
+                    Kind = JsonHelpers.GetString(tok, "kind", "identifier"),
+                    Utf16Start = JsonHelpers.GetInt32(tok, "utf16_start", 0),
+                    Utf16Len = JsonHelpers.GetInt32(tok, "utf16_len", 0)
                 });
             }
             return tokens;
+        }
+
+        public static List<SymbolInfoView> ExtractSymbols(string language, string source)
+        {
+            List<SymbolInfoView> list = new List<SymbolInfoView>();
+            JsonObject req = new JsonObject();
+            JsonHelpers.SetSafeString(req, "command", "symbols.extract");
+            JsonObject payload = new JsonObject();
+            JsonHelpers.SetSafeString(payload, "language", language ?? "plain");
+            JsonHelpers.SetSafeString(payload, "source", source ?? string.Empty);
+            req.SetNamedValue("payload", payload);
+
+            CoreCallResult call = DispatchJson(req.Stringify());
+            JsonObject root;
+            JsonArray arr;
+            if (!JsonObject.TryParse(call.RawJson, out root) || !JsonHelpers.TryGetArray(root, "symbols", out arr))
+            {
+                return list;
+            }
+            for (uint i = 0; i < arr.Count; i++)
+            {
+                if (arr[i].ValueType != JsonValueType.Object) continue;
+                JsonObject s = arr.GetObjectAt(i);
+                list.Add(new SymbolInfoView
+                {
+                    Name = JsonHelpers.GetString(s, "name"),
+                    Kind = JsonHelpers.GetString(s, "kind"),
+                    Line = JsonHelpers.GetInt32(s, "line", 1),
+                    Column = JsonHelpers.GetInt32(s, "column", 1),
+                    Utf16Start = JsonHelpers.GetInt32(s, "utf16_start", 0),
+                    Parent = JsonHelpers.GetString(s, "parent"),
+                    Detail = JsonHelpers.GetString(s, "detail")
+                });
+            }
+            return list;
+        }
+
+        public static BracketMatchView MatchBracket(string language, string source, int cursorUtf16, bool includeAngles = false)
+        {
+            BracketMatchView view = new BracketMatchView();
+            JsonObject req = new JsonObject();
+            JsonHelpers.SetSafeString(req, "command", "editor.match_bracket");
+            JsonObject payload = new JsonObject();
+            JsonHelpers.SetSafeString(payload, "language", language ?? "plain");
+            JsonHelpers.SetSafeString(payload, "source", source ?? string.Empty);
+            JsonHelpers.SetSafeNumber(payload, "cursor_utf16", Math.Max(0, cursorUtf16));
+            payload.SetNamedValue("include_angles", JsonValue.CreateBooleanValue(includeAngles));
+            req.SetNamedValue("payload", payload);
+
+            CoreCallResult call = DispatchJson(req.Stringify());
+            JsonObject root;
+            JsonObject res;
+            if (JsonObject.TryParse(call.RawJson, out root) && JsonHelpers.TryGetObject(root, "result", out res))
+            {
+                view.Matched = JsonHelpers.GetBool(res, "matched");
+                view.Unbalanced = JsonHelpers.GetBool(res, "unbalanced");
+                view.Bracket = JsonHelpers.GetString(res, "bracket");
+                view.OpenUtf16 = JsonHelpers.GetInt32(res, "open_utf16");
+                view.CloseUtf16 = JsonHelpers.GetInt32(res, "close_utf16");
+                view.OpenLine = JsonHelpers.GetInt32(res, "open_line");
+                view.CloseLine = JsonHelpers.GetInt32(res, "close_line");
+            }
+            return view;
+        }
+
+        public static FormatCodeResult FormatCode(string language, string source, int indentSize = 4, bool useTabs = false)
+        {
+            FormatCodeResult view = new FormatCodeResult { Ok = false, Formatted = source ?? string.Empty };
+            JsonObject req = new JsonObject();
+            JsonHelpers.SetSafeString(req, "command", "editor.format");
+            JsonObject payload = new JsonObject();
+            JsonHelpers.SetSafeString(payload, "language", language ?? "plain");
+            JsonHelpers.SetSafeString(payload, "source", source ?? string.Empty);
+            JsonHelpers.SetSafeNumber(payload, "indent_size", indentSize);
+            payload.SetNamedValue("use_tabs", JsonValue.CreateBooleanValue(useTabs));
+            payload.SetNamedValue("collapse_blank_lines", JsonValue.CreateBooleanValue(true));
+            req.SetNamedValue("payload", payload);
+
+            CoreCallResult call = DispatchJson(req.Stringify());
+            JsonObject root;
+            JsonObject res;
+            if (JsonObject.TryParse(call.RawJson, out root) && JsonHelpers.TryGetObject(root, "result", out res))
+            {
+                view.Ok = true;
+                view.Formatted = JsonHelpers.GetString(res, "formatted", source ?? string.Empty);
+                view.Changed = JsonHelpers.GetBool(res, "changed");
+                view.LinesModified = JsonHelpers.GetInt32(res, "lines_modified");
+            }
+            return view;
+        }
+
+        public static DiffComputeResult ComputeDiff(string oldText, string newText, int contextLines = 3)
+        {
+            DiffComputeResult view = new DiffComputeResult { Ok = false };
+            JsonObject req = new JsonObject();
+            JsonHelpers.SetSafeString(req, "command", "diff");
+            JsonObject payload = new JsonObject();
+            JsonHelpers.SetSafeString(payload, "old", oldText ?? string.Empty);
+            JsonHelpers.SetSafeString(payload, "new", newText ?? string.Empty);
+            JsonHelpers.SetSafeNumber(payload, "context_lines", contextLines);
+            req.SetNamedValue("payload", payload);
+
+            CoreCallResult call = DispatchJson(req.Stringify());
+            JsonObject root;
+            JsonObject res;
+            if (JsonObject.TryParse(call.RawJson, out root) && JsonHelpers.TryGetObject(root, "result", out res))
+            {
+                view.Ok = true;
+                view.Unified = JsonHelpers.GetString(res, "unified");
+                JsonObject stats;
+                if (JsonHelpers.TryGetObject(res, "stats", out stats))
+                {
+                    view.Added = JsonHelpers.GetInt32(stats, "added");
+                    view.Removed = JsonHelpers.GetInt32(stats, "removed");
+                    view.Unchanged = JsonHelpers.GetInt32(stats, "unchanged");
+                }
+            }
+            return view;
+        }
+
+        // ---- Stateful Orchestration Engine ----
+
+        public static string GetOrchestrationSnapshot()
+        {
+            CoreCallResult call = DispatchJson("{\"command\":\"orchestration.snapshot\",\"payload\":{}}");
+            JsonObject root;
+            JsonObject snap;
+            if (JsonObject.TryParse(call.RawJson, out root) && JsonHelpers.TryGetObject(root, "snapshot", out snap))
+            {
+                return snap.Stringify();
+            }
+            return null;
+        }
+
+        public static CoreCallResult RestoreOrchestrationSnapshot(string snapshotJson)
+        {
+            JsonObject snap;
+            if (!JsonObject.TryParse(snapshotJson ?? string.Empty, out snap))
+            {
+                return new CoreCallResult { Ok = false, Error = "Snapshot JSON invalide", RawJson = JsonHelpers.BuildErrorJson("Invalid snapshot JSON") };
+            }
+            JsonObject req = new JsonObject();
+            JsonHelpers.SetSafeString(req, "command", "orchestration.restore");
+            JsonObject payload = new JsonObject();
+            payload.SetNamedValue("snapshot", snap);
+            req.SetNamedValue("payload", payload);
+            return DispatchJson(req.Stringify());
         }
 
         public static List<AgentProfileView> ListAgents()
@@ -291,22 +498,24 @@ namespace XenonStudio.Xbox.Interop
             List<AgentProfileView> list = new List<AgentProfileView>();
             CoreCallResult call = DispatchJson("{\"command\":\"agents.list\",\"payload\":{}}");
             JsonObject root;
-            if (!JsonObject.TryParse(call.RawJson, out root) || !root.ContainsKey("agents"))
+            JsonArray arr;
+            if (!JsonObject.TryParse(call.RawJson, out root) || !JsonHelpers.TryGetArray(root, "agents", out arr))
             {
                 return list;
             }
-            JsonArray arr = root.GetNamedArray("agents");
             for (uint i = 0; i < arr.Count; i++)
             {
+                if (arr[i].ValueType != JsonValueType.Object) continue;
                 JsonObject a = arr.GetObjectAt(i);
                 list.Add(new AgentProfileView
                 {
-                    Id = a.GetNamedString("id", string.Empty),
-                    DisplayName = a.GetNamedString("display_name", string.Empty),
-                    PillLabel = a.GetNamedString("pill_label", string.Empty),
-                    Role = a.GetNamedString("role", string.Empty),
-                    Custom = a.GetNamedBoolean("custom", false),
-                    AdaptiveCoordinator = a.GetNamedBoolean("adaptive_coordinator", false)
+                    Id = JsonHelpers.GetString(a, "id"),
+                    DisplayName = JsonHelpers.GetString(a, "display_name"),
+                    PillLabel = JsonHelpers.GetString(a, "pill_label"),
+                    Role = JsonHelpers.GetString(a, "role"),
+                    Status = JsonHelpers.GetString(a, "status", "idle"),
+                    Custom = JsonHelpers.GetBool(a, "custom", false),
+                    AdaptiveCoordinator = JsonHelpers.GetBool(a, "adaptive_coordinator", false)
                 });
             }
             return list;
@@ -315,16 +524,275 @@ namespace XenonStudio.Xbox.Interop
         public static CoreCallResult CreateCustomAgent(string id, string displayName, string pillLabel, string role, string prompt)
         {
             JsonObject req = new JsonObject();
-            req.SetNamedValue("command", JsonValue.CreateStringValue("agents.create_custom"));
+            JsonHelpers.SetSafeString(req, "command", "agents.create_custom");
             JsonObject payload = new JsonObject();
-            payload.SetNamedValue("id", JsonValue.CreateStringValue(id ?? string.Empty));
-            payload.SetNamedValue("display_name", JsonValue.CreateStringValue(displayName ?? string.Empty));
-            payload.SetNamedValue("pill_label", JsonValue.CreateStringValue(pillLabel ?? string.Empty));
-            payload.SetNamedValue("role", JsonValue.CreateStringValue(role ?? string.Empty));
-            payload.SetNamedValue("system_prompt", JsonValue.CreateStringValue(prompt ?? string.Empty));
+            JsonHelpers.SetSafeString(payload, "id", id ?? string.Empty);
+            JsonHelpers.SetSafeString(payload, "display_name", displayName ?? string.Empty);
+            JsonHelpers.SetSafeString(payload, "pill_label", pillLabel ?? string.Empty);
+            JsonHelpers.SetSafeString(payload, "role", role ?? string.Empty);
+            JsonHelpers.SetSafeString(payload, "system_prompt", prompt ?? string.Empty);
             JsonArray perms = new JsonArray();
             perms.Add(JsonValue.CreateStringValue("read_file"));
             payload.SetNamedValue("allowed_permissions", perms);
+            req.SetNamedValue("payload", payload);
+            return DispatchJson(req.Stringify());
+        }
+
+        public static CoreCallResult DeleteCustomAgent(string id)
+        {
+            JsonObject req = new JsonObject();
+            JsonHelpers.SetSafeString(req, "command", "agents.delete_custom");
+            JsonObject payload = new JsonObject();
+            JsonHelpers.SetSafeString(payload, "id", id ?? string.Empty);
+            req.SetNamedValue("payload", payload);
+            return DispatchJson(req.Stringify());
+        }
+
+        public static CoreCallResult CreateTask(string title, string description, string assignedAgent, List<string> dependsOn, int priority = 2)
+        {
+            JsonObject req = new JsonObject();
+            JsonHelpers.SetSafeString(req, "command", "tasks.create");
+            JsonObject payload = new JsonObject();
+            JsonHelpers.SetSafeString(payload, "title", title ?? string.Empty);
+            JsonHelpers.SetSafeString(payload, "description", description ?? string.Empty);
+            JsonHelpers.SetSafeString(payload, "assigned_agent", string.IsNullOrWhiteSpace(assignedAgent) ? "main" : assignedAgent);
+            JsonHelpers.SetSafeNumber(payload, "priority", Math.Max(1, Math.Min(3, priority)));
+            JsonArray deps = new JsonArray();
+            if (dependsOn != null)
+            {
+                for (int i = 0; i < dependsOn.Count; i++)
+                {
+                    if (!string.IsNullOrWhiteSpace(dependsOn[i]))
+                    {
+                        deps.Add(JsonValue.CreateStringValue(dependsOn[i].Trim()));
+                    }
+                }
+            }
+            payload.SetNamedValue("depends_on", deps);
+            req.SetNamedValue("payload", payload);
+            return DispatchJson(req.Stringify());
+        }
+
+        public static List<TaskViewModel> ListTasks(string agentFilter = null)
+        {
+            List<TaskViewModel> list = new List<TaskViewModel>();
+            JsonObject req = new JsonObject();
+            JsonHelpers.SetSafeString(req, "command", "tasks.list");
+            JsonObject payload = new JsonObject();
+            if (!string.IsNullOrWhiteSpace(agentFilter))
+            {
+                JsonHelpers.SetSafeString(payload, "agent_id", agentFilter);
+            }
+            req.SetNamedValue("payload", payload);
+
+            CoreCallResult call = DispatchJson(req.Stringify());
+            JsonObject root;
+            JsonArray arr;
+            if (!JsonObject.TryParse(call.RawJson, out root) || !JsonHelpers.TryGetArray(root, "tasks", out arr))
+            {
+                return list;
+            }
+            for (uint i = 0; i < arr.Count; i++)
+            {
+                if (arr[i].ValueType != JsonValueType.Object) continue;
+                JsonObject o = arr.GetObjectAt(i);
+                TaskViewModel vm = new TaskViewModel
+                {
+                    Id = JsonHelpers.GetString(o, "id"),
+                    Title = JsonHelpers.GetString(o, "title"),
+                    AssignedAgent = JsonHelpers.GetString(o, "assigned_agent"),
+                    Status = JsonHelpers.GetString(o, "status", "pending"),
+                    Priority = JsonHelpers.GetInt32(o, "priority", 2),
+                    Summary = JsonHelpers.GetString(o, "summary"),
+                    IsBlocked = JsonHelpers.GetBool(o, "is_blocked"),
+                    IsReady = JsonHelpers.GetBool(o, "is_ready")
+                };
+                JsonArray deps;
+                if (JsonHelpers.TryGetArray(o, "depends_on", out deps))
+                {
+                    for (uint j = 0; j < deps.Count; j++)
+                    {
+                        if (deps[j].ValueType == JsonValueType.String) vm.DependsOn.Add(deps.GetStringAt(j));
+                    }
+                }
+                JsonArray blocked;
+                if (JsonHelpers.TryGetArray(o, "blocked_by", out blocked))
+                {
+                    for (uint j = 0; j < blocked.Count; j++)
+                    {
+                        if (blocked[j].ValueType == JsonValueType.String) vm.BlockedBy.Add(blocked.GetStringAt(j));
+                    }
+                }
+                list.Add(vm);
+            }
+            return list;
+        }
+
+        public static CoreCallResult TransitionTask(string taskId, string nextStatus, string note = null, string summary = null)
+        {
+            JsonObject req = new JsonObject();
+            JsonHelpers.SetSafeString(req, "command", "tasks.transition");
+            JsonObject payload = new JsonObject();
+            JsonHelpers.SetSafeString(payload, "id", taskId ?? string.Empty);
+            JsonHelpers.SetSafeString(payload, "status", nextStatus ?? string.Empty);
+            if (!string.IsNullOrEmpty(note)) JsonHelpers.SetSafeString(payload, "note", note);
+            if (!string.IsNullOrEmpty(summary)) JsonHelpers.SetSafeString(payload, "summary", summary);
+            req.SetNamedValue("payload", payload);
+            return DispatchJson(req.Stringify());
+        }
+
+        public static CoreCallResult GetTaskGraph()
+        {
+            return DispatchJson("{\"command\":\"tasks.graph\",\"payload\":{}}");
+        }
+
+        public static CoreCallResult PostAgentMessage(string taskId, string fromAgent, string toAgent, string kind, string summary)
+        {
+            JsonObject req = new JsonObject();
+            JsonHelpers.SetSafeString(req, "command", "agents.comms.post");
+            JsonObject payload = new JsonObject();
+            if (!string.IsNullOrWhiteSpace(taskId)) JsonHelpers.SetSafeString(payload, "task_id", taskId);
+            JsonHelpers.SetSafeString(payload, "from_agent", string.IsNullOrWhiteSpace(fromAgent) ? "main" : fromAgent);
+            JsonHelpers.SetSafeString(payload, "to_agent", string.IsNullOrWhiteSpace(toAgent) ? "broadcast" : toAgent);
+            JsonHelpers.SetSafeString(payload, "kind", string.IsNullOrWhiteSpace(kind) ? "summary" : kind);
+            JsonHelpers.SetSafeString(payload, "summary", summary ?? string.Empty);
+            req.SetNamedValue("payload", payload);
+            return DispatchJson(req.Stringify());
+        }
+
+        public static List<AgentMessageView> GetCommsSummary(string taskFilter = null, int limit = 25)
+        {
+            List<AgentMessageView> list = new List<AgentMessageView>();
+            JsonObject req = new JsonObject();
+            JsonHelpers.SetSafeString(req, "command", "agents.comms.summary");
+            JsonObject payload = new JsonObject();
+            if (!string.IsNullOrWhiteSpace(taskFilter)) JsonHelpers.SetSafeString(payload, "task_id", taskFilter);
+            JsonHelpers.SetSafeNumber(payload, "limit", limit);
+            req.SetNamedValue("payload", payload);
+
+            CoreCallResult call = DispatchJson(req.Stringify());
+            JsonObject root;
+            JsonArray arr;
+            if (!JsonObject.TryParse(call.RawJson, out root) || !JsonHelpers.TryGetArray(root, "messages", out arr))
+            {
+                return list;
+            }
+            for (uint i = 0; i < arr.Count; i++)
+            {
+                if (arr[i].ValueType != JsonValueType.Object) continue;
+                JsonObject m = arr.GetObjectAt(i);
+                list.Add(new AgentMessageView
+                {
+                    Seq = JsonHelpers.GetInt64(m, "seq"),
+                    TaskId = JsonHelpers.GetString(m, "task_id"),
+                    FromAgent = JsonHelpers.GetString(m, "from_agent"),
+                    ToAgent = JsonHelpers.GetString(m, "to_agent"),
+                    Kind = JsonHelpers.GetString(m, "kind"),
+                    Summary = JsonHelpers.GetString(m, "summary")
+                });
+            }
+            return list;
+        }
+
+        public static List<PromptTemplateView> ListPrompts(string category = null)
+        {
+            List<PromptTemplateView> list = new List<PromptTemplateView>();
+            JsonObject req = new JsonObject();
+            JsonHelpers.SetSafeString(req, "command", "prompts.list");
+            JsonObject payload = new JsonObject();
+            if (!string.IsNullOrWhiteSpace(category)) JsonHelpers.SetSafeString(payload, "category", category);
+            req.SetNamedValue("payload", payload);
+
+            CoreCallResult call = DispatchJson(req.Stringify());
+            JsonObject root;
+            JsonArray arr;
+            if (!JsonObject.TryParse(call.RawJson, out root) || !JsonHelpers.TryGetArray(root, "templates", out arr))
+            {
+                return list;
+            }
+            for (uint i = 0; i < arr.Count; i++)
+            {
+                if (arr[i].ValueType != JsonValueType.Object) continue;
+                JsonObject p = arr.GetObjectAt(i);
+                list.Add(new PromptTemplateView
+                {
+                    Id = JsonHelpers.GetString(p, "id"),
+                    Name = JsonHelpers.GetString(p, "name"),
+                    Category = JsonHelpers.GetString(p, "category"),
+                    TargetAgent = JsonHelpers.GetString(p, "target_agent"),
+                    Template = JsonHelpers.GetString(p, "template"),
+                    Builtin = JsonHelpers.GetBool(p, "builtin")
+                });
+            }
+            return list;
+        }
+
+        public static CoreCallResult UpsertPrompt(string id, string name, string category, string targetAgent, string template)
+        {
+            JsonObject req = new JsonObject();
+            JsonHelpers.SetSafeString(req, "command", "prompts.upsert");
+            JsonObject payload = new JsonObject();
+            JsonHelpers.SetSafeString(payload, "id", id ?? string.Empty);
+            JsonHelpers.SetSafeString(payload, "name", name ?? string.Empty);
+            JsonHelpers.SetSafeString(payload, "category", category ?? "custom");
+            if (!string.IsNullOrWhiteSpace(targetAgent)) JsonHelpers.SetSafeString(payload, "target_agent", targetAgent);
+            JsonHelpers.SetSafeString(payload, "template", template ?? string.Empty);
+            req.SetNamedValue("payload", payload);
+            return DispatchJson(req.Stringify());
+        }
+
+        public static CoreCallResult DeletePrompt(string id)
+        {
+            JsonObject req = new JsonObject();
+            JsonHelpers.SetSafeString(req, "command", "prompts.delete");
+            JsonObject payload = new JsonObject();
+            JsonHelpers.SetSafeString(payload, "id", id ?? string.Empty);
+            req.SetNamedValue("payload", payload);
+            return DispatchJson(req.Stringify());
+        }
+
+        public static string RenderPrompt(string id, Dictionary<string, string> variables)
+        {
+            JsonObject req = new JsonObject();
+            JsonHelpers.SetSafeString(req, "command", "prompts.render");
+            JsonObject payload = new JsonObject();
+            JsonHelpers.SetSafeString(payload, "id", id ?? string.Empty);
+            JsonObject vars = new JsonObject();
+            if (variables != null)
+            {
+                foreach (KeyValuePair<string, string> kv in variables)
+                {
+                    JsonHelpers.SetSafeString(vars, kv.Key, kv.Value);
+                }
+            }
+            payload.SetNamedValue("variables", vars);
+            req.SetNamedValue("payload", payload);
+            CoreCallResult call = DispatchJson(req.Stringify());
+            JsonObject root;
+            if (JsonObject.TryParse(call.RawJson, out root) && JsonHelpers.GetBool(root, "ok"))
+            {
+                return JsonHelpers.GetString(root, "rendered");
+            }
+            return null;
+        }
+
+        public static CoreCallResult DecidePermission(string kind, string choice)
+        {
+            JsonObject req = new JsonObject();
+            JsonHelpers.SetSafeString(req, "command", "permissions.decide");
+            JsonObject payload = new JsonObject();
+            JsonHelpers.SetSafeString(payload, "kind", kind ?? string.Empty);
+            JsonHelpers.SetSafeString(payload, "choice", choice ?? string.Empty);
+            req.SetNamedValue("payload", payload);
+            return DispatchJson(req.Stringify());
+        }
+
+        public static CoreCallResult GetPermissionAudit(int limit = 50)
+        {
+            JsonObject req = new JsonObject();
+            JsonHelpers.SetSafeString(req, "command", "permissions.audit");
+            JsonObject payload = new JsonObject();
+            JsonHelpers.SetSafeNumber(payload, "limit", limit);
             req.SetNamedValue("payload", payload);
             return DispatchJson(req.Stringify());
         }
@@ -337,11 +805,11 @@ namespace XenonStudio.Xbox.Interop
                 return new CoreCallResult
                 {
                     Ok = false,
-                    RawJson = "{\"ok\":false,\"error\":\"Invalid JSON manifest\"}"
+                    RawJson = JsonHelpers.BuildErrorJson("Invalid JSON manifest")
                 };
             }
             JsonObject req = new JsonObject();
-            req.SetNamedValue("command", JsonValue.CreateStringValue("skills.validate"));
+            JsonHelpers.SetSafeString(req, "command", "skills.validate");
             req.SetNamedValue("payload", parsed);
             return DispatchJson(req.Stringify());
         }
@@ -352,48 +820,38 @@ namespace XenonStudio.Xbox.Interop
             try
             {
                 string input = jsonRequest ?? "{}";
+                if (input.IndexOf('\0') >= 0)
+                {
+                    result.Ok = false;
+                    result.Error = "Embedded NUL character rejected";
+                    result.RawJson = JsonHelpers.BuildErrorJson(result.Error);
+                    return result;
+                }
                 byte[] utf8 = Encoding.UTF8.GetBytes(input + "\0");
                 string response = ConsumeRustString(xenon_core_dispatch_json(utf8));
                 result.RawJson = response;
                 JsonObject obj;
                 if (JsonObject.TryParse(response, out obj))
                 {
-                    result.Ok = obj.GetNamedBoolean("ok", false);
-                    if (obj.ContainsKey("error") && obj["error"].ValueType == JsonValueType.String)
-                    {
-                        result.Error = obj.GetNamedString("error", string.Empty);
-                    }
+                    result.Ok = JsonHelpers.GetBool(obj, "ok", false);
+                    result.Error = JsonHelpers.GetString(obj, "error", null);
                 }
             }
             catch (DllNotFoundException ex)
             {
                 result.Ok = false;
                 result.Error = ex.Message;
-                result.Summary = "[fallback] xenon_core.dll not loaded.";
-                result.RawJson = "{\"ok\":false,\"error\":\"xenon_core.dll not found\"}";
+                result.Summary = "[fallback] xenon_core.dll introuvable.";
+                result.RawJson = JsonHelpers.BuildErrorJson("xenon_core.dll not found");
             }
             catch (Exception ex)
             {
                 result.Ok = false;
                 result.Error = ex.Message;
                 result.Summary = "[error] " + ex.Message;
-                result.RawJson = "{\"ok\":false,\"error\":\"" + EscapeJson(ex.Message) + "\"}";
+                result.RawJson = JsonHelpers.BuildErrorJson(ex.Message);
             }
             return result;
-        }
-
-        private static string EscapeJson(string value)
-        {
-            if (string.IsNullOrEmpty(value))
-            {
-                return string.Empty;
-            }
-            return value
-                .Replace("\\", "\\\\")
-                .Replace("\"", "\\\"")
-                .Replace("\r", "\\r")
-                .Replace("\n", "\\n")
-                .Replace("\t", "\\t");
         }
     }
 }

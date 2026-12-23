@@ -59,7 +59,14 @@
     </Compile>
     <Compile Include="Models\StudioModels.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
+    <Compile Include="Services\ActivityService.cs" />
+    <Compile Include="Services\CompositionEffects.cs" />
+    <Compile Include="Services\DevicePortalService.cs" />
+    <Compile Include="Services\DiffCodeExtractor.cs" />
+    <Compile Include="Services\GeminiChatService.cs" />
     <Compile Include="Services\GeminiDiscoveryService.cs" />
+    <Compile Include="Services\GitHubService.cs" />
+    <Compile Include="Services\JsonHelpers.cs" />
     <Compile Include="Services\LocalDiagnosticsService.cs" />
     <Compile Include="Services\PortabilityService.cs" />
     <Compile Include="Services\SecretsService.cs" />

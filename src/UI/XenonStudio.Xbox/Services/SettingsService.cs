@@ -60,25 +60,50 @@ namespace XenonStudio.Xbox.Services
                 }
 
                 AppSettings settings = new AppSettings();
-                settings.Language = GetString(obj, "language", settings.Language);
-                settings.Density = GetString(obj, "density", settings.Density);
-                settings.AcrylicEnabled = obj.GetNamedBoolean("acrylic_enabled", settings.AcrylicEnabled);
-                settings.DevicePortalUrl = GetString(obj, "device_portal_url", settings.DevicePortalUrl);
-                settings.ActiveWorkspaceId = GetString(obj, "active_workspace_id", settings.ActiveWorkspaceId);
-                settings.ActiveProjectName = GetString(obj, "active_project_name", settings.ActiveProjectName);
-                settings.ActiveFilePath = GetString(obj, "active_file_path", string.Empty);
-                settings.ActiveSection = GetString(obj, "active_section", settings.ActiveSection);
-                settings.SelectedGeminiModel = GetString(obj, "selected_gemini_model", string.Empty);
+                settings.Language = JsonHelpers.GetString(obj, "language", settings.Language);
+                settings.Density = JsonHelpers.GetString(obj, "density", settings.Density);
+                settings.WorkspacePreset = JsonHelpers.GetString(obj, "workspace_preset", settings.WorkspacePreset);
+                settings.ReducedMotion = JsonHelpers.GetBool(obj, "reduced_motion", settings.ReducedMotion);
+                settings.AcrylicEnabled = JsonHelpers.GetBool(obj, "acrylic_enabled", settings.AcrylicEnabled);
+                settings.DevicePortalUrl = JsonHelpers.GetString(obj, "device_portal_url", settings.DevicePortalUrl);
+                settings.DevicePortalAllowSelfSignedCert = JsonHelpers.GetBool(
+                    obj,
+                    "device_portal_allow_self_signed_cert",
+                    settings.DevicePortalAllowSelfSignedCert);
+                settings.ActiveWorkspaceId = JsonHelpers.GetString(obj, "active_workspace_id", settings.ActiveWorkspaceId);
+                settings.ActiveProjectName = JsonHelpers.GetString(obj, "active_project_name", settings.ActiveProjectName);
+                settings.ActiveFilePath = JsonHelpers.GetString(obj, "active_file_path", string.Empty);
+                settings.ActiveSection = JsonHelpers.GetString(obj, "active_section", settings.ActiveSection);
+                settings.SelectedGeminiModel = JsonHelpers.GetString(obj, "selected_gemini_model", string.Empty);
+                settings.GeminiTemperature = JsonHelpers.GetDouble(obj, "gemini_temperature", settings.GeminiTemperature);
+                settings.GeminiMaxOutputTokens = JsonHelpers.GetInt32(obj, "gemini_max_output_tokens", settings.GeminiMaxOutputTokens);
+                settings.GeminiSystemInstruction = JsonHelpers.GetString(obj, "gemini_system_instruction", string.Empty);
+                settings.GeminiStreamingEnabled = JsonHelpers.GetBool(obj, "gemini_streaming_enabled", settings.GeminiStreamingEnabled);
+                settings.GitHubOAuthClientId = JsonHelpers.GetString(obj, "github_oauth_client_id", string.Empty);
+                settings.GitHubOwner = JsonHelpers.GetString(obj, "github_owner", settings.GitHubOwner);
+                settings.GitHubRepo = JsonHelpers.GetString(obj, "github_repo", settings.GitHubRepo);
 
-                if (obj.ContainsKey("open_file_paths") && obj["open_file_paths"].ValueType == JsonValueType.Array)
+                if (settings.GeminiTemperature < 0.0 || settings.GeminiTemperature > 2.0)
                 {
-                    JsonArray arr = obj.GetNamedArray("open_file_paths");
+                    settings.GeminiTemperature = 0.7;
+                }
+                if (settings.GeminiMaxOutputTokens < 64 || settings.GeminiMaxOutputTokens > 8192)
+                {
+                    settings.GeminiMaxOutputTokens = 2048;
+                }
+
+                JsonArray arr;
+                if (JsonHelpers.TryGetArray(obj, "open_file_paths", out arr))
+                {
                     for (uint i = 0; i < arr.Count; i++)
                     {
-                        string path = arr.GetStringAt(i);
-                        if (!string.IsNullOrWhiteSpace(path))
+                        if (arr[i].ValueType == JsonValueType.String)
                         {
-                            settings.OpenFilePaths.Add(path);
+                            string path = arr.GetStringAt(i);
+                            if (!string.IsNullOrWhiteSpace(path))
+                            {
+                                settings.OpenFilePaths.Add(path);
+                            }
                         }
                     }
                 }
@@ -102,28 +127,40 @@ namespace XenonStudio.Xbox.Services
             try
             {
                 JsonObject obj = new JsonObject();
-                obj.SetNamedValue("language", JsonValue.CreateStringValue(settings.Language ?? "fr-FR"));
-                obj.SetNamedValue("density", JsonValue.CreateStringValue(settings.Density ?? "TV"));
+                JsonHelpers.SetSafeString(obj, "language", settings.Language ?? "fr-FR");
+                JsonHelpers.SetSafeString(obj, "density", settings.Density ?? "TV");
+                JsonHelpers.SetSafeString(obj, "workspace_preset", settings.WorkspacePreset ?? "Mission");
+                obj.SetNamedValue("reduced_motion", JsonValue.CreateBooleanValue(settings.ReducedMotion));
                 obj.SetNamedValue("acrylic_enabled", JsonValue.CreateBooleanValue(settings.AcrylicEnabled));
-                obj.SetNamedValue("device_portal_url", JsonValue.CreateStringValue(settings.DevicePortalUrl ?? "https://192.168.1.16:11443"));
-                obj.SetNamedValue("active_workspace_id", JsonValue.CreateStringValue(settings.ActiveWorkspaceId ?? "default"));
-                obj.SetNamedValue("active_project_name", JsonValue.CreateStringValue(settings.ActiveProjectName ?? string.Empty));
-                obj.SetNamedValue("active_file_path", JsonValue.CreateStringValue(settings.ActiveFilePath ?? string.Empty));
-                obj.SetNamedValue("active_section", JsonValue.CreateStringValue(settings.ActiveSection ?? "home"));
-                obj.SetNamedValue("selected_gemini_model", JsonValue.CreateStringValue(settings.SelectedGeminiModel ?? string.Empty));
+                JsonHelpers.SetSafeString(obj, "device_portal_url", settings.DevicePortalUrl ?? "https://192.168.1.16:11443");
+                obj.SetNamedValue("device_portal_allow_self_signed_cert", JsonValue.CreateBooleanValue(settings.DevicePortalAllowSelfSignedCert));
+                JsonHelpers.SetSafeString(obj, "active_workspace_id", settings.ActiveWorkspaceId ?? "default");
+                JsonHelpers.SetSafeString(obj, "active_project_name", settings.ActiveProjectName ?? string.Empty);
+                JsonHelpers.SetSafeString(obj, "active_file_path", settings.ActiveFilePath ?? string.Empty);
+                JsonHelpers.SetSafeString(obj, "active_section", settings.ActiveSection ?? "home");
+                JsonHelpers.SetSafeString(obj, "selected_gemini_model", settings.SelectedGeminiModel ?? string.Empty);
+                JsonHelpers.SetSafeNumber(obj, "gemini_temperature", settings.GeminiTemperature);
+                JsonHelpers.SetSafeNumber(obj, "gemini_max_output_tokens", settings.GeminiMaxOutputTokens);
+                JsonHelpers.SetSafeString(obj, "gemini_system_instruction", settings.GeminiSystemInstruction ?? string.Empty);
+                obj.SetNamedValue("gemini_streaming_enabled", JsonValue.CreateBooleanValue(settings.GeminiStreamingEnabled));
+                JsonHelpers.SetSafeString(obj, "github_oauth_client_id", settings.GitHubOAuthClientId ?? string.Empty);
+                JsonHelpers.SetSafeString(obj, "github_owner", settings.GitHubOwner ?? "aizenprivai");
+                JsonHelpers.SetSafeString(obj, "github_repo", settings.GitHubRepo ?? "XENON-Studio");
 
                 JsonArray tabs = new JsonArray();
                 if (settings.OpenFilePaths != null)
                 {
                     for (int i = 0; i < settings.OpenFilePaths.Count; i++)
                     {
-                        tabs.Add(JsonValue.CreateStringValue(settings.OpenFilePaths[i]));
+                        if (!string.IsNullOrWhiteSpace(settings.OpenFilePaths[i]))
+                        {
+                            tabs.Add(JsonValue.CreateStringValue(settings.OpenFilePaths[i]));
+                        }
                     }
                 }
                 obj.SetNamedValue("open_file_paths", tabs);
 
                 StorageFolder folder = ApplicationData.Current.LocalFolder;
-                // Write completely to temp file first, keep last good copy as .bak, then replace atomically.
                 StorageFile tmpFile = await folder.CreateFileAsync(TempFileName, CreationCollisionOption.ReplaceExisting);
                 await FileIO.WriteTextAsync(tmpFile, obj.Stringify());
 
@@ -160,15 +197,6 @@ namespace XenonStudio.Xbox.Services
             {
                 // Ignore unsupported override errors on restricted hosts.
             }
-        }
-
-        private static string GetString(JsonObject obj, string key, string fallback)
-        {
-            if (obj.ContainsKey(key) && obj[key].ValueType == JsonValueType.String)
-            {
-                return obj.GetNamedString(key);
-            }
-            return fallback;
         }
     }
 }

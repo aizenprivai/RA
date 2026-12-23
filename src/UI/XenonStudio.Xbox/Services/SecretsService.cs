@@ -34,11 +34,13 @@ namespace XenonStudio.Xbox.Services
             }
         }
 
-        public static string GetSecret(string resource)
+        public static bool TryGetCredential(string resource, out string userName, out string password)
         {
+            userName = string.Empty;
+            password = string.Empty;
             if (string.IsNullOrWhiteSpace(resource))
             {
-                return null;
+                return false;
             }
             try
             {
@@ -46,21 +48,29 @@ namespace XenonStudio.Xbox.Services
                 IReadOnlyList<PasswordCredential> list = vault.FindAllByResource(resource);
                 if (list == null || list.Count == 0)
                 {
-                    return null;
+                    return false;
                 }
                 PasswordCredential cred = list[0];
                 cred.RetrievePassword();
-                return cred.Password;
+                userName = cred.UserName ?? string.Empty;
+                password = cred.Password ?? string.Empty;
+                return true;
             }
-            catch (Exception ex)
+            catch
             {
-                // 0x80070490 = Element not found (no secret stored yet).
-                if (ex.HResult == unchecked((int)0x80070490))
-                {
-                    return null;
-                }
-                return null;
+                return false;
             }
+        }
+
+        public static string GetSecret(string resource)
+        {
+            string user;
+            string pass;
+            if (TryGetCredential(resource, out user, out pass))
+            {
+                return pass;
+            }
+            return null;
         }
 
         public static bool HasSecret(string resource)

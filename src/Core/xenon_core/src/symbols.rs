@@ -79,8 +79,18 @@ fn extract_ident(s: &str) -> Option<&str> {
 fn is_control_keyword(name: &str) -> bool {
     matches!(
         name,
-        "if" | "for" | "foreach" | "while" | "switch" | "catch" | "using" | "lock" | "return"
-            | "new" | "throw" | "else" | "match"
+        "if" | "for"
+            | "foreach"
+            | "while"
+            | "switch"
+            | "catch"
+            | "using"
+            | "lock"
+            | "return"
+            | "new"
+            | "throw"
+            | "else"
+            | "match"
     )
 }
 
@@ -94,7 +104,14 @@ fn strip_rust_modifiers(mut line: &str) -> &str {
             }
         }
         let mut stripped = false;
-        for kw in ["pub ", "async ", "unsafe ", "const ", "extern \"C\" ", "extern "] {
+        for kw in [
+            "pub ",
+            "async ",
+            "unsafe ",
+            "const ",
+            "extern \"C\" ",
+            "extern ",
+        ] {
             if let Some(rest) = line.strip_prefix(kw) {
                 line = rest;
                 stripped = true;
@@ -495,9 +512,16 @@ pub fn extract_symbols(language: &str, source: &str) -> Vec<SymbolInfo> {
     out
 }
 
-fn scan_code_brackets(language: &str, source: &str, include_angles: bool) -> Vec<(char, usize, usize)> {
+fn scan_code_brackets(
+    language: &str,
+    source: &str,
+    include_angles: bool,
+) -> Vec<(char, usize, usize)> {
     let lang = language.to_ascii_lowercase();
-    let hash_comments = matches!(lang.as_str(), "python" | "py" | "toml" | "yaml" | "yml" | "sh");
+    let hash_comments = matches!(
+        lang.as_str(),
+        "python" | "py" | "toml" | "yaml" | "yml" | "sh"
+    );
     let mut result = Vec::new();
     let mut utf16 = 0usize;
     let mut line = 1usize;
@@ -699,7 +723,15 @@ pub fn format_source(
     let lang = language.to_ascii_lowercase();
     let brace_lang = matches!(
         lang.as_str(),
-        "rust" | "rs" | "csharp" | "cs" | "javascript" | "js" | "typescript" | "ts" | "css"
+        "rust"
+            | "rs"
+            | "csharp"
+            | "cs"
+            | "javascript"
+            | "js"
+            | "typescript"
+            | "ts"
+            | "css"
             | "json"
     );
     let unit = if use_tabs {
@@ -738,20 +770,18 @@ pub fn format_source(
             } else {
                 depth
             };
-            let opens = content
-                .chars()
-                .filter(|c| *c == '{' || *c == '[')
-                .count();
-            let closes = content
-                .chars()
-                .filter(|c| *c == '}' || *c == ']')
-                .count();
+            let opens = content.chars().filter(|c| *c == '{' || *c == '[').count();
+            let closes = content.chars().filter(|c| *c == '}' || *c == ']').count();
             depth = depth.saturating_add(opens).saturating_sub(closes);
             format!("{}{}", unit.repeat(effective_depth), content)
         } else if matches!(lang.as_str(), "python" | "py" | "yaml" | "yml") {
             let leading_tabs = trimmed_end.chars().take_while(|c| *c == '\t').count();
             if leading_tabs > 0 {
-                format!("{}{}", unit.repeat(leading_tabs), &trimmed_end[leading_tabs..])
+                format!(
+                    "{}{}",
+                    unit.repeat(leading_tabs),
+                    &trimmed_end[leading_tabs..]
+                )
             } else {
                 trimmed_end.to_string()
             }
@@ -789,9 +819,7 @@ mod tests {
             .iter()
             .any(|s| s.name == "Engine" && s.kind == SymbolKind::Struct));
         assert!(syms.iter().any(|s| {
-            s.name == "run"
-                && s.kind == SymbolKind::Method
-                && s.parent.as_deref() == Some("Engine")
+            s.name == "run" && s.kind == SymbolKind::Method && s.parent.as_deref() == Some("Engine")
         }));
     }
 

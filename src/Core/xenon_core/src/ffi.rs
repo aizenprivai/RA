@@ -61,10 +61,8 @@ pub unsafe extern "C" fn xenon_core_dispatch_json(request_ptr: *const c_char) ->
         let c_str = CStr::from_ptr(request_ptr);
         match c_str.to_str() {
             Ok(utf8) => dispatch_command(utf8),
-            Err(err) => {
-                json!({ "ok": false, "error": format!("Invalid UTF-8 request: {}", err) })
-                    .to_string()
-            }
+            Err(err) => json!({ "ok": false, "error": format!("Invalid UTF-8 request: {}", err) })
+                .to_string(),
         }
     })
 }

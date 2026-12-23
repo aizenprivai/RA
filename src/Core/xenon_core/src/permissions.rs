@@ -199,10 +199,7 @@ mod tests {
     fn restore_strips_credential_access_and_caps_audit() {
         let mut policy = PermissionPolicy::new();
         let mut snap = PermissionPolicySnapshot {
-            session_allows: vec![
-                PermissionKind::ModifyFile,
-                PermissionKind::CredentialAccess,
-            ],
+            session_allows: vec![PermissionKind::ModifyFile, PermissionKind::CredentialAccess],
             hard_denies: vec![],
             audit_log: vec![],
         };

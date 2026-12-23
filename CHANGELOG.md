@@ -3,39 +3,42 @@
 All notable changes to **XENON Studio** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.3.0-alpha.1] — 2026-12-23
+
+### Added
+- **XENON Architectural Instrument Design Language (`Themes/XenonCockpit.xaml`)**:
+  - 4 spatial layers built strictly with UWP `10.0.17763+` native brushes (zero `ThemeShadow`, zero `WebView2`, zero `Inter`): **Atmospheric Horizon Wash** (overhead glow synced to real app state), **Machined Recessed Wells** (editor, terminal, diff viewer, DAG canvas, telemetry strip), **Beveled Anodized Panels** (specular rims on rails, inspector, instrument bezels), and **Frosted Acrylic Overlays**.
+  - Added 3 adjustable information densities (**TV** / **Studio** / **Compact**) and a **`ReducedMotion`** toggle powering lightweight `Windows.UI.Composition` entrance transitions (`CompositionEffects.cs`).
+- **Professional Software Design Patterns**:
+  - **4 Adaptive Workspace Presets** (`Mission` | `Code` | `Orchestrate` | `Terminal`) in a recessed segmented bezel in the TopBar.
+  - **Mission Control Telemetry Strip** (`HomeView`): live clickable readouts for active project, Rust checks, checkpoint budget, DAG task readiness, real Gemini tokens, and network state.
+  - **Interactive AI Change Review** (`DiffCodeExtractor.cs`): detects fenced code blocks in Gemini responses, renders colorized unified diffs vs active file, applies with SHA-256 checkpoint, or rejects cleanly.
+  - **Visual Task Dependency Graph Canvas** (`AgentsView`): topological depth layout with stepped orthogonal `Polyline` signal wires, port terminals, and clickable LED-status task nodes.
+  - **Universal Searchable Command Palette** (`Y` / `Ctrl+K`): indexes all 11 views, 4 presets, real actions, and every file in the active project.
+  - **Contextual Inspector**: adapts telemetry and 3 quick-action buttons to the active view, with progressive disclosure for Xbox sandbox boundaries.
+  - **System Observability Meters & Filterable Timeline** (`DiagnosticsView`): real measured Rust checks, checkpoint budget (`N/50`), Gemini volume, and category filters (`Tout`/`IA`/`WS`/`Backup`/`Sys`).
+- **Rust Core Engine `v0.3.0` (`src/Core/xenon_core/`)**:
+  - New `symbols.rs` (symbol outline extractor, UTF-16 bracket matching, formatter).
+  - Stateful `OrchestrationEngine` (`agents.rs`) with persistent custom agents CRUD, Task DAG cycle detection & Kahn sort, inter-agent comms summary, prompt templates, and versioned snapshot/restore.
+  - Enhanced `terminal.rs` (quote-aware parser, unified `COMMAND_SPECS`, `terminal.suggest`, `diff`/`checkpoints`/`tasks`), `diff.rs` (flat `u32` DP buffer), `syntax.rs` (lifetimes, triple-quotes, templates), `permissions.rs` (policy snapshots & capped audit log), `ffi.rs` (`catch_unwind` guard), and **10/10** health checks.
+- **UWP `v0.3.0.0` Services & Integrations**:
+  - `JsonHelpers.cs`, `ActivityService.cs`, `GeminiChatService.cs` (unary + cancellable SSE streaming + explicit file disclosure dialog + real token history), `GitHubService.cs` (PAT + OAuth Device Flow + repos/branches/commits/issues/PRs/Actions), `DevicePortalService.cs` (strict private-LAN self-signed TLS opt-in + CSRF handshake + apps/launch/stop/history).
+  - Upgraded `WorkspaceService.cs` (project delete, recursive folder move/rename, favorites/recents, SHA-256 indexed checkpoints with integrity-verified restore, orchestration persistence), `SettingsService.cs`, and `XenonCoreBridge.cs` (fixed `{passed}/{total}` count, `[In]` marshaling, NUL rejection, full v0.3.0 command wrappers).
+  - Fixed UWP `.resw` keys to valid `Uid.Property` format (`fr-FR` / `en-US` 100% parity) with live runtime language switching, TV overscan safe-area padding on Xbox, and modal focus cycling.
+
+### Fixed
+- Resolved all `cargo fmt --check` diffs across 7 Rust source files from Milestone 1 CI run `51209264693`.
+- Fixed `XenonCockpit.xaml` amber gradient stop hex spacing.
+- **Phase 1 Xbox Series S validation remains explicitly OPEN** pending final physical confirmation.
+
 ## [0.2.0-alpha.1] — 2026-12-23
 
 ### Added
 - **Phase 2 & Phase 3 — Xenon Cockpit Shell, Reliability, Native Code Studio & Personality**:
   - Recorded initial Xbox Series S launch report (4 diagnostic cards **OK**, controller responsive); **Phase 1 remains open pending final physical confirmation**.
-  - **Horizon Synchrone**: calm 2px top-edge living telemetry bar reacting to real app states (idle, busy, success pulse, warning/recovery).
-  - **Mode Cockpit Zen** (`LT+RT` / `Ctrl+Shift+Z` / rail & radial menu): hides chrome smoothly for distraction-free focus.
-  - **Decorative `neofetch` command** inside the internal terminal: custom geometric XENON ASCII prism with `RichTextBlock` color spans and TV-readable layout (zero OS probing).
-  - **Rust Core Engine (`xenon_core`)**: UTF-16 token spans + extension language detection (`syntax.rs`), 5 project starter templates with path sanitization (`templates.rs`), live workspace `TerminalState` with `mkdir`/`touch`/`cd` hints (`terminal.rs`), and 7/7 health checks.
-  - **Reliability & Xbox-native Portability**: serialized atomic settings saves with `.bak` recovery (`SettingsService`), atomic temp-file source writes & crash-recovery draft storage (`WorkspaceService`), async `OnSuspending` deferral flush (`App.xaml.cs`), cross-project tab isolation (`EditorTabState.WorkspaceId`/`ProjectName`), `IsFocusEngagementEnabled="True"` on Code Studio `RichEditBox`, and picker-free ZIP export/import via `LocalFolder/exports` + optional `KnownFolders.RemovableDevices` USB mirror with zip-slip & SHA-256 verification (`PortabilityService`).
-  - **9-Section Shell**: explicit separation between implemented features (Workspaces, native Code Studio, colored Terminal, `PasswordVault` + live Gemini `GET /v1beta/models`, Diagnostics log viewer, Settings) and pending phases (stateless Agent Center schema validator -> Phase 4, GitHub OAuth/sync -> Phase 6, in-app Device Portal -> Phase 7).
-  - Applied strict **2 Quiet Colors + 1 Loud Color** design language (Obsidian `#0B0D12` + Cool Mist/Slate `#E6EAF2`/`#8F99AD`/`#586174` + sole Electric Blue accent `#38A1FF`; safety amber/coral reserved for warnings/delete only) across `XenonCockpit.xaml`, `MainPage.xaml`, `neofetch`, and generated PNG assets.
-  - Fixed XAML `WMC9997` parse error on `PluginJsonBox` default JSON string and `rustfmt` formatting.
+  - **Horizon Synchrone**, **Cockpit Zen** (`LT+RT` / `Ctrl+Shift+Z`), decorative colored **`neofetch`**, atomic `.tmp`/`.bak` settings & file saves, crash-recovery drafts, Local/USB ZIP export/import, and `GET /v1beta/models` Gemini discovery.
 
 ## [0.1.0-alpha.1] — 2026-12-23
 
 ### Added
-- **Phase 1 Technical Validation & Foundation**:
-  - Repository structure, Git identity (`swa17448`), `.gitignore`, documentation (`README.md`, `ROADMAP.md`, `docs/ARCHITECTURE.md`, `docs/DESIGN_SYSTEM.md`, `docs/XBOX_DEV_MODE.md`), and GitHub issue templates.
-  - **Rust Core Engine (`src/Core/xenon_core/`)**:
-    - Safe C-ABI FFI layer (`xenon_core_version`, `xenon_core_health_check`, `xenon_core_dispatch_json`, `xenon_core_free_string`).
-    - Line-based LCS diff engine, multi-language syntax tokenizer, granular permission policy engine, adaptive multi-agent registry with dynamic custom agents & declarative Skill/Plugin validation, token-budgeted AI context selector, and honest internal terminal interpreter.
-    - Unit tests across every module plus end-to-end integration tests.
-  - **Native Xbox UWP Application (`src/UI/XenonStudio.Xbox/`)**:
-    - `XenonStudio.sln` and classic UWP `.csproj` targeting `x64`, Windows SDK `10.0.19041.0` (min `10.0.17763.0`), `Microsoft.NETCore.UniversalWindowsPlatform` 6.2.14, and WinUI 2.8 (`Microsoft.UI.Xaml` 2.8.6).
-    - Xenon Cockpit design system resource dictionary (`Themes/XenonCockpit.xaml`), FR/EN `.resw` localization with 100% key parity, generated PNG brand assets, `Package.appxmanifest` with `internetClient`, `privateNetworkClientServer`, and `removableStorage` file-type associations.
-    - Safe P/Invoke bridge (`XenonCoreBridge.cs`) with graceful fallback diagnostics if `xenon_core.dll` is unavailable.
-    - Local diagnostics service (`LocalDiagnosticsService.cs`) validating `LocalFolder`, `PasswordVault`, device family, and network state.
-    - Xenon Cockpit shell (`MainPage.xaml`) with discreet pulsing top-bar agent pills, `XYFocus` gamepad navigation (`LB/RB`, `Y`, `Menu` radial overlay), keyboard shortcuts, Phase 1 validation panel, and interactive internal terminal tester.
-  - **GitHub Actions CI/CD**:
-    - `ci-core-rust.yml` (`ubuntu-latest`): formatting, Clippy, and tests.
-    - `build-xbox-uwp.yml` (`windows-2022`): Rust `x86_64-uwp-windows-msvc` nightly `-Z build-std` compilation, MSBuild `x64` Release UWP packaging, ephemeral self-signed dev cert signing (never uploaded), and artifact publishing.
-  - **Termux Mobile Tooling (`scripts/`)**:
-    - `scripts/generate_assets.py`: pure stdlib PNG generator for Xbox UWP assets.
-    - `scripts/xbox_deploy.py`: pure stdlib Xbox Device Portal REST API deployment CLI with explicit TLS fingerprint pinning.
-    - `scripts/verify_repo.py`: static validator for XML/XAML/manifest/resw parity, asset integrity, secret hygiene, and Python scripts.
+- **Phase 1 Technical Validation & Foundation**: Rust core engine, WinUI 2.8 UWP `x64` shell, GitHub Actions CI/CD, and Termux deployment scripts.

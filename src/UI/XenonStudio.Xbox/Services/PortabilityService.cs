@@ -77,7 +77,7 @@ namespace XenonStudio.Xbox.Services
 
                     JsonObject meta = new JsonObject();
                     meta.SetNamedValue("project_name", JsonValue.CreateStringValue(projectName));
-                    meta.SetNamedValue("version", JsonValue.CreateStringValue("0.2.0"));
+                    meta.SetNamedValue("version", JsonValue.CreateStringValue("0.3.0"));
                     meta.SetNamedValue("exported_at_utc", JsonValue.CreateStringValue(DateTimeOffset.UtcNow.ToString("O")));
                     meta.SetNamedValue("file_count", JsonValue.CreateNumberValue(filesOnly.Count));
                     meta.SetNamedValue("files", checksums);

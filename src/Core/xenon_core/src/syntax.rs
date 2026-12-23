@@ -442,12 +442,16 @@ mod tests {
         assert!(tokens
             .iter()
             .any(|t| t.kind == TokenKind::Keyword && &src[t.start..t.start + t.len] == "fn"));
-        assert!(tokens
-            .iter()
-            .any(|t| t.kind == TokenKind::StringLiteral && &src[t.start..t.start + t.len] == "'z'"));
+        assert!(
+            tokens
+                .iter()
+                .any(|t| t.kind == TokenKind::StringLiteral
+                    && &src[t.start..t.start + t.len] == "'z'")
+        );
         assert!(!tokens
             .iter()
-            .any(|t| t.kind == TokenKind::StringLiteral && src[t.start..t.start + t.len].contains("str")));
+            .any(|t| t.kind == TokenKind::StringLiteral
+                && src[t.start..t.start + t.len].contains("str")));
     }
 
     #[test]

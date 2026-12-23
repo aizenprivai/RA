@@ -12,109 +12,115 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
-  <data name="AppTitle" xml:space="preserve">
+  <data name="AppTitle.Text" xml:space="preserve">
     <value>XENON Studio</value>
   </data>
-  <data name="GeminiStatusOffline" xml:space="preserve">
+  <data name="GeminiStatusOffline.Text" xml:space="preserve">
     <value>Gemini · Hors ligne</value>
   </data>
-  <data name="NavHome" xml:space="preserve">
+  <data name="NavHome.Content" xml:space="preserve">
     <value>Centre IA</value>
   </data>
-  <data name="NavWorkspace" xml:space="preserve">
+  <data name="NavWorkspace.Content" xml:space="preserve">
     <value>Workspaces</value>
   </data>
-  <data name="NavCode" xml:space="preserve">
+  <data name="NavCode.Content" xml:space="preserve">
     <value>Code Studio</value>
   </data>
-  <data name="NavAgents" xml:space="preserve">
+  <data name="NavAgents.Content" xml:space="preserve">
     <value>Agents</value>
   </data>
-  <data name="NavTerminal" xml:space="preserve">
+  <data name="NavTerminal.Content" xml:space="preserve">
     <value>Terminal</value>
   </data>
-  <data name="NavAI" xml:space="preserve">
+  <data name="NavAI.Content" xml:space="preserve">
     <value>Fournisseurs IA</value>
   </data>
-  <data name="NavGitHub" xml:space="preserve">
+  <data name="NavGitHub.Content" xml:space="preserve">
     <value>GitHub</value>
   </data>
-  <data name="NavDiagnostics" xml:space="preserve">
+  <data name="NavPortal.Content" xml:space="preserve">
+    <value>Device Portal</value>
+  </data>
+  <data name="NavDiagnostics.Content" xml:space="preserve">
     <value>Diagnostics</value>
   </data>
-  <data name="NavSettings" xml:space="preserve">
+  <data name="NavSettings.Content" xml:space="preserve">
     <value>Paramètres</value>
   </data>
-  <data name="StatusOk" xml:space="preserve">
+  <data name="NavHelp.Content" xml:space="preserve">
+    <value>Aide</value>
+  </data>
+  <data name="StatusOk.Text" xml:space="preserve">
     <value>OK</value>
   </data>
-  <data name="StatusWarn" xml:space="preserve">
+  <data name="StatusWarn.Text" xml:space="preserve">
     <value>Attention</value>
   </data>
-  <data name="RunHealthCheckBtn" xml:space="preserve">
+  <data name="RunHealthCheckBtn.Content" xml:space="preserve">
     <value>Relancer les diagnostics</value>
   </data>
-  <data name="ToggleContextBtn" xml:space="preserve">
+  <data name="ToggleContextBtn.Content" xml:space="preserve">
     <value>Contexte</value>
   </data>
-  <data name="ZenModeBtn" xml:space="preserve">
-    <value>Cockpit Zen</value>
+  <data name="ZenModeBtn.Content" xml:space="preserve">
+    <value>Zen</value>
   </data>
-  <data name="ZenExitBtn" xml:space="preserve">
+  <data name="ZenExitBtn.Content" xml:space="preserve">
     <value>Quitter Zen [B]</value>
   </data>
-  <data name="CardDeviceFamily" xml:space="preserve">
+  <data name="CardDeviceFamily.Text" xml:space="preserve">
     <value>Plateforme runtime</value>
   </data>
-  <data name="CardLocalStorage" xml:space="preserve">
+  <data name="CardLocalStorage.Text" xml:space="preserve">
     <value>Stockage LocalFolder</value>
   </data>
-  <data name="CardVault" xml:space="preserve">
+  <data name="CardVault.Text" xml:space="preserve">
     <value>Coffre PasswordVault</value>
   </data>
-  <data name="CardRustCore" xml:space="preserve">
+  <data name="CardRustCore.Text" xml:space="preserve">
     <value>Moteur xenon_core.dll</value>
   </data>
-  <data name="ContextPanelTitle" xml:space="preserve">
+  <data name="ContextPanelTitle.Text" xml:space="preserve">
     <value>Plan &amp; Contexte</value>
   </data>
-  <data name="SandboxNoticeTitle" xml:space="preserve">
+  <data name="SandboxNoticeTitle.Text" xml:space="preserve">
     <value>Limites sandbox Xbox</value>
   </data>
-  <data name="SandboxNoticeBody" xml:space="preserve">
+  <data name="SandboxNoticeBody.Text" xml:space="preserve">
     <value>broadFileSystemAccess et les compilateurs OS locaux sont désactivés sur Xbox. Les builds passent par GitHub Actions et les fichiers par LocalFolder / USB.</value>
   </data>
-  <data name="PaletteTitle" xml:space="preserve">
+  <data name="PaletteTitle.Text" xml:space="preserve">
     <value>Palette de commandes</value>
   </data>
-  <data name="RadialTitle" xml:space="preserve">
+  <data name="RadialTitle.Text" xml:space="preserve">
     <value>Actions rapides</value>
   </data>
-  <data name="RadialClose" xml:space="preserve">
+  <data name="RadialClose.Content" xml:space="preserve">
     <value>Fermer [B]</value>
   </data>
-  <data name="TerminalRunBtn" xml:space="preserve">
+  <data name="TerminalRunBtn.Content" xml:space="preserve">
     <value>Exécuter</value>
   </data>
-  <data name="SaveBtn" xml:space="preserve">
+  <data name="SaveBtn.Content" xml:space="preserve">
     <value>Enregistrer [Ctrl+S]</value>
   </data>
-  <data name="UndoBtn" xml:space="preserve">
+  <data name="UndoBtn.Content" xml:space="preserve">
     <value>Annuler</value>
   </data>
-  <data name="RedoBtn" xml:space="preserve">
+  <data name="RedoBtn.Content" xml:space="preserve">
     <value>Rétablir</value>
   </data>
-  <data name="ExportZipBtn" xml:space="preserve">
+  <data name="ExportZipBtn.Content" xml:space="preserve">
     <value>Exporter ZIP</value>
   </data>
-  <data name="ImportZipBtn" xml:space="preserve">
+  <data name="ImportZipBtn.Content" xml:space="preserve">
     <value>Importer ZIP</value>
   </data>
-  <data name="DiscoverModelsBtn" xml:space="preserve">
+  <data name="DiscoverModelsBtn.Content" xml:space="preserve">
     <value>Découvrir les modèles Gemini</value>
   </data>
-  <data name="ControllerLegend" xml:space="preserve">
+  <data name="ControllerLegend.Text" xml:space="preserve">
     <value>[Stick G / D-Pad] Naviguer · [LB/RB] Onglets · [Y] Palette · [Menu] Radial · [LT+RT] Zen · [A] Valider</value>
   </data>
 </root>

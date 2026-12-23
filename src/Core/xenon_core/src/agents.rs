@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
-use crate::permissions::{ApprovalChoice, PermissionKind, PermissionPolicy, PermissionPolicySnapshot};
+use crate::permissions::{
+    ApprovalChoice, PermissionKind, PermissionPolicy, PermissionPolicySnapshot,
+};
 
 pub const MAX_COMM_ENTRIES: usize = 200;
 pub const SCHEMA_VERSION: u32 = 1;
@@ -475,10 +477,7 @@ impl AgentRegistry {
         self.agents.iter().any(|a| a.id == id)
     }
 
-    pub fn create_custom_agent(
-        &mut self,
-        req: CustomAgentRequest,
-    ) -> Result<AgentProfile, String> {
+    pub fn create_custom_agent(&mut self, req: CustomAgentRequest) -> Result<AgentProfile, String> {
         let id = req.id.trim().to_ascii_lowercase();
         if !is_valid_id(&id) {
             return Err("Custom agent id must be alphanumeric with '-' or '_'".to_string());
@@ -639,7 +638,12 @@ impl OrchestrationEngine {
     fn detect_cycle(tasks: &[TaskItem]) -> Option<Vec<String>> {
         let adj: BTreeMap<&str, Vec<&str>> = tasks
             .iter()
-            .map(|t| (t.id.as_str(), t.depends_on.iter().map(String::as_str).collect()))
+            .map(|t| {
+                (
+                    t.id.as_str(),
+                    t.depends_on.iter().map(String::as_str).collect(),
+                )
+            })
             .collect();
         let mut color: BTreeMap<&str, u8> = BTreeMap::new(); // 0=white,1=gray,2=black
         let mut stack: Vec<String> = Vec::new();
@@ -786,9 +790,7 @@ impl OrchestrationEngine {
                 current, next
             ));
         }
-        if current == TaskStatus::Pending
-            && next == TaskStatus::Running
-            && current_view.is_blocked
+        if current == TaskStatus::Pending && next == TaskStatus::Running && current_view.is_blocked
         {
             return Err(format!(
                 "Task blocked by: {}",
@@ -908,7 +910,11 @@ impl OrchestrationEngine {
         let filtered: Vec<AgentMessage> = self
             .communications
             .iter()
-            .filter(|m| task_filter.map(|tf| m.task_id.as_deref() == Some(tf)).unwrap_or(true))
+            .filter(|m| {
+                task_filter
+                    .map(|tf| m.task_id.as_deref() == Some(tf))
+                    .unwrap_or(true)
+            })
             .cloned()
             .collect();
         let cap = limit.min(MAX_COMM_ENTRIES);
@@ -917,25 +923,27 @@ impl OrchestrationEngine {
 
         let mut digest_map: BTreeMap<String, AgentCommDigest> = BTreeMap::new();
         for m in &filtered {
-            let from_entry = digest_map
-                .entry(m.from_agent.clone())
-                .or_insert_with(|| AgentCommDigest {
-                    agent_id: m.from_agent.clone(),
-                    sent: 0,
-                    received: 0,
-                    latest: String::new(),
-                });
+            let from_entry =
+                digest_map
+                    .entry(m.from_agent.clone())
+                    .or_insert_with(|| AgentCommDigest {
+                        agent_id: m.from_agent.clone(),
+                        sent: 0,
+                        received: 0,
+                        latest: String::new(),
+                    });
             from_entry.sent += 1;
             from_entry.latest = m.summary.clone();
 
-            let to_entry = digest_map
-                .entry(m.to_agent.clone())
-                .or_insert_with(|| AgentCommDigest {
-                    agent_id: m.to_agent.clone(),
-                    sent: 0,
-                    received: 0,
-                    latest: String::new(),
-                });
+            let to_entry =
+                digest_map
+                    .entry(m.to_agent.clone())
+                    .or_insert_with(|| AgentCommDigest {
+                        agent_id: m.to_agent.clone(),
+                        sent: 0,
+                        received: 0,
+                        latest: String::new(),
+                    });
             to_entry.received += 1;
         }
         (recent, digest_map.into_values().collect())

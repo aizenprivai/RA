@@ -3,33 +3,35 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!-- =================================================================== -->
-    <!-- Xenon Cockpit — Strict "2 Quiet Colors + 1 Loud Color" Palette      -->
-    <!--   Quiet 1 : Deep Obsidian   (#0B0D12 / #11141C / #171B26)           -->
-    <!--   Quiet 2 : Cool Mist/Slate (#E6EAF2 / #8F99AD / #586174)           -->
-    <!--   Loud 1  : Electric Blue   (#38A1FF — sole decorative accent)      -->
-    <!--   Safety  : Muted amber/coral reserved strictly for warnings/delete -->
+    <!-- XENON Architectural Instrument — Strict "2 Quiet + 1 Loud" Material -->
+    <!--   Layer 0 : Atmospheric Horizon Wash (tinted by real app state)     -->
+    <!--   Layer 1 : Machined Recessed Wells (editor, terminal, diff, DAG)   -->
+    <!--   Layer 2 : Beveled Anodized Panels (rails, bezels, inspectors)     -->
+    <!--   Layer 3 : Frosted Acrylic Overlays (command palette, radial)      -->
+    <!--   Strictly UWP 10.0.17763+ native (NO ThemeShadow, NO WebView2)     -->
     <!-- =================================================================== -->
 
     <!-- Quiet 1 — Obsidian Surfaces -->
     <Color x:Key="XenonBgBaseColor">#FF0B0D12</Color>
     <Color x:Key="XenonBgPanelColor">#FF11141C</Color>
     <Color x:Key="XenonBgElevatedColor">#FF171B26</Color>
-    <Color x:Key="XenonBorderSubtleColor">#14FFFFFF</Color>
-    <Color x:Key="XenonBorderStrongColor">#24FFFFFF</Color>
+    <Color x:Key="XenonBgWellColor">#FF07090E</Color>
+    <Color x:Key="XenonBorderSubtleColor">#16FFFFFF</Color>
+    <Color x:Key="XenonBorderStrongColor">#2BFFFFFF</Color>
 
     <!-- Quiet 2 — Cool Mist & Slate -->
     <Color x:Key="XenonTextPrimaryColor">#FFE6EAF2</Color>
-    <Color x:Key="XenonTextSecondaryColor">#FF8F99AD</Color>
-    <Color x:Key="XenonTextMutedColor">#FF586174</Color>
+    <Color x:Key="XenonTextSecondaryColor">#FF9AA4B8</Color>
+    <Color x:Key="XenonTextMutedColor">#FF687287</Color>
 
     <!-- Loud 1 — Electric Xenon Blue -->
     <Color x:Key="XenonAccentBlueColor">#FF38A1FF</Color>
 
-    <!-- Restrained aliases preserving key compatibility without rainbow chrome -->
-    <Color x:Key="XenonAccentVioletColor">#FF8F99AD</Color>
-    <Color x:Key="XenonSuccessColor">#FF38A1FF</Color>
+    <!-- Selective AI Metadata Accent (never decorative chrome) -->
+    <Color x:Key="XenonAccentVioletColor">#FF9F7AEA</Color>
 
-    <!-- Functional Safety Only (never decorative) -->
+    <!-- Semantic States Only -->
+    <Color x:Key="XenonSuccessColor">#FF34D399</Color>
     <Color x:Key="XenonWarningColor">#FFE0A458</Color>
     <Color x:Key="XenonDangerColor">#FFE05A66</Color>
 
@@ -37,14 +39,15 @@
     <Color x:Key="SyntaxKeywordColor">#FF38A1FF</Color>
     <Color x:Key="SyntaxTypeColor">#FF8CC7FF</Color>
     <Color x:Key="SyntaxStringColor">#FFD0D8E8</Color>
-    <Color x:Key="SyntaxCommentColor">#FF586174</Color>
+    <Color x:Key="SyntaxCommentColor">#FF687287</Color>
     <Color x:Key="SyntaxNumberColor">#FFFFFFFF</Color>
-    <Color x:Key="SyntaxPunctuationColor">#FF8F99AD</Color>
+    <Color x:Key="SyntaxPunctuationColor">#FF9AA4B8</Color>
 
     <!-- Solid Brushes -->
     <SolidColorBrush x:Key="XenonBgBaseBrush" Color="{StaticResource XenonBgBaseColor}" />
     <SolidColorBrush x:Key="XenonBgPanelBrush" Color="{StaticResource XenonBgPanelColor}" />
     <SolidColorBrush x:Key="XenonBgElevatedBrush" Color="{StaticResource XenonBgElevatedColor}" />
+    <SolidColorBrush x:Key="XenonBgWellBrush" Color="{StaticResource XenonBgWellColor}" />
     <SolidColorBrush x:Key="XenonBorderSubtleBrush" Color="{StaticResource XenonBorderSubtleColor}" />
     <SolidColorBrush x:Key="XenonBorderStrongBrush" Color="{StaticResource XenonBorderStrongColor}" />
     <SolidColorBrush x:Key="XenonAccentBlueBrush" Color="{StaticResource XenonAccentBlueColor}" />
@@ -56,57 +59,160 @@
     <SolidColorBrush x:Key="XenonTextSecondaryBrush" Color="{StaticResource XenonTextSecondaryColor}" />
     <SolidColorBrush x:Key="XenonTextMutedBrush" Color="{StaticResource XenonTextMutedColor}" />
 
+    <!-- Meter Track / Fill -->
+    <SolidColorBrush x:Key="XenonMeterTrackBrush" Color="#FF080A0F" />
+    <SolidColorBrush x:Key="XenonMeterFillBrush" Color="#FF38A1FF" />
+
+    <!-- Atmospheric Horizon Wash Gradients (subtle overhead illumination) -->
+    <LinearGradientBrush x:Key="XenonHorizonGlowBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#2638A1FF" Offset="0.0" />
+        <GradientStop Color="#0A38A1FF" Offset="0.38" />
+        <GradientStop Color="#00090B10" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="XenonHorizonGlowVioletBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#289F7AEA" Offset="0.0" />
+        <GradientStop Color="#0A9F7AEA" Offset="0.38" />
+        <GradientStop Color="#00090B10" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="XenonHorizonGlowEmeraldBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#2434D399" Offset="0.0" />
+        <GradientStop Color="#0834D399" Offset="0.38" />
+        <GradientStop Color="#00090B10" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="XenonHorizonGlowAmberBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#26E0A458" Offset="0.0" />
+        <GradientStop Color="#0AE0A458" Offset="0.38" />
+        <GradientStop Color="#00090B10" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="XenonHorizonGlowRedBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#26E05A66" Offset="0.0" />
+        <GradientStop Color="#0AE05A66" Offset="0.38" />
+        <GradientStop Color="#00090B10" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <!-- Anodized Metal Panel Surface & Machined Specular Rim -->
+    <LinearGradientBrush x:Key="XenonAnodizedPanelBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FF151924" Offset="0.0" />
+        <GradientStop Color="#FF11151E" Offset="0.52" />
+        <GradientStop Color="#FF0F131B" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="XenonSpecularBorderBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#2EFFFFFF" Offset="0.0" />
+        <GradientStop Color="#12FFFFFF" Offset="0.28" />
+        <GradientStop Color="#0CFFFFFF" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <!-- Machined Recessed Cavity Rim (dark top shadow, faint bottom catch) -->
+    <LinearGradientBrush x:Key="XenonRecessedRimBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#CC000000" Offset="0.0" />
+        <GradientStop Color="#66000000" Offset="0.35" />
+        <GradientStop Color="#18FFFFFF" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <!-- Subtle Ambient Surface Sheen for Rail & TopBar -->
+    <LinearGradientBrush x:Key="XenonChassisBarBrush" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#FF141822" Offset="0.0" />
+        <GradientStop Color="#FF0E1119" Offset="1.0" />
+    </LinearGradientBrush>
+
     <!-- Controlled Acrylic Translucency with Solid Obsidian Fallback -->
     <AcrylicBrush x:Key="XenonPanelAcrylicBrush"
                   BackgroundSource="Backdrop"
                   TintColor="#11141C"
-                  TintOpacity="0.88"
+                  TintOpacity="0.90"
                   FallbackColor="#11141C" />
 
     <AcrylicBrush x:Key="XenonOverlayAcrylicBrush"
                   BackgroundSource="Backdrop"
-                  TintColor="#171B26"
-                  TintOpacity="0.94"
-                  FallbackColor="#171B26" />
+                  TintColor="#151924"
+                  TintOpacity="0.95"
+                  FallbackColor="#151924" />
 
-    <!-- High-visibility Xbox XYFocus Brushes (Loud 1 on Quiet 1) -->
+    <!-- High-visibility Xbox XYFocus Brushes -->
     <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="#FF38A1FF" />
     <SolidColorBrush x:Key="SystemControlFocusVisualSecondaryBrush" Color="#FF0B0D12" />
 
-    <!-- Button Styles (Snappy Cockpit Precision) -->
+    <!-- Shared Typography -->
+    <FontFamily x:Key="XenonMonoFont">Cascadia Mono, Consolas, Courier New</FontFamily>
+
+    <!-- Editorial Index & Telemetry Typography Styles -->
+    <Style x:Key="XenonSectionIndexStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource XenonMonoFont}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="CharacterSpacing" Value="140" />
+        <Setter Property="Foreground" Value="{StaticResource XenonTextMutedBrush}" />
+    </Style>
+
+    <Style x:Key="XenonSectionTitleStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="24" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{StaticResource XenonTextPrimaryBrush}" />
+    </Style>
+
+    <Style x:Key="XenonTelemetryValueStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource XenonMonoFont}" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{StaticResource XenonTextPrimaryBrush}" />
+    </Style>
+
+    <!-- TV-Safe Navigation Rail Button (>= 44px height) -->
     <Style x:Key="XenonRailButtonStyle" TargetType="Button">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{StaticResource XenonTextSecondaryBrush}" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="6" />
-        <Setter Property="Padding" Value="8,9" />
+        <Setter Property="MinHeight" Value="44" />
+        <Setter Property="Padding" Value="10,8" />
+        <Setter Property="FontSize" Value="14" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
-        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="HorizontalContentAlignment" Value="Left" />
         <Setter Property="FocusVisualPrimaryThickness" Value="2" />
         <Setter Property="FocusVisualMargin" Value="-2" />
     </Style>
 
+    <!-- Compact Hardware Segmented Preset Button -->
+    <Style x:Key="XenonPresetButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource XenonTextSecondaryBrush}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="MinHeight" Value="38" />
+        <Setter Property="Padding" Value="10,4" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FocusVisualPrimaryThickness" Value="2" />
+    </Style>
+
     <Style x:Key="XenonPrimaryButtonStyle" TargetType="Button">
-        <Setter Property="Background" Value="#2038A1FF" />
+        <Setter Property="Background" Value="#2638A1FF" />
         <Setter Property="Foreground" Value="{StaticResource XenonTextPrimaryBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource XenonAccentBlueBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="6" />
-        <Setter Property="Padding" Value="15,8" />
+        <Setter Property="MinHeight" Value="44" />
+        <Setter Property="Padding" Value="16,9" />
         <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontSize" Value="14" />
         <Setter Property="FocusVisualPrimaryThickness" Value="2" />
     </Style>
 
     <Style x:Key="XenonGhostButtonStyle" TargetType="Button">
-        <Setter Property="Background" Value="{StaticResource XenonBgElevatedBrush}" />
+        <Setter Property="Background" Value="{StaticResource XenonAnodizedPanelBrush}" />
         <Setter Property="Foreground" Value="{StaticResource XenonTextPrimaryBrush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource XenonBorderSubtleBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource XenonSpecularBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="6" />
-        <Setter Property="Padding" Value="13,7" />
-        <Setter Property="FontSize" Value="13" />
+        <Setter Property="MinHeight" Value="44" />
+        <Setter Property="Padding" Value="14,8" />
+        <Setter Property="FontSize" Value="14" />
         <Setter Property="FocusVisualPrimaryThickness" Value="2" />
     </Style>
 
@@ -116,8 +222,9 @@
         <Setter Property="BorderBrush" Value="{StaticResource XenonDangerBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="6" />
-        <Setter Property="Padding" Value="12,7" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="MinHeight" Value="44" />
+        <Setter Property="Padding" Value="14,8" />
+        <Setter Property="FontSize" Value="14" />
         <Setter Property="FocusVisualPrimaryThickness" Value="2" />
     </Style>
 
@@ -127,25 +234,77 @@
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0,0,0,2" />
         <Setter Property="CornerRadius" Value="0" />
-        <Setter Property="Padding" Value="12,8" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="MinHeight" Value="44" />
+        <Setter Property="Padding" Value="14,8" />
+        <Setter Property="FontSize" Value="14" />
         <Setter Property="FocusVisualPrimaryThickness" Value="2" />
     </Style>
 
-    <Style x:Key="XenonCardBorderStyle" TargetType="Border">
-        <Setter Property="Background" Value="{StaticResource XenonBgElevatedBrush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource XenonBorderSubtleBrush}" />
+    <Style x:Key="XenonInputBoxStyle" TargetType="TextBox">
+        <Setter Property="Background" Value="{StaticResource XenonBgWellBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource XenonTextPrimaryBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource XenonBorderStrongBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="MinHeight" Value="44" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="Padding" Value="12,9" />
+        <Setter Property="IsFocusEngagementEnabled" Value="True" />
+    </Style>
+
+    <Style x:Key="XenonPasswordBoxStyle" TargetType="PasswordBox">
+        <Setter Property="Background" Value="{StaticResource XenonBgWellBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource XenonTextPrimaryBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource XenonBorderStrongBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="MinHeight" Value="44" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="Padding" Value="12,9" />
+        <Setter Property="IsFocusEngagementEnabled" Value="True" />
+    </Style>
+
+    <!-- Machined Recessed Well (for code editor, terminal, diff viewer, DAG canvas) -->
+    <Style x:Key="XenonRecessedWellStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource XenonBgWellBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource XenonRecessedRimBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+    </Style>
+
+    <!-- Anodized Hardware Instrument Chassis (replaces flat generic cards) -->
+    <Style x:Key="XenonInstrumentPanelStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource XenonAnodizedPanelBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource XenonSpecularBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
         <Setter Property="Padding" Value="16,14" />
     </Style>
 
-    <!-- Monochrome quiet agent pills (no competing purple glow) -->
+    <!-- Compatibility alias routed through Anodized Hardware Instrument Chassis -->
+    <Style x:Key="XenonCardBorderStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource XenonAnodizedPanelBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource XenonSpecularBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="16,14" />
+    </Style>
+
+    <!-- Recessed Segmented Control Bezel -->
+    <Style x:Key="XenonSegmentedBezelStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource XenonBgWellBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource XenonRecessedRimBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="3" />
+    </Style>
+
+    <!-- Quiet monochrome agent status pills -->
     <Style x:Key="XenonAgentPillStyle" TargetType="Border">
         <Setter Property="Background" Value="#FF141822" />
         <Setter Property="BorderBrush" Value="{StaticResource XenonBorderSubtleBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="12" />
-        <Setter Property="Padding" Value="9,3" />
+        <Setter Property="Padding" Value="10,4" />
     </Style>
 </ResourceDictionary>

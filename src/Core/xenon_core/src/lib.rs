@@ -328,15 +328,11 @@ pub fn dispatch_command(json_input: &str) -> String {
                 Err(msg) => json!({ "ok": false, "error": msg }),
             }
         }
-        "orchestration.snapshot" => with_engine(|eng| {
-            json!({ "ok": true, "snapshot": eng.snapshot() })
-        }),
+        "orchestration.snapshot" => {
+            with_engine(|eng| json!({ "ok": true, "snapshot": eng.snapshot() }))
+        }
         "orchestration.restore" => {
-            let snap_val = req
-                .payload
-                .get("snapshot")
-                .cloned()
-                .unwrap_or(Value::Null);
+            let snap_val = req.payload.get("snapshot").cloned().unwrap_or(Value::Null);
             match serde_json::from_value::<agents::OrchestrationSnapshot>(snap_val) {
                 Ok(snap) => with_engine(|eng| {
                     let report = eng.restore(snap);
@@ -414,12 +410,8 @@ pub fn dispatch_command(json_input: &str) -> String {
         }
         "tasks.transition" => {
             let id = req.payload.get("id").and_then(Value::as_str).unwrap_or("");
-            let next_res: Result<agents::TaskStatus, _> = serde_json::from_value(
-                req.payload
-                    .get("status")
-                    .cloned()
-                    .unwrap_or(Value::Null),
-            );
+            let next_res: Result<agents::TaskStatus, _> =
+                serde_json::from_value(req.payload.get("status").cloned().unwrap_or(Value::Null));
             let note = req.payload.get("note").and_then(Value::as_str);
             let step_index = req
                 .payload
@@ -484,12 +476,12 @@ pub fn dispatch_command(json_input: &str) -> String {
                 .cloned()
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or_default();
-            with_engine(|eng| {
-                match eng.post_message(task_id, from, to, kind, summary, artifacts) {
+            with_engine(
+                |eng| match eng.post_message(task_id, from, to, kind, summary, artifacts) {
                     Ok(msg) => json!({ "ok": true, "message": msg }),
                     Err(err) => json!({ "ok": false, "error": err }),
-                }
-            })
+                },
+            )
         }
         "agents.comms.summary" => {
             let task_filter = req.payload.get("task_id").and_then(Value::as_str);
@@ -574,12 +566,8 @@ pub fn dispatch_command(json_input: &str) -> String {
         "permissions.decide" => {
             let kind_res: Result<permissions::PermissionKind, _> =
                 serde_json::from_value(req.payload.get("kind").cloned().unwrap_or(Value::Null));
-            let choice_res: Result<permissions::ApprovalChoice, _> = serde_json::from_value(
-                req.payload
-                    .get("choice")
-                    .cloned()
-                    .unwrap_or(Value::Null),
-            );
+            let choice_res: Result<permissions::ApprovalChoice, _> =
+                serde_json::from_value(req.payload.get("choice").cloned().unwrap_or(Value::Null));
             match (kind_res, choice_res) {
                 (Ok(kind), Ok(choice)) => with_engine(|eng| {
                     eng.record_permission(kind, choice);

@@ -303,9 +303,9 @@ fn is_safe_rel_path(path: &str) -> bool {
     !norm.is_empty()
         && !norm.contains("..")
         && !norm.starts_with('/')
-        && !norm.chars().any(|c| {
-            matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|') || (c as u32) < 0x20
-        })
+        && !norm
+            .chars()
+            .any(|c| matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|') || (c as u32) < 0x20)
 }
 
 fn build_neofetch() -> TerminalOutput {
