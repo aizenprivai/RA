@@ -132,8 +132,8 @@ P1 (Core Correctness, Lifecycle, FFI Panic Safety, Enforceable Permissions)
 - [x] Added **Retry last prompt** (`HeaderRetryBtn`), real `tok/s` telemetry on completed responses, and **Cloud Gemini ↔ Local RA-X** provider toggle (`DrawerProviderBtn` + `LOCAL · RA-X` badge) in Chat Mode.
 - [x] Added `ActiveAiProvider` & `SelectedLocalModel` to `AppSettings` and `SettingsService` with full backward compatibility.
 
-### Phase P3 — Application Architecture & Maintainability *(Planned — Milestone 3)*
-- Split `MainPage.xaml.cs` (3,538 lines) into focused controllers (`ShellNavigationController`, `ChatController`, `CodeStudioController`, `WorkspaceController`, `AgentsController`, `TerminalController`, `IntegrationsController`, `DiagnosticsController`) with explicit `.csproj` registrations and zero behavioral regressions.
+### Phase P3 — Application Architecture & Maintainability *(Compiled — Milestone 3 complete)*
+- [x] Decomposed monolithic `MainPage.xaml.cs` (3,983 lines → 662 lines) into 8 cohesive domain partials (`MainPage.xaml.cs`, `MainPage.Chat.cs`, `MainPage.Navigation.cs`, `MainPage.Workspace.cs`, `MainPage.CodeStudio.cs`, `MainPage.Agents.cs`, `MainPage.Terminal.cs`, `MainPage.Integrations.cs`), all explicitly registered in `XenonStudio.Xbox.csproj` with zero behavioral regressions.
 
 ### Phase P4 — RA-X Xbox-Native Inference Engine & Local AI Runtime *(In Progress — Stage P4.1 Prototype Compiled & Benchmarked on Desktop)*
 - **Stage P4.1 (`RA-X-0` Probe & Q4_0 DP4A Micro-Benchmark)** *(Prototype — Compiled & Desktop-benchmarked; Xbox validation pending)*:
@@ -150,19 +150,17 @@ P1 (Core Correctness, Lifecycle, FFI Panic Safety, Enforceable Permissions)
 - Build `AgentExecutionService` driving Rust `OrchestrationEngine` DAG tasks through real P2 `IAiProvider` turns (Cloud Gemini or Local RA-X) with structured tool proposals (`read_file`, `list_files`, `search_project`, `propose_diff`, `create_file`, `delete_file`, `terminal_exec`, `github_status`, `diagnostics`).
 - Every tool call passes through P1 `PermissionGuardService` with `WaitingApproval` pause/resume and full audit trail.
 
-### Phase P6 — Code Studio & Workspace Console Upgrades *(Planned)*
-- Debounced (250 ms) incremental / viewport-aware syntax highlighting (`CodeEditorBox`), eliminating per-keystroke tab-strip rebuilds and full-file re-lexing.
-- Live symbol outline refresh, keyboard/gamepad shortcuts, honest Workspace Console labeling and enhanced workspace commands.
+### Phase P6 — Code Studio & Workspace Console Upgrades *(Partially implemented / Compiled — Milestone 3)*
+- [x] Added 280 ms debounced syntax highlighting + auto-refreshing Symbols Outline (`_highlightDebounceTimer` cleanly torn down on unload/suspend), cached line-number generation, zero-churn dirty-tab tracking, and `_suppressEditorChanged` guard in `ApplySyntaxHighlighting`.
+- [ ] Viewport-windowed highlighting for very large files (>40 KB) & expanded workspace console commands.
 
 ### Phase P7 — GitHub & Device Portal Completions *(Planned)*
 - GitHub branch selector, repository file browser, Git Data / Contents REST commit & push (AppContainer-native, permission-gated), and Actions artifact download to `LocalFolder/downloads/`.
 - Multi-console Device Portal profiles, package upload/install/uninstall & Game-Mode check, live console telemetry.
 
-### Phase P8 — "Smoked Glass Observatory" Bold Premium Glassmorphism Redesign *(Planned)*
-- Upgrade `Themes/RaDesignSystem.xaml` and `MainPage.xaml` to **Smoked Glass Observatory**:
-  - Preserve **70% Ink Navy (`#171C2C`) / 20% Muted Indigo (`#45465F`) / ≤10% Toxic Chartreuse (`#B5FF00`)**.
-  - Layered smoked-glass acrylic surfaces (`AcrylicBrush` with safe `17763+` fallbacks), crisp 1px specular light edges, deep atmospheric observatory backdrops, purpose-built spatial layouts per workspace (including Local AI / RA-X workspace), refined typography, and ten-foot controller focus laser.
-  - Respect `AcrylicEnabled` and `ReducedMotion` settings cleanly.
+### Phase P8 — "Smoked Glass Observatory" Bold Premium Glassmorphism Redesign *(In Progress — Material Foundation Compiled)*
+- [x] Upgraded `Themes/RaDesignSystem.xaml` to **Smoked Glass Observatory** layered acrylic materials (`RaPanelAcrylicBrush`, `RaSmokedComposerAcrylicBrush`, `RaSmokedIndigoAcrylicBrush`, `RaRailAcrylicBrush`, `RaOverlayAcrylicBrush`), optical top-lit specular rims (`RaSpecularRimBrush`, `RaGlassVoltRimBrush`), deeper multi-stop atmospheric Horizon Synchrone washes, and `AcrylicEnabled` dynamic fallback toggles while strictly preserving **70% Ink Navy (`#171C2C`) / 20% Muted Indigo (`#45465F`) / ≤10% Toxic Chartreuse (`#B5FF00`)**.
+- [ ] Full spatial workspace layout redesign (including dedicated Local AI / RA-X workspace) and visual review on Xbox Series S.
 
 ### Phase P9 — Performance, Controller UX & Physical Xbox Series S Validation *(Planned)*
 - Full offline verification, Xbox Series S memory & frame-pacing profiling, gamepad `XYFocus` trap audit, RA-X Xbox hardware benchmark receipts, and signed V1 MSIX release pipeline.

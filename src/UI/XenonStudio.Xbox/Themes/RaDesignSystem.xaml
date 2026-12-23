@@ -3,11 +3,12 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!-- ================================================================
-         RA — ULTRAVIOLET VOLTAGE Design System (Xbox UWP / WinUI 2.8)
-         Strict 70 / 20 / 10 Architectural Hierarchy:
-           - 70% Quiet 1 · Ink Navy      #171C2C (+ deep void #0E121E)
-           - 20% Quiet 2 · Muted Indigo  #45465F (structural bezels & depth)
-           - 10% Loud    · Toxic Volt    #B5FF00 (signature actions, focus, active)
+         RA — SMOKED GLASS OBSERVATORY Design System (Xbox UWP / WinUI 2.8)
+         Strict 70 / 20 / 10 Chromatic Discipline:
+           - 70% Quiet 1 · Ink Navy      #171C2C (+ deep observatory void #0E121E)
+           - 20% Quiet 2 · Muted Indigo  #45465F (smoked glass panes & optical rims)
+           - 10% Loud    · Toxic Volt    #B5FF00 (signature actions, focus laser, live beacons)
+         UWP 10.0.17763+ Safe: zero ThemeShadow, zero WebView2, graceful Acrylic fallbacks.
          ================================================================ -->
 
     <!-- Controller Focus Laser (Xbox Series S/X couch visibility) -->
@@ -77,108 +78,128 @@
     <SolidColorBrush x:Key="RaSyntaxCommentBrush" Color="#FF6D7391" />
     <SolidColorBrush x:Key="RaSyntaxPunctBrush" Color="#FFA8AEC4" />
 
-    <!-- Atmospheric Lighting — Horizon Synchrone (real runtime state washes) -->
+    <!-- Atmospheric Lighting — Smoked Glass Observatory Horizon Synchrone -->
     <LinearGradientBrush x:Key="RaSolarWashBrush" StartPoint="0,0" EndPoint="1,1">
-        <GradientStop Color="#1CB5FF00" Offset="0.0" />
-        <GradientStop Color="#1845465F" Offset="0.28" />
-        <GradientStop Color="#00171C2C" Offset="0.72" />
+        <GradientStop Color="#22B5FF00" Offset="0.0" />
+        <GradientStop Color="#2A45465F" Offset="0.24" />
+        <GradientStop Color="#121E253D" Offset="0.56" />
+        <GradientStop Color="#00171C2C" Offset="0.88" />
     </LinearGradientBrush>
 
-    <LinearGradientBrush x:Key="RaSolarWashOkBrush" StartPoint="0,0" EndPoint="1,0.8">
-        <GradientStop Color="#204CE68A" Offset="0.0" />
-        <GradientStop Color="#10171C2C" Offset="0.55" />
+    <LinearGradientBrush x:Key="RaSolarWashOkBrush" StartPoint="0,0" EndPoint="1,0.85">
+        <GradientStop Color="#264CE68A" Offset="0.0" />
+        <GradientStop Color="#1C45465F" Offset="0.34" />
         <GradientStop Color="#00171C2C" Offset="1.0" />
     </LinearGradientBrush>
 
-    <LinearGradientBrush x:Key="RaSolarWashWarnBrush" StartPoint="0,0" EndPoint="1,0.8">
-        <GradientStop Color="#24FFB84D" Offset="0.0" />
-        <GradientStop Color="#10171C2C" Offset="0.55" />
+    <LinearGradientBrush x:Key="RaSolarWashWarnBrush" StartPoint="0,0" EndPoint="1,0.85">
+        <GradientStop Color="#2AFFB84D" Offset="0.0" />
+        <GradientStop Color="#1C45465F" Offset="0.34" />
         <GradientStop Color="#00171C2C" Offset="1.0" />
     </LinearGradientBrush>
 
-    <LinearGradientBrush x:Key="RaSolarWashErrorBrush" StartPoint="0,0" EndPoint="1,0.8">
-        <GradientStop Color="#26FF5470" Offset="0.0" />
-        <GradientStop Color="#12171C2C" Offset="0.55" />
+    <LinearGradientBrush x:Key="RaSolarWashErrorBrush" StartPoint="0,0" EndPoint="1,0.85">
+        <GradientStop Color="#2EFF5470" Offset="0.0" />
+        <GradientStop Color="#1C45465F" Offset="0.34" />
         <GradientStop Color="#00171C2C" Offset="1.0" />
     </LinearGradientBrush>
 
-    <!-- Machined Anodized Materials & Specular Rims -->
+    <!-- Smoked Glass Surfaces & Optical Specular Rims (10.0.17763+ safe) -->
     <LinearGradientBrush x:Key="RaAnodizedSurfaceBrush" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#FF222940" Offset="0.0" />
-        <GradientStop Color="#FF1A2033" Offset="0.45" />
-        <GradientStop Color="#FF141928" Offset="1.0" />
+        <GradientStop Color="#CC262E4A" Offset="0.0" />
+        <GradientStop Color="#BD1B2136" Offset="0.48" />
+        <GradientStop Color="#CC131828" Offset="1.0" />
     </LinearGradientBrush>
 
     <LinearGradientBrush x:Key="RaIndigoBezelBrush" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#FF333652" Offset="0.0" />
-        <GradientStop Color="#FF262940" Offset="1.0" />
+        <GradientStop Color="#D63B3E5E" Offset="0.0" />
+        <GradientStop Color="#C42B2F4A" Offset="0.55" />
+        <GradientStop Color="#D121253B" Offset="1.0" />
     </LinearGradientBrush>
 
     <LinearGradientBrush x:Key="RaSpecularRimBrush" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#99686B91" Offset="0.0" />
-        <GradientStop Color="#4445465F" Offset="0.35" />
-        <GradientStop Color="#260E121E" Offset="1.0" />
+        <GradientStop Color="#CC8B90BC" Offset="0.0" />
+        <GradientStop Color="#5A45465F" Offset="0.28" />
+        <GradientStop Color="#2E0E121E" Offset="1.0" />
+    </LinearGradientBrush>
+
+    <LinearGradientBrush x:Key="RaGlassVoltRimBrush" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#AAB5FF00" Offset="0.0" />
+        <GradientStop Color="#776E739E" Offset="0.38" />
+        <GradientStop Color="#3845465F" Offset="1.0" />
     </LinearGradientBrush>
 
     <LinearGradientBrush x:Key="RaRecessedRimBrush" StartPoint="0,0" EndPoint="0,1">
-        <GradientStop Color="#AA0A0D16" Offset="0.0" />
-        <GradientStop Color="#5545465F" Offset="1.0" />
+        <GradientStop Color="#CC090C15" Offset="0.0" />
+        <GradientStop Color="#66545675" Offset="1.0" />
     </LinearGradientBrush>
 
-    <!-- Translucent Architectural Acrylic (UWP 17763+ safe fallbacks) -->
+    <!-- Layered Smoked Glass Acrylic (controlled blur + crisp Ink Navy fallback) -->
     <AcrylicBrush x:Key="RaPanelAcrylicBrush"
                   BackgroundSource="Backdrop"
-                  TintColor="#FF171C2C"
-                  TintOpacity="0.82"
-                  FallbackColor="#FF171C2C" />
+                  TintColor="#FF1B2136"
+                  TintOpacity="0.72"
+                  FallbackColor="#EE1A2033" />
+
+    <AcrylicBrush x:Key="RaSmokedComposerAcrylicBrush"
+                  BackgroundSource="Backdrop"
+                  TintColor="#FF1E243B"
+                  TintOpacity="0.68"
+                  FallbackColor="#F21C2237" />
+
+    <AcrylicBrush x:Key="RaSmokedIndigoAcrylicBrush"
+                  BackgroundSource="Backdrop"
+                  TintColor="#FF2E314D"
+                  TintOpacity="0.74"
+                  FallbackColor="#F0292D47" />
 
     <AcrylicBrush x:Key="RaOverlayAcrylicBrush"
                   BackgroundSource="Backdrop"
                   TintColor="#FF0E121E"
-                  TintOpacity="0.90"
-                  FallbackColor="#FF0E121E" />
+                  TintOpacity="0.82"
+                  FallbackColor="#F50E121E" />
 
     <AcrylicBrush x:Key="RaRailAcrylicBrush"
                   BackgroundSource="Backdrop"
-                  TintColor="#FF131826"
-                  TintOpacity="0.88"
-                  FallbackColor="#FF131826" />
+                  TintColor="#FF131828"
+                  TintOpacity="0.78"
+                  FallbackColor="#F2131826" />
 
     <!-- Typography Families (offline-safe Windows / Xbox fonts) -->
     <FontFamily x:Key="RaDisplayFont">Bahnschrift, Segoe UI</FontFamily>
     <FontFamily x:Key="RaBodyFont">Segoe UI Variable Text, Segoe UI</FontFamily>
     <FontFamily x:Key="RaMonoFont">Cascadia Mono, Consolas, Courier New</FontFamily>
 
-    <!-- Structural Panel Styles -->
+    <!-- Smoked Glass Structural Panel Styles -->
     <Style x:Key="RaSurfacePanelStyle" TargetType="Border">
-        <Setter Property="Background" Value="{StaticResource RaAnodizedSurfaceBrush}" />
+        <Setter Property="Background" Value="{StaticResource RaPanelAcrylicBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource RaSpecularRimBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="CornerRadius" Value="6" />
         <Setter Property="Padding" Value="16,14" />
     </Style>
 
     <Style x:Key="RaIndigoPanelStyle" TargetType="Border">
-        <Setter Property="Background" Value="{StaticResource RaIndigoBezelBrush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource RaBorderStrongBrush}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="4" />
-        <Setter Property="Padding" Value="14,12" />
-    </Style>
-
-    <Style x:Key="RaRecessedWellStyle" TargetType="Border">
-        <Setter Property="Background" Value="{StaticResource RaVoidBrush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource RaRecessedRimBrush}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="3" />
-    </Style>
-
-    <Style x:Key="RaComposerChassisStyle" TargetType="Border">
-        <Setter Property="Background" Value="{StaticResource RaAnodizedSurfaceBrush}" />
+        <Setter Property="Background" Value="{StaticResource RaSmokedIndigoAcrylicBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource RaSpecularRimBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="6" />
         <Setter Property="Padding" Value="14,12" />
+    </Style>
+
+    <Style x:Key="RaRecessedWellStyle" TargetType="Border">
+        <Setter Property="Background" Value="#E60D111D" />
+        <Setter Property="BorderBrush" Value="{StaticResource RaRecessedRimBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="4" />
+    </Style>
+
+    <Style x:Key="RaComposerChassisStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource RaSmokedComposerAcrylicBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource RaGlassVoltRimBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Padding" Value="16,13" />
     </Style>
 
     <!-- Primary Signature Button — Toxic Chartreuse CTA -->

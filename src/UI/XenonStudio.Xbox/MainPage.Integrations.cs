@@ -1,0 +1,621 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
+using Windows.System;
+using Windows.System.Profile;
+using Windows.UI;
+using Windows.UI.Core;
+using Windows.UI.Text;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Documents;
+using Windows.UI.Xaml.Input;
+using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Shapes;
+using XenonStudio.Xbox.Interop;
+using XenonStudio.Xbox.Models;
+using XenonStudio.Xbox.Services;
+using XenonStudio.Xbox.Services.AI;
+
+namespace XenonStudio.Xbox
+{
+    public sealed partial class MainPage : Page
+    {
+        // ---- AI Providers (Gemini) ----
+
+        private async Task RefreshGeminiStatusBadgeAsync()
+        {
+            bool hasKey = SecretsService.HasSecret(SecretsService.ResourceGemini);
+            if (!hasKey) GeminiStatusText.Text = Loc("Gemini · Sans clé", "Gemini · No key");
+            else if (string.IsNullOrEmpty(_settings.SelectedGeminiModel)) GeminiStatusText.Text = Loc("Gemini · Clé prête", "Gemini · Key ready");
+            else GeminiStatusText.Text = _settings.SelectedGeminiModel.Replace("models/", string.Empty);
+            await Task.CompletedTask;
+        }
+
+        private async void OnSaveGeminiKeyClick(object sender, RoutedEventArgs e)
+        {
+            if (SecretsService.SaveSecret(SecretsService.ResourceGemini, "gemini", GeminiKeyBox.Password))
+            {
+                GeminiKeyBox.Password = string.Empty;
+                GeminiDiscoveryStatus.Text = Loc("Clé API enregistrée dans PasswordVault.", "API key saved in PasswordVault.");
+                await RefreshGeminiStatusBadgeAsync();
+            }
+        }
+
+        private async void OnDeleteGeminiKeyClick(object sender, RoutedEventArgs e)
+        {
+            SecretsService.DeleteSecret(SecretsService.ResourceGemini);
+            GeminiDiscoveryStatus.Text = Loc("Clé API supprimée.", "API key deleted.");
+            await RefreshGeminiStatusBadgeAsync();
+        }
+
+        private async void OnDiscoverGeminiModelsClick(object sender, RoutedEventArgs e)
+        {
+            DiscoverModelsBtn.IsEnabled = false;
+            BeginBusy("Découverte modèles Gemini…");
+            try
+            {
+                GeminiDiscoveryResult res = await GeminiDiscoveryService.FetchAvailableModelsAsync();
+                GeminiDiscoveryStatus.Text = res.StatusMessage;
+                _discoveredModels = res.Models ?? new List<GeminiModelInfo>();
+                GeminiModelsList.ItemsSource = _discoveredModels;
+                if (res.Ok && _discoveredModels.Count > 0 && string.IsNullOrEmpty(_settings.SelectedGeminiModel))
+                {
+                    GeminiModelsList.SelectedIndex = 0;
+                }
+                UpdateComposerSummary();
+            }
+            finally
+            {
+                DiscoverModelsBtn.IsEnabled = true;
+                EndBusy();
+            }
+        }
+
+        private async void OnGeminiModelSelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressGeminiModelChanged) return;
+            GeminiModelInfo info = GeminiModelsList.SelectedItem as GeminiModelInfo;
+            if (info == null) return;
+            _settings.SelectedGeminiModel = info.Name;
+            await SettingsService.SaveAsync(_settings);
+            await RefreshGeminiStatusBadgeAsync();
+            UpdateComposerSummary();
+        }
+
+        private async void OnSaveGeminiConfigClick(object sender, RoutedEventArgs e)
+        {
+            double temp;
+            if (double.TryParse(GeminiTempBox.Text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out temp))
+            {
+                _settings.GeminiTemperature = Math.Max(0.0, Math.Min(2.0, temp));
+            }
+            int maxTok;
+            if (int.TryParse(GeminiMaxTokBox.Text, out maxTok))
+            {
+                _settings.GeminiMaxOutputTokens = Math.Max(64, Math.Min(8192, maxTok));
+            }
+            _settings.GeminiSystemInstruction = GeminiSystemPromptBox.Text ?? string.Empty;
+            _settings.GeminiStreamingEnabled = GeminiStreamingCheck.IsChecked == true;
+            await SettingsService.SaveAsync(_settings);
+            GeminiDiscoveryStatus.Text = Loc("Paramètres Gemini enregistrés.", "Gemini settings saved.");
+        }
+
+        private async Task RefreshGeminiHistoryAsync()
+        {
+            List<GeminiHistoryEntry> entries = await GeminiChatService.LoadHistoryAsync();
+            entries.Reverse();
+            GeminiHistoryList.ItemsSource = entries;
+            long totalTok = entries.Sum(x => x.TotalTokenCount);
+            GeminiTotalsText.Text = string.Format(
+                Loc("{0} requête(s) · {1} tokens cumulés (valeurs réelles API)", "{0} request(s) · {1} total tokens (real API values)"),
+                entries.Count,
+                totalTok);
+        }
+
+        private async void OnRefreshGeminiHistoryClick(object sender, RoutedEventArgs e) { await RefreshGeminiHistoryAsync(); }
+
+        private async void OnClearGeminiHistoryClick(object sender, RoutedEventArgs e)
+        {
+            await GeminiChatService.ClearHistoryAsync();
+            await RefreshGeminiHistoryAsync();
+            await RefreshTelemetryStripAsync();
+        }
+
+        // ---- GitHub ----
+
+        private void OnSaveGitHubTokenClick(object sender, RoutedEventArgs e)
+        {
+            if (SecretsService.SaveSecret(SecretsService.ResourceGitHub, "github-pat", GitHubTokenBox.Password))
+            {
+                GitHubTokenBox.Password = string.Empty;
+                GitHubStatusText.Text = Loc("Token PAT enregistré dans PasswordVault.", "PAT saved in PasswordVault.");
+            }
+        }
+
+        private void OnDeleteGitHubTokenClick(object sender, RoutedEventArgs e)
+        {
+            SecretsService.DeleteSecret(SecretsService.ResourceGitHub);
+            GitHubStatusText.Text = Loc("Token GitHub supprimé.", "GitHub token deleted.");
+        }
+
+        private async void OnVerifyGitHubClick(object sender, RoutedEventArgs e)
+        {
+            BeginBusy("GitHub auth…");
+            try
+            {
+                CancellationToken ct = _githubCts != null ? _githubCts.Token : CancellationToken.None;
+                GitHubApiResult<GitHubUserInfo> res = await GitHubService.VerifyAuthAsync(ct);
+                GitHubStatusText.Text = res.Ok && res.Data != null
+                    ? Loc("Connecté : ", "Connected: ") + res.Data.Login + " (quota: " + res.RateLimitRemaining + ")"
+                    : res.ErrorMessage;
+            }
+            finally
+            {
+                EndBusy();
+            }
+        }
+
+        private async void OnStartGitHubDeviceFlowClick(object sender, RoutedEventArgs e)
+        {
+            string clientId = GitHubOAuthClientIdBox.Text;
+            _settings.GitHubOAuthClientId = clientId ?? string.Empty;
+            await SettingsService.SaveAsync(_settings);
+            CancelAndDisposeCts(ref _githubCts);
+            CancellationTokenSource flowCts = new CancellationTokenSource();
+            _githubCts = flowCts;
+            try
+            {
+                GitHubApiResult<GitHubDeviceCodeInfo> code = await GitHubService.StartDeviceFlowAsync(clientId, "repo workflow read:user", flowCts.Token);
+                if (!code.Ok || code.Data == null)
+                {
+                    GitHubDeviceCodeText.Text = code.ErrorMessage;
+                    return;
+                }
+                GitHubDeviceCodeText.Text = Loc("Ouvrez ", "Open ") + code.Data.VerificationUri + "\nCode : " + code.Data.UserCode;
+                GitHubApiResult<bool> poll = await GitHubService.PollDeviceFlowTokenAsync(
+                    clientId,
+                    code.Data,
+                    msg => { if (!_isUnloaded && Dispatcher != null) { var _ = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () => GitHubStatusText.Text = msg); } },
+                    flowCts.Token);
+                GitHubStatusText.Text = poll.Ok ? Loc("OAuth Device Flow réussi !", "OAuth Device Flow succeeded!") : poll.ErrorMessage;
+            }
+            finally
+            {
+                if (ReferenceEquals(_githubCts, flowCts))
+                {
+                    _githubCts = null;
+                }
+                flowCts.Dispose();
+            }
+        }
+
+        private async void OnLoadGitHubRepoDataClick(object sender, RoutedEventArgs e)
+        {
+            string owner = GitHubOwnerBox.Text;
+            string repo = GitHubRepoBox.Text;
+            _settings.GitHubOwner = owner;
+            _settings.GitHubRepo = repo;
+            await SettingsService.SaveAsync(_settings);
+
+            BeginBusy("Chargement GitHub…");
+            try
+            {
+                GitHubApiResult<List<GitHubWorkflowRunInfo>> runs = await GitHubService.ListWorkflowRunsAsync(owner, repo, CancellationToken.None);
+                GitHubApiResult<List<GitHubCommitInfo>> commits = await GitHubService.ListCommitsAsync(owner, repo, "main", CancellationToken.None);
+                GitHubApiResult<List<GitHubIssueInfo>> issues = await GitHubService.ListIssuesAsync(owner, repo, CancellationToken.None);
+                GitHubApiResult<List<GitHubPullRequestInfo>> prs = await GitHubService.ListPullRequestsAsync(owner, repo, CancellationToken.None);
+
+                GitHubRunsList.ItemsSource = runs.Data;
+                GitHubCommitsList.ItemsSource = commits.Data;
+                GitHubIssuesList.ItemsSource = issues.Data;
+                GitHubPrsList.ItemsSource = prs.Data;
+                GitHubStatusText.Text = runs.Ok
+                    ? Loc("Données chargées pour ", "Loaded data for ") + owner + "/" + repo
+                    : (runs.ErrorMessage ?? commits.ErrorMessage);
+            }
+            finally
+            {
+                EndBusy();
+            }
+        }
+
+        private async void OnCreateGitHubIssueClick(object sender, RoutedEventArgs e)
+        {
+            string targetRepo = (GitHubOwnerBox.Text ?? string.Empty) + "/" + (GitHubRepoBox.Text ?? string.Empty);
+            if (!await EnsurePermissionAsync(
+                "git_operation",
+                targetRepo + " · issue",
+                "Créer une issue GitHub sur le dépôt distant ?",
+                "Create a GitHub issue on the remote repository?"))
+            {
+                return;
+            }
+            GitHubApiResult<GitHubIssueInfo> res = await GitHubService.CreateIssueAsync(
+                GitHubOwnerBox.Text,
+                GitHubRepoBox.Text,
+                GitHubIssueTitleBox.Text,
+                GitHubIssueBodyBox.Text,
+                CancellationToken.None);
+            GitHubStatusText.Text = res.Ok && res.Data != null
+                ? Loc("Issue créée #", "Issue created #") + res.Data.Number
+                : res.ErrorMessage;
+            if (res.Ok)
+            {
+                GitHubIssueTitleBox.Text = string.Empty;
+                GitHubIssueBodyBox.Text = string.Empty;
+            }
+        }
+
+        // ---- Console & Build (Device Portal + Diagnostics + boot_log.txt) ----
+
+        private async void OnSavePortalConfigClick(object sender, RoutedEventArgs e)
+        {
+            _settings.DevicePortalUrl = PortalUrlBox.Text;
+            _settings.DevicePortalAllowSelfSignedCert = PortalAllowSelfSignedCheck.IsChecked == true;
+            await SettingsService.SaveAsync(_settings);
+            if (!string.IsNullOrEmpty(PortalPassBox.Password) || !string.IsNullOrEmpty(PortalUserBox.Text))
+            {
+                SecretsService.SaveSecret(SecretsService.ResourceDevicePortal, PortalUserBox.Text, PortalPassBox.Password);
+                PortalPassBox.Password = string.Empty;
+            }
+            PortalStatusText.Text = Loc("Configuration Device Portal enregistrée.", "Device Portal config saved.");
+        }
+
+        private async void OnTestPortalClick(object sender, RoutedEventArgs e)
+        {
+            BeginBusy("Device Portal…");
+            try
+            {
+                DevicePortalOpResult<string> res = await DevicePortalService.GetMachineNameAsync(
+                    PortalUrlBox.Text,
+                    PortalAllowSelfSignedCheck.IsChecked == true,
+                    CancellationToken.None);
+                PortalStatusText.Text = res.Message;
+                await RefreshPortalHistoryAsync();
+            }
+            finally
+            {
+                EndBusy();
+            }
+        }
+
+        private async void OnListPortalAppsClick(object sender, RoutedEventArgs e)
+        {
+            BeginBusy("Liste apps…");
+            try
+            {
+                DevicePortalOpResult<List<DevicePortalPackageInfo>> res = await DevicePortalService.ListPackagesAsync(
+                    PortalUrlBox.Text,
+                    PortalAllowSelfSignedCheck.IsChecked == true,
+                    CancellationToken.None);
+                PortalStatusText.Text = res.Message;
+                PortalAppsList.ItemsSource = res.Data;
+                await RefreshPortalHistoryAsync();
+            }
+            finally
+            {
+                EndBusy();
+            }
+        }
+
+        private async void OnLaunchPortalAppClick(object sender, RoutedEventArgs e)
+        {
+            DevicePortalPackageInfo pkg = PortalAppsList.SelectedItem as DevicePortalPackageInfo;
+            if (pkg == null) return;
+            if (!await EnsurePermissionAsync(
+                "deploy_operation",
+                "launch · " + pkg.PackageFullName,
+                "Lancer cette application sur Xbox via Device Portal ?",
+                "Launch this app on Xbox via Device Portal?"))
+            {
+                return;
+            }
+            DevicePortalOpResult<bool> res = await DevicePortalService.LaunchOrStopAppAsync(
+                PortalUrlBox.Text, PortalAllowSelfSignedCheck.IsChecked == true, true, pkg.PackageFullName, pkg.PackageRelativeId, CancellationToken.None);
+            PortalStatusText.Text = res.Message;
+            await RefreshPortalHistoryAsync();
+        }
+
+        private async void OnStopPortalAppClick(object sender, RoutedEventArgs e)
+        {
+            DevicePortalPackageInfo pkg = PortalAppsList.SelectedItem as DevicePortalPackageInfo;
+            if (pkg == null) return;
+            if (!await EnsurePermissionAsync(
+                "deploy_operation",
+                "stop · " + pkg.PackageFullName,
+                "Arrêter cette application sur Xbox via Device Portal ?",
+                "Stop this app on Xbox via Device Portal?"))
+            {
+                return;
+            }
+            DevicePortalOpResult<bool> res = await DevicePortalService.LaunchOrStopAppAsync(
+                PortalUrlBox.Text, PortalAllowSelfSignedCheck.IsChecked == true, false, pkg.PackageFullName, pkg.PackageRelativeId, CancellationToken.None);
+            PortalStatusText.Text = res.Message;
+            await RefreshPortalHistoryAsync();
+        }
+
+        private async Task RefreshPortalHistoryAsync()
+        {
+            List<DevicePortalHistoryEntry> hist = await DevicePortalService.LoadHistoryAsync();
+            hist.Reverse();
+            PortalHistoryList.ItemsSource = hist;
+        }
+
+        private async void OnRunDiagnosticsClick(object sender, RoutedEventArgs e)
+        {
+            await RunDiagnosticsAsync();
+        }
+
+        private async Task RunDiagnosticsAsync()
+        {
+            DiagnosticsSnapshot snap = await LocalDiagnosticsService.CollectAsync();
+            CoreCallResult rust = XenonCoreBridge.RunHealthCheck();
+
+            _lastNetworkOk = snap.NetworkConnected;
+            _lastRustSummary = rust.Summary ?? "—";
+            ParseRustPassTotal(rust.Summary);
+
+            CardDeviceValue.Text = snap.DeviceFamily ?? "Unknown";
+            CardDeviceSub.Text = snap.NetworkConnected ? Loc("Réseau connecté", "Network connected") : snap.NetworkDetail;
+
+            CardStorageValue.Text = snap.LocalStorageOk ? "OK" : Loc("Erreur", "Error");
+            CardStorageSub.Text = snap.LocalStorageDetail;
+
+            CardVaultValue.Text = snap.PasswordVaultOk ? "OK" : Loc("Erreur", "Error");
+            CardVaultSub.Text = snap.PasswordVaultDetail;
+
+            CardRustValue.Text = rust.Ok ? "OK" : Loc("Erreur", "Error");
+            CardRustSub.Text = rust.Summary;
+
+            MeterRustLabel.Text = _lastRustPassed + " / " + _lastRustTotal;
+            MeterRustBar.Maximum = Math.Max(1, _lastRustTotal);
+            MeterRustBar.Value = _lastRustPassed;
+
+            string logText = await LocalDiagnosticsService.ReadDiagnosticsLogAsync();
+            string bootTail = ReadBootLogTail();
+            RaxProbeReport raxProbe = RaxEngineBridge.RunHardwareProbe();
+            string raxDetail = raxProbe.Ok
+                ? raxProbe.RawJson
+                : ("unavailable: " + (raxProbe.Error ?? "not staged"));
+            DiagnosticsLogOutput.Text =
+                "--- xenon_core.dll ---\n" + rust.RawJson +
+                "\n\n--- rax_probe.dll (RA-X-0) ---\n" + raxDetail +
+                "\n\n--- boot_log.txt ---\n" + bootTail +
+                "\n\n--- diagnostics.log ---\n" + logText;
+
+            SetHorizonState(rust.Ok && snap.LocalStorageOk ? "ok" : "warn", rust.Summary);
+            await RefreshTelemetryStripAsync();
+        }
+
+        private string ReadBootLogTail()
+        {
+            try
+            {
+                string logPath = System.IO.Path.Combine(ApplicationData.Current.LocalFolder.Path, "boot_log.txt");
+                if (!File.Exists(logPath)) return "(absent)";
+                string[] lines = File.ReadAllLines(logPath);
+                int start = Math.Max(0, lines.Length - 24);
+                return string.Join("\n", lines.Skip(start));
+            }
+            catch (Exception ex)
+            {
+                return "(lecture impossible: " + ex.Message + ")";
+            }
+        }
+
+        private void ParseRustPassTotal(string summary)
+        {
+            if (string.IsNullOrEmpty(summary)) return;
+            int slash = summary.IndexOf('/');
+            if (slash <= 0) return;
+            int start = slash - 1;
+            while (start > 0 && char.IsDigit(summary[start - 1])) start--;
+            int end = slash + 1;
+            while (end < summary.Length && char.IsDigit(summary[end])) end++;
+            int p, t;
+            if (int.TryParse(summary.Substring(start, slash - start), out p) &&
+                int.TryParse(summary.Substring(slash + 1, end - slash - 1), out t))
+            {
+                _lastRustPassed = p;
+                _lastRustTotal = t;
+            }
+        }
+
+        private async Task RefreshActivityAsync()
+        {
+            _allActivityEntries = await ActivityService.LoadAsync();
+            _allActivityEntries.Reverse();
+            ApplyActivityFilter();
+            await RefreshActivityBadgeOnlyAsync();
+        }
+
+        private void ApplyActivityFilter()
+        {
+            if (string.IsNullOrEmpty(_activityFilter) || _activityFilter == "all")
+            {
+                ActivityListView.ItemsSource = _allActivityEntries;
+            }
+            else
+            {
+                ActivityListView.ItemsSource = _allActivityEntries
+                    .Where(a => string.Equals(a.Category, _activityFilter, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+            }
+        }
+
+        private void OnActivityFilterClick(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            _activityFilter = btn != null ? (btn.Tag as string ?? "all") : "all";
+            ApplyActivityFilter();
+        }
+
+        private async Task RefreshActivityBadgeOnlyAsync()
+        {
+            int unread = await ActivityService.GetUnreadCountAsync();
+            ActivityBadgeBtn.Content = unread.ToString();
+        }
+
+        private async void OnMarkActivityReadClick(object sender, RoutedEventArgs e)
+        {
+            await ActivityService.MarkAllReadAsync();
+            await RefreshActivityAsync();
+        }
+
+        private async void OnClearActivityClick(object sender, RoutedEventArgs e)
+        {
+            await ActivityService.ClearAsync();
+            await RefreshActivityAsync();
+        }
+
+        private async void OnClearDiagnosticsLogClick(object sender, RoutedEventArgs e)
+        {
+            await LocalDiagnosticsService.ClearDiagnosticsLogAsync();
+            await RunDiagnosticsAsync();
+        }
+
+        // ---- Settings ----
+
+        private void ApplySettingsVisuals()
+        {
+            Brush volt = GetResourceBrush("RaVoltBrush");
+            Brush subtle = GetResourceBrush("RaBorderSubtleBrush");
+            bool en = IsEn;
+            LangFrBtn.BorderBrush = !en ? volt : subtle;
+            LangEnBtn.BorderBrush = en ? volt : subtle;
+
+            string density = _settings.Density ?? "TV";
+            DensityTvBtn.BorderBrush = string.Equals(density, "TV", StringComparison.OrdinalIgnoreCase) ? volt : subtle;
+            DensityStudioBtn.BorderBrush = string.Equals(density, "Studio", StringComparison.OrdinalIgnoreCase) ? volt : subtle;
+            DensityCompactBtn.BorderBrush = string.Equals(density, "Compact", StringComparison.OrdinalIgnoreCase) ? volt : subtle;
+
+            // Genuine density adjustment on editor/terminal readability & rail width
+            double monoSize = 14;
+            if (string.Equals(density, "Studio", StringComparison.OrdinalIgnoreCase)) monoSize = 13;
+            else if (string.Equals(density, "Compact", StringComparison.OrdinalIgnoreCase)) monoSize = 12;
+            CodeEditorBox.FontSize = monoSize;
+            LineNumbersBlock.FontSize = monoSize;
+            TerminalOutputRich.FontSize = monoSize;
+
+            AcrylicToggle.IsChecked = _settings.AcrylicEnabled;
+            ReducedMotionToggle.IsChecked = _settings.ReducedMotion;
+
+            Brush railBg = _settings.AcrylicEnabled ? GetResourceBrush("RaRailAcrylicBrush") : GetResourceBrush("RaVoidBrush");
+            TopBar.Background = railBg;
+            ProNavRail.Background = railBg;
+            SessionsSidebar.Background = railBg;
+            ArtifactSheet.Background = railBg;
+            if (ComposerChassis != null)
+            {
+                ComposerChassis.Background = _settings.AcrylicEnabled
+                    ? GetResourceBrush("RaSmokedComposerAcrylicBrush")
+                    : GetResourceBrush("RaAnodizedSurfaceBrush");
+            }
+            if (ComposerPlusDrawer != null)
+            {
+                ComposerPlusDrawer.Background = _settings.AcrylicEnabled
+                    ? GetResourceBrush("RaSmokedIndigoAcrylicBrush")
+                    : GetResourceBrush("RaIndigoBezelBrush");
+            }
+
+            ApplyLocalizedLabels();
+            ApplyChatChromeLayout();
+        }
+
+        private void ApplyLocalizedLabels()
+        {
+            ModeChatBtn.Content = Loc("Chat", "Chat");
+            ModeProBtn.Content = Loc("Pro", "Pro");
+            NavProjectsBtn.Content = Loc("Projets", "Projects");
+            NavCodeBtn.Content = Loc("Code", "Code");
+            NavTerminalBtn.Content = Loc("Terminal", "Terminal");
+            NavAgentsBtn.Content = Loc("Agents", "Agents");
+            NavGitHubBtn.Content = Loc("GitHub", "GitHub");
+            NavAIBtn.Content = Loc("Fournisseurs IA", "AI Providers");
+            NavConsoleBtn.Content = Loc("Console & Build", "Console & Build");
+            NavSettingsBtn.Content = Loc("Paramètres", "Settings");
+
+            HomeTitleText.Text = Loc("Que construisons-nous ?", "What are we building?");
+            HomePromptBox.PlaceholderText = Loc(
+                "Décrivez une idée, posez une question ou déléguez une tâche…",
+                "Describe an idea, ask a question, or delegate a task…");
+            StarterExploreBtn.Content = Loc("Explorer le projet", "Explore project");
+            StarterReviewBtn.Content = Loc("Inspecter le code actif", "Inspect active code");
+            StarterDiagBtn.Content = Loc("Diagnostic & Console", "Diagnostics & Console");
+            HomeSendBtn.Content = Loc("Lancer ↵", "Run ↵");
+            HomeCancelBtn.Content = Loc("Annuler", "Cancel");
+            HeaderRetryBtn.Content = Loc("Réessayer", "Retry");
+            SidebarNewSessionBtn.Content = Loc("+ Nouvelle session", "+ New session");
+            ZenToggleBtn.Content = Loc("Zen", "Zen");
+            ZenExitPill.Content = Loc("Quitter Zen [B]", "Exit Zen [B]");
+            UpdateComposerSummary();
+        }
+
+        private async void OnSetFrenchClick(object sender, RoutedEventArgs e)
+        {
+            _settings.Language = "fr-FR";
+            SettingsService.ApplyLanguage("fr-FR");
+            await SettingsService.SaveAsync(_settings);
+            ApplySettingsVisuals();
+            SettingsStatusText.Text = "Langue enregistrée : Français (fr-FR).";
+        }
+
+        private async void OnSetEnglishClick(object sender, RoutedEventArgs e)
+        {
+            _settings.Language = "en-US";
+            SettingsService.ApplyLanguage("en-US");
+            await SettingsService.SaveAsync(_settings);
+            ApplySettingsVisuals();
+            SettingsStatusText.Text = "Language saved: English (en-US).";
+        }
+
+        private async void OnSetDensityTvClick(object sender, RoutedEventArgs e)
+        {
+            _settings.Density = "TV";
+            await SettingsService.SaveAsync(_settings);
+            ApplySettingsVisuals();
+        }
+
+        private async void OnSetDensityStudioClick(object sender, RoutedEventArgs e)
+        {
+            _settings.Density = "Studio";
+            await SettingsService.SaveAsync(_settings);
+            ApplySettingsVisuals();
+        }
+
+        private async void OnSetDensityCompactClick(object sender, RoutedEventArgs e)
+        {
+            _settings.Density = "Compact";
+            await SettingsService.SaveAsync(_settings);
+            ApplySettingsVisuals();
+        }
+
+        private async void OnAcrylicToggleChanged(object sender, RoutedEventArgs e)
+        {
+            if (!_isLoaded) return;
+            _settings.AcrylicEnabled = AcrylicToggle.IsChecked == true;
+            await SettingsService.SaveAsync(_settings);
+            ApplySettingsVisuals();
+        }
+
+        private async void OnReducedMotionToggleChanged(object sender, RoutedEventArgs e)
+        {
+            if (!_isLoaded) return;
+            _settings.ReducedMotion = ReducedMotionToggle.IsChecked == true;
+            await SettingsService.SaveAsync(_settings);
+            SettingsStatusText.Text = _settings.ReducedMotion
+                ? Loc("Animations GPU réduites.", "GPU animations reduced.")
+                : Loc("Animations GPU actives.", "GPU animations enabled.");
+        }
+
+    }
+
+}
+
