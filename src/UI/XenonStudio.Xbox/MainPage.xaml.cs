@@ -21,6 +21,7 @@ using Windows.UI.Xaml.Shapes;
 using XenonStudio.Xbox.Interop;
 using XenonStudio.Xbox.Models;
 using XenonStudio.Xbox.Services;
+using XenonStudio.Xbox.Services.AI;
 
 namespace XenonStudio.Xbox
 {
@@ -73,6 +74,7 @@ namespace XenonStudio.Xbox
         private TextBlock _activeStreamMetaBlock;
 
         private List<GeminiModelInfo> _discoveredModels = new List<GeminiModelInfo>();
+        private List<AiModelDescriptor> _localRaxModels = new List<AiModelDescriptor>();
         private readonly List<string> _terminalHistory = new List<string>();
         private int _terminalHistoryIdx = -1;
         private readonly StringBuilder _terminalPlainText = new StringBuilder();
@@ -816,13 +818,29 @@ namespace XenonStudio.Xbox
 
         private void UpdateComposerSummary()
         {
-            string modelShort = string.IsNullOrEmpty(_settings.SelectedGeminiModel)
-                ? Loc("Gemini non configuré", "Gemini not configured")
-                : _settings.SelectedGeminiModel.Replace("models/", string.Empty);
+            bool isLocalRax = string.Equals(_settings.ActiveAiProvider, AiProviderIds.LocalRax, StringComparison.OrdinalIgnoreCase);
 
-            ComposerModelBtn.Content = string.IsNullOrEmpty(_settings.SelectedGeminiModel)
-                ? Loc("Configurer Gemini →", "Configure Gemini →")
-                : modelShort;
+            string modelShort;
+            if (isLocalRax)
+            {
+                modelShort = string.IsNullOrEmpty(_settings.SelectedLocalModel)
+                    ? Loc("RA-X Local (aucun GGUF)", "RA-X Local (no GGUF)")
+                    : _settings.SelectedLocalModel.Replace("local:", string.Empty);
+                ComposerModelBtn.Content = "RA-X · " + (string.IsNullOrEmpty(_settings.SelectedLocalModel)
+                    ? Loc("Local", "Local")
+                    : _settings.SelectedLocalModel.Replace("local:", string.Empty));
+                DrawerProviderBtn.Content = Loc("IA : Local RA-X", "AI: Local RA-X");
+            }
+            else
+            {
+                modelShort = string.IsNullOrEmpty(_settings.SelectedGeminiModel)
+                    ? Loc("Gemini non configuré", "Gemini not configured")
+                    : _settings.SelectedGeminiModel.Replace("models/", string.Empty);
+                ComposerModelBtn.Content = string.IsNullOrEmpty(_settings.SelectedGeminiModel)
+                    ? Loc("Configurer Gemini →", "Configure Gemini →")
+                    : modelShort;
+                DrawerProviderBtn.Content = Loc("IA : Cloud Gemini", "AI: Cloud Gemini");
+            }
 
             AgentProfileView selAgent = ComposerAgentCombo.SelectedItem as AgentProfileView;
             string agentName = selAgent != null ? selAgent.DisplayName : (_settings.SelectedAgentId ?? "Main");
@@ -845,6 +863,10 @@ namespace XenonStudio.Xbox
 
             // Dynamic active context badges — ONLY shown when non-default!
             ComposerActiveBadgesPanel.Children.Clear();
+            if (isLocalRax)
+            {
+                ComposerActiveBadgesPanel.Children.Add(BuildMiniBadge("LOCAL · RA-X", true));
+            }
             if (_attachContextEnabled && _activeTab != null)
             {
                 ComposerActiveBadgesPanel.Children.Add(BuildMiniBadge("★ " + _activeTab.DisplayName, true));
@@ -890,6 +912,23 @@ namespace XenonStudio.Xbox
 
         private async void OnComposerModelClick(object sender, RoutedEventArgs e)
         {
+            if (string.Equals(_settings.ActiveAiProvider, AiProviderIds.LocalRax, StringComparison.OrdinalIgnoreCase))
+            {
+                _localRaxModels = await AiRouterService.ResolveProvider(AiProviderIds.LocalRax).ListModelsAsync(CancellationToken.None);
+                if (_localRaxModels == null || _localRaxModels.Count == 0)
+                {
+                    SetHorizonState("warn", Loc("Aucun fichier .gguf dans LocalState/models/", "No .gguf files found in LocalState/models/"));
+                    UpdateComposerSummary();
+                    return;
+                }
+                int lIdx = _localRaxModels.FindIndex(m => string.Equals(m.ModelId, _settings.SelectedLocalModel, StringComparison.OrdinalIgnoreCase));
+                int lNext = (lIdx + 1) % _localRaxModels.Count;
+                _settings.SelectedLocalModel = _localRaxModels[lNext].ModelId;
+                await SettingsService.SaveAsync(_settings);
+                UpdateComposerSummary();
+                return;
+            }
+
             if (_discoveredModels == null || _discoveredModels.Count == 0)
             {
                 SwitchMode("pro", false);
@@ -902,6 +941,40 @@ namespace XenonStudio.Xbox
             await SettingsService.SaveAsync(_settings);
             await RefreshGeminiStatusBadgeAsync();
             UpdateComposerSummary();
+        }
+
+        private async void OnToggleAiProviderClick(object sender, RoutedEventArgs e)
+        {
+            bool currentlyLocal = string.Equals(_settings.ActiveAiProvider, AiProviderIds.LocalRax, StringComparison.OrdinalIgnoreCase);
+            _settings.ActiveAiProvider = currentlyLocal ? AiProviderIds.CloudGemini : AiProviderIds.LocalRax;
+            if (!currentlyLocal)
+            {
+                _localRaxModels = await AiRouterService.ResolveProvider(AiProviderIds.LocalRax).ListModelsAsync(CancellationToken.None);
+                if (_localRaxModels.Count > 0 && string.IsNullOrEmpty(_settings.SelectedLocalModel))
+                {
+                    _settings.SelectedLocalModel = _localRaxModels[0].ModelId;
+                }
+            }
+            await SettingsService.SaveAsync(_settings);
+            UpdateComposerSummary();
+            SetHorizonState("ready", currentlyLocal
+                ? Loc("Fournisseur IA : Cloud Gemini", "AI Provider: Cloud Gemini")
+                : Loc("Fournisseur IA : Local RA-X", "AI Provider: Local RA-X"));
+        }
+
+        private async void OnRetryLastPromptClick(object sender, RoutedEventArgs e)
+        {
+            if (_geminiCts != null || _currentSession == null || _currentSession.Turns == null)
+            {
+                return;
+            }
+            ConversationTurn lastUser = _currentSession.Turns.LastOrDefault(t => t.IsUser && !string.IsNullOrWhiteSpace(t.Text));
+            if (lastUser == null)
+            {
+                return;
+            }
+            HomePromptBox.Text = lastUser.Text;
+            await SendGeminiPromptAsync();
         }
 
         private async void OnCyclePermissionPostureClick(object sender, RoutedEventArgs e)
@@ -1141,8 +1214,13 @@ namespace XenonStudio.Xbox
                 StartFreshEmptySession();
             }
 
-            string model = _settings.SelectedGeminiModel;
-            if (string.IsNullOrWhiteSpace(model))
+            string providerId = string.IsNullOrWhiteSpace(_settings.ActiveAiProvider)
+                ? AiProviderIds.CloudGemini
+                : _settings.ActiveAiProvider;
+            IAiProvider provider = AiRouterService.ResolveProvider(providerId);
+            string model = provider.IsLocal ? (_settings.SelectedLocalModel ?? string.Empty) : (_settings.SelectedGeminiModel ?? string.Empty);
+
+            if (!provider.IsLocal && string.IsNullOrWhiteSpace(model))
             {
                 SetConversationActiveState(true);
                 StackPanel hErr;
@@ -1165,54 +1243,76 @@ namespace XenonStudio.Xbox
                 sysInstruction = "[Agent: " + selAgent.DisplayName + " — " + selAgent.Role + "]\n" + sysInstruction;
             }
 
-            GeminiChatRequest req = new GeminiChatRequest
+            // Capture bounded multi-turn history BEFORE appending the new user turn.
+            List<AiMessageTurn> historyTurns = AiRouterService.BuildHistoryTurns(_currentSession, 12, 24000);
+
+            AiGenerationRequest req = new AiGenerationRequest
             {
+                ProviderId = provider.ProviderId,
                 Model = model,
                 Prompt = prompt,
                 SystemInstruction = sysInstruction,
                 AgentId = agentId,
                 Temperature = _settings.GeminiTemperature,
                 MaxOutputTokens = _settings.GeminiMaxOutputTokens,
-                UserApprovedContextDisclosure = false
+                StreamingEnabled = _settings.GeminiStreamingEnabled,
+                UserApprovedContextDisclosure = provider.IsLocal,
+                HistoryTurns = historyTurns
             };
 
             if (_attachContextEnabled && _activeTab != null)
             {
                 byte[] bytes = Encoding.UTF8.GetBytes(_activeTab.Content ?? string.Empty);
-                req.AttachedFiles.Add(new GeminiFileContextItem
+                req.AttachedFiles.Add(new AiFileAttachment
                 {
                     RelativePath = _activeTab.RelativePath,
                     Content = _activeTab.Content ?? string.Empty,
                     ByteSize = bytes.Length
                 });
 
-                string summary = GeminiChatService.BuildDisclosureSummary(model, req.AttachedFiles);
-                ContentDialog dlg = new ContentDialog
+                if (!provider.IsLocal)
                 {
-                    Title = Loc("Autoriser l'envoi du fichier ?", "Authorize file transmission?"),
-                    Content = Loc(
-                        "Les données suivantes vont être transmises à Google Gemini :\n\n" + summary,
-                        "The following data will be sent to Google Gemini:\n\n" + summary),
-                    PrimaryButtonText = Loc("Autoriser et envoyer", "Authorize & send"),
-                    CloseButtonText = Loc("Annuler", "Cancel")
-                };
-                if (await dlg.ShowAsync() != ContentDialogResult.Primary)
-                {
-                    SetHorizonState("warn", Loc("Envoi annulé (confidentialité)", "Send cancelled (privacy)"));
-                    return;
+                    List<GeminiFileContextItem> disclosureItems = new List<GeminiFileContextItem>
+                    {
+                        new GeminiFileContextItem
+                        {
+                            RelativePath = _activeTab.RelativePath,
+                            Content = _activeTab.Content ?? string.Empty,
+                            ByteSize = bytes.Length
+                        }
+                    };
+                    string summary = GeminiChatService.BuildDisclosureSummary(model, disclosureItems);
+                    ContentDialog dlg = new ContentDialog
+                    {
+                        Title = Loc("Autoriser l'envoi du fichier ?", "Authorize file transmission?"),
+                        Content = Loc(
+                            "Les données suivantes vont être transmises à Google Gemini :\n\n" + summary,
+                            "The following data will be sent to Google Gemini:\n\n" + summary),
+                        PrimaryButtonText = Loc("Autoriser et envoyer", "Authorize & send"),
+                        CloseButtonText = Loc("Annuler", "Cancel")
+                    };
+                    if (await dlg.ShowAsync() != ContentDialogResult.Primary)
+                    {
+                        SetHorizonState("warn", Loc("Envoi annulé (confidentialité)", "Send cancelled (privacy)"));
+                        return;
+                    }
+                    req.UserApprovedContextDisclosure = true;
                 }
-                req.UserApprovedContextDisclosure = true;
             }
 
             SetConversationActiveState(true);
             HomePromptBox.Text = string.Empty;
+
+            string displayModelLabel = provider.IsLocal
+                ? (string.IsNullOrEmpty(model) ? "RA-X Local" : "RA-X · " + model.Replace("local:", string.Empty))
+                : model.Replace("models/", string.Empty);
 
             string timeLabel = DateTime.Now.ToString("HH:mm");
             StackPanel userHost;
             TextBlock userBody, userMeta;
             AppendConversationTurn(Loc("VOUS", "YOU"), timeLabel, prompt, true, false, out userHost, out userBody, out userMeta);
             AppendConversationTurn(
-                agentLabel + " · " + model.Replace("models/", string.Empty),
+                agentLabel + " · " + displayModelLabel,
                 Loc("en cours…", "running…"),
                 string.Empty,
                 false,
@@ -1261,43 +1361,40 @@ namespace XenonStudio.Xbox
             HomeSendBtn.Visibility = Visibility.Collapsed;
             HomeCancelBtn.Visibility = Visibility.Visible;
             _lastProposedCode = null;
-            BeginBusy(Loc("Gemini en cours…", "Gemini running…"));
+            BeginBusy(provider.IsLocal ? Loc("RA-X en cours…", "RA-X running…") : Loc("Gemini en cours…", "Gemini running…"));
 
             try
             {
-                GeminiChatResult result;
-                if (_settings.GeminiStreamingEnabled)
-                {
-                    StringBuilder streamBuf = new StringBuilder();
-                    result = await GeminiChatService.StreamGenerateAsync(
-                        req,
-                        delta =>
+                StringBuilder streamBuf = new StringBuilder();
+                Action<string> onDelta = _settings.GeminiStreamingEnabled
+                    ? (Action<string>)(delta =>
+                    {
+                        if (_isUnloaded || Dispatcher == null) return;
+                        var _ = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
                         {
-                            var _ = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                            streamBuf.Append(delta);
+                            if (_activeStreamTextBlock != null)
                             {
-                                streamBuf.Append(delta);
-                                if (_activeStreamTextBlock != null)
-                                {
-                                    _activeStreamTextBlock.Text = streamBuf.ToString();
-                                    HomeChatScroll.ChangeView(null, HomeChatScroll.ScrollableHeight, null);
-                                }
-                            });
-                        },
-                        runCts.Token);
-                }
-                else
-                {
-                    result = await GeminiChatService.GenerateAsync(req, runCts.Token);
-                }
+                                _activeStreamTextBlock.Text = streamBuf.ToString();
+                                HomeChatScroll.ChangeView(null, HomeChatScroll.ScrollableHeight, null);
+                            }
+                        });
+                    })
+                    : null;
+
+                AiGenerationResult result = await AiRouterService.ExecuteAsync(req, onDelta, runCts.Token);
 
                 if (result.Ok)
                 {
-                    string metaLine = string.Format("OK · {0} ms · {1} tok", result.ElapsedMs, result.TotalTokenCount);
+                    string tpsSuffix = result.TokensPerSecond > 0.0
+                        ? string.Format(System.Globalization.CultureInfo.InvariantCulture, " · {0:0.1} tok/s", result.TokensPerSecond)
+                        : string.Empty;
+                    string metaLine = string.Format("OK · {0} ms · {1} tok{2}", result.ElapsedMs, result.TotalTokenCount, tpsSuffix);
                     _currentSession.TotalTokens += result.TotalTokenCount;
                     _currentSession.Model = model;
                     _currentSession.AgentId = agentId;
                     SessionTokensText.Text = _currentSession.TotalTokens + " tok";
-                    SessionMetaText.Text = Loc("Terminé · ", "Done · ") + result.ElapsedMs + " ms";
+                    SessionMetaText.Text = Loc("Terminé · ", "Done · ") + result.ElapsedMs + " ms" + tpsSuffix;
 
                     if (_activeStreamMetaBlock != null) _activeStreamMetaBlock.Text = metaLine;
                     if (_activeStreamContainer != null)
@@ -1312,7 +1409,7 @@ namespace XenonStudio.Xbox
                     string proposed = DiffCodeExtractor.ExtractFirstCodeBlock(result.ResponseText);
                     _currentSession.Turns.Add(new ConversationTurn
                     {
-                        Role = agentLabel + " · " + model.Replace("models/", string.Empty),
+                        Role = agentLabel + " · " + displayModelLabel,
                         AgentLabel = agentLabel,
                         Model = model,
                         Text = result.ResponseText ?? string.Empty,
@@ -1331,7 +1428,7 @@ namespace XenonStudio.Xbox
                     {
                         XenonCoreBridge.TransitionTask(createdTaskId, "completed", null, result.TotalTokenCount + " tok");
                     }
-                    await ActivityService.RecordAsync("ai", "ok", "Gemini OK", model + " (" + result.TotalTokenCount + " tok)", "console");
+                    await ActivityService.RecordAsync("ai", "ok", provider.DisplayName + " OK", displayModelLabel + " (" + result.TotalTokenCount + " tok)", "console");
 
                     if (!string.IsNullOrEmpty(proposed))
                     {
@@ -1360,7 +1457,7 @@ namespace XenonStudio.Xbox
                     }
                     _currentSession.Turns.Add(new ConversationTurn
                     {
-                        Role = agentLabel + " · " + model.Replace("models/", string.Empty),
+                        Role = agentLabel + " · " + displayModelLabel,
                         AgentLabel = agentLabel,
                         Model = model,
                         Text = persistedText,
@@ -1378,7 +1475,7 @@ namespace XenonStudio.Xbox
                     {
                         XenonCoreBridge.TransitionTask(createdTaskId, "cancelled");
                     }
-                    await ActivityService.RecordAsync("ai", "warn", Loc("Gemini annulé", "Gemini cancelled"), model, "console");
+                    await ActivityService.RecordAsync("ai", "warn", provider.DisplayName + " annulé", displayModelLabel, "console");
                 }
                 else
                 {
@@ -1398,7 +1495,7 @@ namespace XenonStudio.Xbox
                     }
                     _currentSession.Turns.Add(new ConversationTurn
                     {
-                        Role = agentLabel + " · " + model.Replace("models/", string.Empty),
+                        Role = agentLabel + " · " + displayModelLabel,
                         AgentLabel = agentLabel,
                         Model = model,
                         Text = persistedText,
@@ -1416,7 +1513,7 @@ namespace XenonStudio.Xbox
                     {
                         XenonCoreBridge.TransitionTask(createdTaskId, "failed", result.ErrorMessage);
                     }
-                    await ActivityService.RecordAsync("ai", "error", "Erreur Gemini", result.ErrorMessage, "ai");
+                    await ActivityService.RecordAsync("ai", "error", "Erreur " + provider.DisplayName, result.ErrorMessage, "ai");
                 }
                 await RefreshAgentsViewAsync();
                 await RefreshGeminiHistoryAsync();
@@ -3641,8 +3738,13 @@ namespace XenonStudio.Xbox
 
             string logText = await LocalDiagnosticsService.ReadDiagnosticsLogAsync();
             string bootTail = ReadBootLogTail();
+            RaxProbeReport raxProbe = RaxEngineBridge.RunHardwareProbe();
+            string raxDetail = raxProbe.Ok
+                ? raxProbe.RawJson
+                : ("unavailable: " + (raxProbe.Error ?? "not staged"));
             DiagnosticsLogOutput.Text =
                 "--- xenon_core.dll ---\n" + rust.RawJson +
+                "\n\n--- rax_probe.dll (RA-X-0) ---\n" + raxDetail +
                 "\n\n--- boot_log.txt ---\n" + bootTail +
                 "\n\n--- diagnostics.log ---\n" + logText;
 
@@ -3795,6 +3897,7 @@ namespace XenonStudio.Xbox
             StarterDiagBtn.Content = Loc("Diagnostic & Console", "Diagnostics & Console");
             HomeSendBtn.Content = Loc("Lancer ↵", "Run ↵");
             HomeCancelBtn.Content = Loc("Annuler", "Cancel");
+            HeaderRetryBtn.Content = Loc("Réessayer", "Retry");
             SidebarNewSessionBtn.Content = Loc("+ Nouvelle session", "+ New session");
             ZenToggleBtn.Content = Loc("Zen", "Zen");
             ZenExitPill.Content = Loc("Quitter Zen [B]", "Exit Zen [B]");

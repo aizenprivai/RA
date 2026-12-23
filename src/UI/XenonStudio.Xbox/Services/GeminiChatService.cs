@@ -87,6 +87,39 @@ namespace XenonStudio.Xbox.Services
             userText.Append(req.Prompt ?? string.Empty);
 
             JsonArray contents = new JsonArray();
+
+            // Emit prior multi-turn conversation history with clean user/model alternation.
+            string lastRole = null;
+            if (req.HistoryTurns != null && req.HistoryTurns.Count > 0)
+            {
+                for (int i = 0; i < req.HistoryTurns.Count; i++)
+                {
+                    GeminiMessageTurn h = req.HistoryTurns[i];
+                    if (h == null || string.IsNullOrWhiteSpace(h.Text)) continue;
+                    string role = string.Equals(h.Role, "model", StringComparison.OrdinalIgnoreCase) ? "model" : "user";
+                    if (string.Equals(lastRole, role, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+                    JsonObject hTurn = new JsonObject();
+                    JsonHelpers.SetSafeString(hTurn, "role", role);
+                    JsonArray hParts = new JsonArray();
+                    JsonObject hPart = new JsonObject();
+                    JsonHelpers.SetSafeString(hPart, "text", h.Text);
+                    hParts.Add(hPart);
+                    hTurn.SetNamedValue("parts", hParts);
+                    contents.Add(hTurn);
+                    lastRole = role;
+                }
+            }
+
+            // If history ended on a user turn (e.g. previous failure), merge cleanly or trim trailing user turn
+            // so the new user prompt never violates Gemini's alternating turn contract.
+            if (string.Equals(lastRole, "user", StringComparison.Ordinal) && contents.Count > 0)
+            {
+                contents.RemoveAt((int)contents.Count - 1);
+            }
+
             JsonObject turn = new JsonObject();
             JsonHelpers.SetSafeString(turn, "role", "user");
             JsonArray parts = new JsonArray();

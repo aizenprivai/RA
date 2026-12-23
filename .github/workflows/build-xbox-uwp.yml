@@ -46,6 +46,17 @@ jobs:
           Copy-Item -Path $dll -Destination "${{ env.NATIVE_OUT_DIR }}/xenon_core.dll" -Force
           Get-Item "${{ env.NATIVE_OUT_DIR }}/xenon_core.dll" | Format-List Name, Length
 
+      - name: Build and stage RA-X-0 UWP D3D12 probe (rax_probe.dll)
+        shell: pwsh
+        run: |
+          & src/Core/rax_probe/build_rax_probe.ps1
+          $probeDll = "src/Core/rax_probe/target/rax_probe.dll"
+          if (-not (Test-Path $probeDll)) {
+            throw "Expected compiled RA-X-0 UWP probe DLL not found at $probeDll"
+          }
+          Copy-Item -Path $probeDll -Destination "${{ env.NATIVE_OUT_DIR }}/rax_probe.dll" -Force
+          Get-Item "${{ env.NATIVE_OUT_DIR }}/rax_probe.dll" | Format-List Name, Length
+
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 

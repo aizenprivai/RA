@@ -126,16 +126,21 @@ P1 (Core Correctness, Lifecycle, FFI Panic Safety, Enforceable Permissions)
   - UWP: Local MSBuild Debug x64 build (`TargetPlatformVersion=10.0.26100.0`) — **Compiled (0 errors)**.
   - CI & Physical Xbox Series S testing — **Pending**.
 
-### Phase P2 — Unified AI Provider Architecture & Multi-Turn Chat Reliability *(Planned — Milestone 2)*
-- Introduce `Services/AI/IAiProvider.cs`, `AiProviderModels.cs`, `AiRouterService.cs`, `GeminiAiProvider.cs`, and `RaxStubProvider.cs` (clean contract ready for RA-X).
-- Support multi-turn conversation history in `GeminiChatService` (passing prior `ConversationSession.Turns` within token budget via Rust `context.rs`), plus Retry last message, Stop generation, and per-turn diff/copy/apply.
-- Add Provider/Model selector in Chat composer supporting Cloud (Gemini) ↔ Local (RA-X) switching and honest capability badges (`Online`, `Offline`, `GPU`, `Not Loaded`).
+### Phase P2 — Unified AI Provider Architecture & Multi-Turn Chat Reliability *(Compiled — Milestone 2 complete, CI & Xbox validation pending)*
+- [x] Introduced `Services/AI/IAiProvider.cs`, `AiProviderModels.cs`, `AiRouterService.cs`, `GeminiAiProvider.cs`, `RaxLocalProvider.cs`, and `Interop/RaxEngineBridge.cs` (all registered in `.csproj`).
+- [x] Added multi-turn conversation history (`HistoryTurns`) to `GeminiChatService.cs` + `AiRouterService.BuildHistoryTurns(...)` (token-bounded alternating `user`/`model` turns, skipping cancelled/error markers).
+- [x] Added **Retry last prompt** (`HeaderRetryBtn`), real `tok/s` telemetry on completed responses, and **Cloud Gemini ↔ Local RA-X** provider toggle (`DrawerProviderBtn` + `LOCAL · RA-X` badge) in Chat Mode.
+- [x] Added `ActiveAiProvider` & `SelectedLocalModel` to `AppSettings` and `SettingsService` with full backward compatibility.
 
 ### Phase P3 — Application Architecture & Maintainability *(Planned — Milestone 3)*
 - Split `MainPage.xaml.cs` (3,538 lines) into focused controllers (`ShellNavigationController`, `ChatController`, `CodeStudioController`, `WorkspaceController`, `AgentsController`, `TerminalController`, `IntegrationsController`, `DiagnosticsController`) with explicit `.csproj` registrations and zero behavioral regressions.
 
-### Phase P4 — RA-X Xbox-Native Inference Engine & Local AI Runtime *(Planned / Research Complete)*
-- **Stage P4.1 (`RA-X-0` Probe)**: Native D3D12 compute probe DLL (`src/Core/rax_engine/`) verifying SM 6.4+, UMA, `QueryVideoMemoryInfo`, heap bandwidth (`DEFAULT` vs `UPLOAD`), and in-XAML submit latency; exposed in Diagnostics UI.
+### Phase P4 — RA-X Xbox-Native Inference Engine & Local AI Runtime *(In Progress — Stage P4.1 Prototype Compiled & Benchmarked on Desktop)*
+- **Stage P4.1 (`RA-X-0` Probe & Q4_0 DP4A Micro-Benchmark)** *(Prototype — Compiled & Desktop-benchmarked; Xbox validation pending)*:
+  - [x] Built `src/Core/rax_probe/` with HLSL `cs_6_0` bandwidth stream, `cs_6_0` Q4_0 fallback, and `cs_6_4` `dot4add_i8packed` Q4_0 × Q8_0 GEMV shaders + strict UWP AppContainer `rax_probe.dll` (verified zero desktop `KERNEL32.dll`/`VCRUNTIME140.dll` imports via `dumpbin`) + `rax_probe_cli.exe`.
+  - [x] Wired `RaxEngineBridge.RunHardwareProbe()` into `RaxLocalProvider` and `Console & Build → Diagnostics`, and added CI staging in `.github/workflows/build-xbox-uwp.yml`.
+  - [x] Recorded reproducible Desktop baseline (`docs/RA_X_BENCHMARKS.md`: `14.796 GB/s` / `47.346 GFLOP/s` Q4_0 DP4A GEMV on Intel UHD, `q4_parity_ok = true`, `max_abs_err = 0.000011`).
+  - [ ] Physical Xbox Series S `rax_probe.dll` run (`Awaiting Xbox validation`).
 - **Stage P4.2 (`RA-X-1` Kernel Benchmark)**: HLSL `cs_6_4` `Q4_0` / `Q4_K` GEMV with `dot4add_i8packed` + deterministic CPU reference + CSV benchmark output (explicitly tagged Desktop vs Xbox Series S).
 - **Stage P4.3 (`RA-X-2` Inference Engine PoC)**: Minimal GGUF parser + transformer forward pass / hybrid CPU-GPU scheduler + baseline comparison against `llama.cpp` / `xllama` metrics; evaluate fused RMSNorm/SwiGLU/Q8-act/Flash-Decode/KV-cache quantization/SSD MoE streaming only when backed by benchmarks.
 - **Stage P4.4 (`RA-X-3` Local AI in RA)**: Model Library (`LocalFolder/models/`), resumable downloader with SHA-256 verification, memory admission gate (Game Mode ~5 GB / 3.8 GB GPU vs App Mode ~1 GB warning), load/unload lifecycle, streaming `RaxAiProvider`, offline chat & agent execution, live tok/s & memory monitor.

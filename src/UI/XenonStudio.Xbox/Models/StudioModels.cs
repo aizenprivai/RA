@@ -19,6 +19,8 @@ namespace XenonStudio.Xbox.Models
         public string ActiveConversationId { get; set; } = string.Empty;
         public List<string> OpenFilePaths { get; set; } = new List<string>();
         public string SelectedGeminiModel { get; set; } = string.Empty;
+        public string ActiveAiProvider { get; set; } = "cloud_gemini";
+        public string SelectedLocalModel { get; set; } = string.Empty;
         public string SelectedAgentId { get; set; } = "main";
         public string PermissionPosture { get; set; } = "ask";
         public double GeminiTemperature { get; set; } = 0.7;
@@ -188,6 +190,12 @@ namespace XenonStudio.Xbox.Models
         public int ByteSize { get; set; }
     }
 
+    public sealed class GeminiMessageTurn
+    {
+        public string Role { get; set; } // "user" or "model"
+        public string Text { get; set; }
+    }
+
     public sealed class GeminiChatRequest
     {
         public string Model { get; set; }
@@ -197,6 +205,7 @@ namespace XenonStudio.Xbox.Models
         public double Temperature { get; set; } = 0.7;
         public int MaxOutputTokens { get; set; } = 2048;
         public bool UserApprovedContextDisclosure { get; set; }
+        public List<GeminiMessageTurn> HistoryTurns { get; set; } = new List<GeminiMessageTurn>();
         public List<GeminiFileContextItem> AttachedFiles { get; set; } = new List<GeminiFileContextItem>();
     }
 

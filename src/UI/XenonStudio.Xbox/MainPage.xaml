@@ -295,6 +295,10 @@
                                                Foreground="{StaticResource RaIndigoTextBrush}"
                                                VerticalAlignment="Center"
                                                Margin="0,0,6,0" />
+                                    <Button x:Name="HeaderRetryBtn"
+                                            Content="Réessayer"
+                                            Style="{StaticResource RaSubtleChipButtonStyle}"
+                                            Click="OnRetryLastPromptClick" />
                                     <Button x:Name="ToggleSheetBtn"
                                             Content="Outils"
                                             Style="{StaticResource RaSubtleChipButtonStyle}"
@@ -411,6 +415,10 @@
                                                 Content="Perm. : Demander"
                                                 Style="{StaticResource RaIndigoGhostButtonStyle}"
                                                 Click="OnCyclePermissionPostureClick" />
+                                        <Button x:Name="DrawerProviderBtn"
+                                                Content="IA : Cloud Gemini"
+                                                Style="{StaticResource RaIndigoGhostButtonStyle}"
+                                                Click="OnToggleAiProviderClick" />
                                     </StackPanel>
 
                                     <Grid>

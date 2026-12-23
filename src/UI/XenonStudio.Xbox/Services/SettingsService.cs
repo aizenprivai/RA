@@ -77,6 +77,8 @@ namespace XenonStudio.Xbox.Services
                 settings.ActiveMode = JsonHelpers.GetString(obj, "active_mode", settings.ActiveMode);
                 settings.ActiveConversationId = JsonHelpers.GetString(obj, "active_conversation_id", string.Empty);
                 settings.SelectedGeminiModel = JsonHelpers.GetString(obj, "selected_gemini_model", string.Empty);
+                settings.ActiveAiProvider = JsonHelpers.GetString(obj, "active_ai_provider", "cloud_gemini");
+                settings.SelectedLocalModel = JsonHelpers.GetString(obj, "selected_local_model", string.Empty);
                 settings.SelectedAgentId = JsonHelpers.GetString(obj, "selected_agent_id", "main");
                 settings.PermissionPosture = JsonHelpers.GetString(obj, "permission_posture", "ask");
                 settings.GeminiTemperature = JsonHelpers.GetDouble(obj, "gemini_temperature", settings.GeminiTemperature);
@@ -145,6 +147,8 @@ namespace XenonStudio.Xbox.Services
                 JsonHelpers.SetSafeString(obj, "active_mode", settings.ActiveMode ?? "chat");
                 JsonHelpers.SetSafeString(obj, "active_conversation_id", settings.ActiveConversationId ?? string.Empty);
                 JsonHelpers.SetSafeString(obj, "selected_gemini_model", settings.SelectedGeminiModel ?? string.Empty);
+                JsonHelpers.SetSafeString(obj, "active_ai_provider", settings.ActiveAiProvider ?? "cloud_gemini");
+                JsonHelpers.SetSafeString(obj, "selected_local_model", settings.SelectedLocalModel ?? string.Empty);
                 JsonHelpers.SetSafeString(obj, "selected_agent_id", settings.SelectedAgentId ?? "main");
                 JsonHelpers.SetSafeString(obj, "permission_posture", settings.PermissionPosture ?? "ask");
                 JsonHelpers.SetSafeNumber(obj, "gemini_temperature", settings.GeminiTemperature);

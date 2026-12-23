@@ -53,6 +53,7 @@
     <Compile Include="App.xaml.cs">
       <DependentUpon>App.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Interop\RaxEngineBridge.cs" />
     <Compile Include="Interop\XenonCoreBridge.cs" />
     <Compile Include="MainPage.xaml.cs">
       <DependentUpon>MainPage.xaml</DependentUpon>
@@ -60,6 +61,11 @@
     <Compile Include="Models\StudioModels.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Services\ActivityService.cs" />
+    <Compile Include="Services\AI\AiProviderModels.cs" />
+    <Compile Include="Services\AI\AiRouterService.cs" />
+    <Compile Include="Services\AI\GeminiAiProvider.cs" />
+    <Compile Include="Services\AI\IAiProvider.cs" />
+    <Compile Include="Services\AI\RaxLocalProvider.cs" />
     <Compile Include="Services\CompositionEffects.cs" />
     <Compile Include="Services\ConversationService.cs" />
     <Compile Include="Services\DevicePortalService.cs" />
@@ -94,6 +100,13 @@
   <ItemGroup Condition="Exists('Native\x64\xenon_core.dll')">
     <Content Include="Native\x64\xenon_core.dll">
       <Link>xenon_core.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+  <!-- Include optional RA-X D3D12 probe DLL when staged -->
+  <ItemGroup Condition="Exists('Native\x64\rax_probe.dll')">
+    <Content Include="Native\x64\rax_probe.dll">
+      <Link>rax_probe.dll</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>
