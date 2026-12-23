@@ -39,7 +39,11 @@
   - **Studio** (176px rail, balanced)
   - **Compact** (160px rail, keyboard/mouse)
 
-## 5. Adaptive Presets & Controller Mapping
+## 5. AI-First Entry, Adaptive Presets & Controller Mapping
+
+- **State 0 — Hero Entry (launch default)**: Minimal Architectural Instrument screen opening directly on the prominent centered AI composer (`HomePromptBox` receives programmatic focus on startup). Navigation rail (`☰` / `Ctrl+B` / `GamepadView`), Inspector, and 4-Preset bar remain collapsed until needed.
+- **Inline Composer Controls**: Agent Mode selector, Gemini Model chip, Permission Posture chip (`Demander` / `Session` / `Lecture seule`), Project Context chip, prompt template picker, and 4 starter intent chips.
+- **State 1 — Active Conversation + Progressive Tool Drawer**: Submitting a prompt transitions smoothly into the chronological streaming thread, compact session bar, and a 4-tab right drawer (`Diff IA` | `Projet` | `Terminal` | `Activité`).
 
 | Preset | Focus Stage | Inspector |
 | :--- | :--- | :--- |

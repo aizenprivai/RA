@@ -40,12 +40,19 @@ namespace XenonStudio.Xbox
         private bool _suppressEditorChanged;
         private bool _suppressWorkspaceChanged;
         private bool _suppressProjectChanged;
-        private bool _contextVisible = true;
+        private bool _contextVisible;
+        private bool _navRailVisible;
+        private bool _conversationActive;
+        private bool _toolsDrawerOpen = true;
+        private bool _attachContextEnabled;
         private bool _zenActive;
         private bool _zenChordLatched;
         private bool _symbolsVisible;
         private bool _sandboxNoteExpanded;
+        private bool _suppressComposerAgentChanged;
+        private bool _suppressTemplateChanged;
         private string _activeSection = "home";
+        private string _activeDrawerTab = "diff";
         private string _activityFilter = "all";
         private string _terminalCwd = "/workspaces/default/XENON-Starter";
         private string _lastProposedCode;
@@ -53,6 +60,10 @@ namespace XenonStudio.Xbox
         private int _lastRustPassed;
         private int _lastRustTotal = 10;
         private bool _lastNetworkOk;
+        private long _sessionTokensTotal;
+        private TextBlock _activeStreamTextBlock;
+        private TextBlock _activeStreamMetaBlock;
+        private List<GeminiModelInfo> _discoveredModels = new List<GeminiModelInfo>();
         private readonly List<string> _terminalHistory = new List<string>();
         private int _terminalHistoryIdx = -1;
         private readonly StringBuilder _terminalPlainText = new StringBuilder();
@@ -150,8 +161,14 @@ namespace XenonStudio.Xbox
             _autoSaveTimer.Start();
 
             HighlightPresetButtons(_settings.WorkspacePreset ?? "Mission");
-            NavigateToSection(string.IsNullOrEmpty(_settings.ActiveSection) ? "home" : _settings.ActiveSection, false);
+            _navRailVisible = false;
+            _contextVisible = false;
+            SetConversationActiveState(false);
+            UpdateComposerChips();
+            NavigateToSection("home", false);
+            SwitchDrawerTab("diff");
             SetHorizonState("ready", Loc("Prêt", "Ready"));
+            HomePromptBox.Focus(FocusState.Programmatic);
         }
 
         private void OnWindowActivated(object sender, WindowActivatedEventArgs e)
@@ -261,27 +278,25 @@ namespace XenonStudio.Xbox
 
         private async Task RefreshTelemetryStripAsync()
         {
-            TelemetryProjectText.Text = string.IsNullOrEmpty(_settings.ActiveProjectName) ? "—" : _settings.ActiveProjectName;
-            TelemetryRustText.Text = _lastRustTotal > 0 ? (_lastRustPassed + "/" + _lastRustTotal) : _lastRustSummary;
-
             int ckCount = await WorkspaceService.CountCheckpointsAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName);
-            TelemetryCheckpointsText.Text = ckCount + " / 50";
             MeterCheckpointsLabel.Text = ckCount + " / 50";
             MeterCheckpointsBar.Value = Math.Min(50, ckCount);
+            DrawerCheckpointsText.Text = Loc("Checkpoints : ", "Checkpoints: ") + ckCount + " / 50";
 
             List<TaskViewModel> tasks = XenonCoreBridge.ListTasks();
+            DrawerTasksList.ItemsSource = tasks;
             int readyCount = tasks.Count(t => t.IsReady);
             int blockedCount = tasks.Count(t => t.IsBlocked);
-            TelemetryTasksText.Text = readyCount + " prêt · " + blockedCount + " blq";
 
             List<GeminiHistoryEntry> hist = await GeminiChatService.LoadHistoryAsync();
             long totalTok = hist.Sum(x => x.TotalTokenCount);
-            TelemetryTokensText.Text = totalTok + " tok";
             MeterGeminiLabel.Text = totalTok + " tok · " + hist.Count + " req";
             MeterGeminiBar.Value = Math.Min(100000, totalTok);
 
-            TelemetryNetworkText.Text = _lastNetworkOk ? Loc("En ligne", "Online") : Loc("Hors ligne", "Offline");
-            TelemetryNetworkText.Foreground = (Brush)Application.Current.Resources[_lastNetworkOk ? "XenonSuccessBrush" : "XenonWarningBrush"];
+            string rustLabel = _lastRustTotal > 0 ? (_lastRustPassed + "/" + _lastRustTotal) : _lastRustSummary;
+            string netLabel = _lastNetworkOk ? Loc("En ligne", "Online") : Loc("Hors ligne", "Offline");
+            DrawerMetaText.Text = string.Format("Rust : {0} · DAG : {1} prêt/{2} blq · {3}", rustLabel, readyCount, blockedCount, netLabel);
+            UpdateComposerChips();
         }
 
         private void OnTelemetryJumpClick(object sender, RoutedEventArgs e)
@@ -402,7 +417,12 @@ namespace XenonStudio.Xbox
             CompositionEffects.AnimateEntrance(GetViewElement(section), _settings.ReducedMotion, 8f, 160);
 
             bool compactStage = section == "code" || section == "terminal";
+            if (section != "home")
+            {
+                _navRailVisible = true;
+            }
             UpdateLayoutColumns(compactStage ? false : _contextVisible);
+            PresetBezel.Visibility = (section != "home" || _conversationActive || _navRailVisible) ? Visibility.Visible : Visibility.Collapsed;
             HighlightActiveNavButton(section);
             UpdateContextualInspector();
 
@@ -470,16 +490,35 @@ namespace XenonStudio.Xbox
 
             TopBar.Visibility = Visibility.Visible;
             BottomBar.Visibility = Visibility.Visible;
-            NavRail.Visibility = Visibility.Visible;
 
+            bool showRail = _navRailVisible || _activeSection != "home";
+            NavRail.Visibility = showRail ? Visibility.Visible : Visibility.Collapsed;
             double railWidth = 192;
             if (string.Equals(_settings.Density, "Studio", StringComparison.OrdinalIgnoreCase)) railWidth = 176;
             else if (string.Equals(_settings.Density, "Compact", StringComparison.OrdinalIgnoreCase)) railWidth = 160;
-            NavRailCol.Width = new GridLength(railWidth);
+            NavRailCol.Width = showRail ? new GridLength(railWidth) : new GridLength(0);
+
+            PresetBezel.Visibility = (_activeSection != "home" || _conversationActive || _navRailVisible) ? Visibility.Visible : Visibility.Collapsed;
 
             ContextPanel.Visibility = showContext ? Visibility.Visible : Visibility.Collapsed;
             ContextCol.Width = showContext ? new GridLength(284) : new GridLength(0);
             ZenExitPill.Visibility = Visibility.Collapsed;
+        }
+
+        private void OnToggleNavRailClick(object sender, RoutedEventArgs e)
+        {
+            _navRailVisible = !_navRailVisible;
+            UpdateLayoutColumns(_contextVisible);
+            if (_navRailVisible)
+            {
+                Button target = GetNavButton(_activeSection);
+                if (target != null) target.Focus(FocusState.Programmatic);
+            }
+        }
+
+        private void OnActiveProjectHeaderClick(object sender, RoutedEventArgs e)
+        {
+            NavigateToSection("workspace", true);
         }
 
         private void OnToggleContextClick(object sender, RoutedEventArgs e)
@@ -888,6 +927,13 @@ namespace XenonStudio.Xbox
                 e.Handled = true;
                 return;
             }
+            if ((ctrl && e.Key == VirtualKey.B) || (e.Key == VirtualKey.GamepadView && !inTextInput))
+            {
+                _navRailVisible = !_navRailVisible;
+                UpdateLayoutColumns(_contextVisible);
+                e.Handled = true;
+                return;
+            }
             if (ctrl && e.Key == VirtualKey.S)
             {
                 e.Handled = true;
@@ -919,16 +965,254 @@ namespace XenonStudio.Xbox
             NavigateToSection("diagnostics", true);
         }
 
-        // ---- 01. CENTRE IA + INTERACTIVE AI CHANGE REVIEW ----
+        // ---- 01. AI-FIRST CONVERSATIONAL WORKSPACE & PROGRESSIVE DRAWER ----
 
-        private async Task RefreshPromptTemplatesAsync()
+        private void SetConversationActiveState(bool active)
         {
-            HomePromptTemplateCombo.ItemsSource = XenonCoreBridge.ListPrompts();
-            await Task.CompletedTask;
+            _conversationActive = active;
+
+            HeroWelcomePanel.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
+            StarterIntentsPanel.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
+            SessionHeaderBar.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+            ConversationWell.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+
+            HeroTopSpacerRow.Height = active ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+            ConversationFeedRow.Height = active ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+            HeroBottomSpacerRow.Height = active ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+
+            ComposerAnchorStack.HorizontalAlignment = active ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
+            ComposerAnchorStack.Width = active ? double.NaN : 820;
+            HomePromptBox.MinHeight = active ? 58 : 88;
+            HomePromptBox.FontSize = active ? 15 : 16;
+
+            bool showDrawer = active && _toolsDrawerOpen;
+            ProgressiveDrawer.Visibility = showDrawer ? Visibility.Visible : Visibility.Collapsed;
+            ProgressiveDrawerCol.Width = showDrawer ? new GridLength(368) : new GridLength(0);
+            ToggleToolsDrawerBtn.Content = showDrawer ? Loc("Masquer outils", "Hide tools") : Loc("Outils ▸", "Tools ▸");
+
+            PresetBezel.Visibility = (_activeSection != "home" || active || _navRailVisible) ? Visibility.Visible : Visibility.Collapsed;
+
+            if (active)
+            {
+                CompositionEffects.AnimateEntrance(ConversationWell, _settings.ReducedMotion, 8f, 150);
+                if (showDrawer)
+                {
+                    CompositionEffects.AnimateEntrance(ProgressiveDrawer, _settings.ReducedMotion, 10f, 170);
+                }
+            }
         }
 
-        private void OnApplyPromptTemplateClick(object sender, RoutedEventArgs e)
+        private void OnToggleToolsDrawerClick(object sender, RoutedEventArgs e)
         {
+            _toolsDrawerOpen = !_toolsDrawerOpen;
+            SetConversationActiveState(_conversationActive);
+        }
+
+        private void OnNewConversationClick(object sender, RoutedEventArgs e)
+        {
+            if (_geminiCts != null && !_geminiCts.IsCancellationRequested)
+            {
+                _geminiCts.Cancel();
+            }
+            ConversationFeedPanel.Children.Clear();
+            _sessionTokensTotal = 0;
+            SessionTokensText.Text = "0 tok";
+            SessionTaskMetaText.Text = Loc("Prêt", "Ready");
+            _lastProposedCode = null;
+            AiDiffReviewPanel.Visibility = Visibility.Collapsed;
+            AiDiffWell.Visibility = Visibility.Collapsed;
+            AiApplyProposalBtn.Visibility = Visibility.Collapsed;
+            AiDiffTitleText.Text = Loc("Aucune proposition de code dans cette session.", "No code proposals in this session.");
+            HomePromptBox.Text = string.Empty;
+            SetConversationActiveState(false);
+            HomePromptBox.Focus(FocusState.Programmatic);
+        }
+
+        private void OnDrawerTabClick(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            if (btn != null && btn.Tag is string)
+            {
+                SwitchDrawerTab((string)btn.Tag);
+            }
+        }
+
+        private void SwitchDrawerTab(string tab)
+        {
+            _activeDrawerTab = tab;
+            DrawerDiffPanel.Visibility = tab == "diff" ? Visibility.Visible : Visibility.Collapsed;
+            DrawerProjectPanel.Visibility = tab == "project" ? Visibility.Visible : Visibility.Collapsed;
+            DrawerTermPanel.Visibility = tab == "terminal" ? Visibility.Visible : Visibility.Collapsed;
+            DrawerActivityPanel.Visibility = tab == "activity" ? Visibility.Visible : Visibility.Collapsed;
+
+            Brush accent = (Brush)Application.Current.Resources["XenonAccentBlueBrush"];
+            Brush primary = (Brush)Application.Current.Resources["XenonTextPrimaryBrush"];
+            Brush secondary = (Brush)Application.Current.Resources["XenonTextSecondaryBrush"];
+            Brush elevated = (Brush)Application.Current.Resources["XenonBgElevatedBrush"];
+            Brush transparent = new SolidColorBrush(Colors.Transparent);
+
+            Button[] tabs = { DrawerTabDiffBtn, DrawerTabProjectBtn, DrawerTabTermBtn, DrawerTabActivityBtn };
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                Button b = tabs[i];
+                bool on = string.Equals(b.Tag as string, tab, StringComparison.OrdinalIgnoreCase);
+                b.Background = on ? elevated : transparent;
+                b.BorderBrush = on ? accent : transparent;
+                b.Foreground = on ? primary : secondary;
+            }
+        }
+
+        private async void OnDrawerFileItemClick(object sender, ItemClickEventArgs e)
+        {
+            WorkspaceFileEntry entry = e.ClickedItem as WorkspaceFileEntry;
+            if (entry == null || entry.IsDirectory) return;
+            await OpenFileInEditorAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, entry.RelativePath, true);
+        }
+
+        private async void OnDrawerTerminalKeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            if (e.Key == VirtualKey.Enter)
+            {
+                e.Handled = true;
+                await RunDrawerTerminalAsync();
+            }
+        }
+
+        private async void OnDrawerTerminalRunClick(object sender, RoutedEventArgs e)
+        {
+            await RunDrawerTerminalAsync();
+        }
+
+        private async Task RunDrawerTerminalAsync()
+        {
+            string cmd = DrawerTerminalInput.Text;
+            if (string.IsNullOrWhiteSpace(cmd)) return;
+            DrawerTerminalInput.Text = string.Empty;
+
+            List<TaskViewModel> tasks = XenonCoreBridge.ListTasks();
+            string stateJson = await WorkspaceService.BuildTerminalStateJsonAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, _terminalCwd, tasks);
+            TerminalExecResult res = XenonCoreBridge.ExecuteTerminalWithState(cmd, stateJson);
+
+            if (res.Action == "clear")
+            {
+                DrawerTerminalOutput.Text = string.Empty;
+                return;
+            }
+            string formatted = "$ " + cmd + "\n" + (string.IsNullOrEmpty(res.Output) ? "OK" : res.Output);
+            DrawerTerminalOutput.Text = string.IsNullOrEmpty(DrawerTerminalOutput.Text) || DrawerTerminalOutput.Text.StartsWith("ls, pwd", StringComparison.Ordinal)
+                ? formatted
+                : DrawerTerminalOutput.Text + "\n\n" + formatted;
+        }
+
+        private void UpdateComposerChips()
+        {
+            if (string.IsNullOrEmpty(_settings.SelectedGeminiModel))
+            {
+                ComposerModelBtn.Content = Loc("Configurer Gemini →", "Configure Gemini →");
+            }
+            else
+            {
+                ComposerModelBtn.Content = _settings.SelectedGeminiModel.Replace("models/", string.Empty);
+            }
+
+            string posture = _settings.PermissionPosture ?? "ask";
+            if (posture == "session")
+            {
+                ComposerPermBtn.Content = Loc("Perm. : Session", "Perm.: Session");
+                ComposerPermBtn.BorderBrush = (Brush)Application.Current.Resources["XenonWarningBrush"];
+            }
+            else if (posture == "readonly")
+            {
+                ComposerPermBtn.Content = Loc("Perm. : Lecture seule", "Perm.: Read-only");
+                ComposerPermBtn.BorderBrush = (Brush)Application.Current.Resources["XenonSuccessBrush"];
+            }
+            else
+            {
+                ComposerPermBtn.Content = Loc("Perm. : Demander", "Perm.: Ask");
+                ComposerPermBtn.BorderBrush = (Brush)Application.Current.Resources["XenonBorderSubtleBrush"];
+            }
+
+            if (_attachContextEnabled && _activeTab != null)
+            {
+                ComposerContextBtn.Content = "★ " + _activeTab.DisplayName;
+                ComposerContextBtn.BorderBrush = (Brush)Application.Current.Resources["XenonAccentBlueBrush"];
+            }
+            else if (_attachContextEnabled)
+            {
+                ComposerContextBtn.Content = Loc("Contexte : Projet", "Context: Project");
+                ComposerContextBtn.BorderBrush = (Brush)Application.Current.Resources["XenonAccentBlueBrush"];
+            }
+            else
+            {
+                ComposerContextBtn.Content = Loc("Contexte : Aucun", "Context: None");
+                ComposerContextBtn.BorderBrush = (Brush)Application.Current.Resources["XenonBorderSubtleBrush"];
+            }
+
+            AgentProfileView selAgent = ComposerAgentCombo.SelectedItem as AgentProfileView;
+            SessionAgentBadge.Text = selAgent != null ? selAgent.DisplayName : (_settings.SelectedAgentId ?? "main");
+        }
+
+        private async void OnComposerAgentSelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressComposerAgentChanged) return;
+            AgentProfileView agent = ComposerAgentCombo.SelectedItem as AgentProfileView;
+            if (agent == null) return;
+            _settings.SelectedAgentId = agent.Id;
+            await SettingsService.SaveAsync(_settings);
+            UpdateComposerChips();
+        }
+
+        private async void OnComposerModelClick(object sender, RoutedEventArgs e)
+        {
+            if (_discoveredModels == null || _discoveredModels.Count == 0)
+            {
+                NavigateToSection("ai", true);
+                return;
+            }
+            int idx = _discoveredModels.FindIndex(m => string.Equals(m.Name, _settings.SelectedGeminiModel, StringComparison.OrdinalIgnoreCase));
+            int next = (idx + 1) % _discoveredModels.Count;
+            _settings.SelectedGeminiModel = _discoveredModels[next].Name;
+            await SettingsService.SaveAsync(_settings);
+            await RefreshGeminiStatusBadgeAsync();
+            UpdateComposerChips();
+        }
+
+        private async void OnCyclePermissionPostureClick(object sender, RoutedEventArgs e)
+        {
+            string current = _settings.PermissionPosture ?? "ask";
+            string next;
+            if (current == "ask") next = "session";
+            else if (current == "session") next = "readonly";
+            else next = "ask";
+
+            _settings.PermissionPosture = next;
+            if (next == "session")
+            {
+                XenonCoreBridge.DecidePermission("modify_file", "allow_session");
+            }
+            else if (next == "readonly")
+            {
+                XenonCoreBridge.DecidePermission("modify_file", "deny");
+                XenonCoreBridge.DecidePermission("delete_file", "deny");
+            }
+            else
+            {
+                XenonCoreBridge.DecidePermission("modify_file", "deny");
+            }
+            await PersistOrchestrationAsync();
+            await SettingsService.SaveAsync(_settings);
+            UpdateComposerChips();
+        }
+
+        private void OnToggleAttachContextClick(object sender, RoutedEventArgs e)
+        {
+            _attachContextEnabled = !_attachContextEnabled;
+            UpdateComposerChips();
+        }
+
+        private void OnComposerTemplateSelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressTemplateChanged) return;
             PromptTemplateView tpl = HomePromptTemplateCombo.SelectedItem as PromptTemplateView;
             if (tpl == null) return;
             Dictionary<string, string> vars = new Dictionary<string, string>
@@ -939,6 +1223,52 @@ namespace XenonStudio.Xbox
             };
             string rendered = XenonCoreBridge.RenderPrompt(tpl.Id, vars);
             HomePromptBox.Text = string.IsNullOrEmpty(rendered) ? tpl.Template : rendered;
+            HomePromptBox.Focus(FocusState.Programmatic);
+        }
+
+        private void OnStarterIntentClick(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            string intent = btn != null ? btn.Tag as string : string.Empty;
+            if (intent == "explore")
+            {
+                HomePromptBox.Text = Loc(
+                    "Explore l'architecture du projet « " + _settings.ActiveProjectName + " » et propose les prochaines étapes prioritaires.",
+                    "Explore the architecture of project '" + _settings.ActiveProjectName + "' and propose the top next steps.");
+                HomePromptBox.Focus(FocusState.Programmatic);
+            }
+            else if (intent == "review")
+            {
+                _attachContextEnabled = true;
+                UpdateComposerChips();
+                HomePromptBox.Text = _activeTab != null
+                    ? Loc("Analyse ce fichier, détecte les risques potentiels et propose une amélioration propre.", "Review this file, spot potential risks, and propose a clean improvement.")
+                    : Loc("Ouvrez un fichier dans Code Studio puis demandez une revue de code.", "Open a file in Code Studio then request a code review.");
+                HomePromptBox.Focus(FocusState.Programmatic);
+            }
+            else if (intent == "code")
+            {
+                NavigateToSection("code", true);
+            }
+            else if (intent == "terminal")
+            {
+                NavigateToSection("terminal", true);
+            }
+        }
+
+        private async Task RefreshPromptTemplatesAsync()
+        {
+            _suppressTemplateChanged = true;
+            try
+            {
+                HomePromptTemplateCombo.ItemsSource = XenonCoreBridge.ListPrompts();
+                HomePromptTemplateCombo.SelectedIndex = -1;
+            }
+            finally
+            {
+                _suppressTemplateChanged = false;
+            }
+            await Task.CompletedTask;
         }
 
         private async void OnHomePromptKeyDown(object sender, KeyRoutedEventArgs e)
@@ -963,6 +1293,73 @@ namespace XenonStudio.Xbox
             }
         }
 
+        private void AppendConversationTurn(string roleLabel, string meta, string text, bool isUser, out TextBlock bodyOut, out TextBlock metaOut)
+        {
+            Brush accent = (Brush)Application.Current.Resources["XenonAccentBlueBrush"];
+            Brush violet = (Brush)Application.Current.Resources["XenonAccentVioletBrush"];
+            Brush primary = (Brush)Application.Current.Resources["XenonTextPrimaryBrush"];
+            Brush subtle = (Brush)Application.Current.Resources["XenonBorderSubtleBrush"];
+            Brush userBg = (Brush)Application.Current.Resources["XenonAnodizedPanelBrush"];
+            Brush aiBg = new SolidColorBrush(Colors.Transparent);
+
+            Border card = new Border
+            {
+                Background = isUser ? userBg : aiBg,
+                BorderBrush = isUser ? accent : subtle,
+                BorderThickness = isUser ? new Thickness(2, 0, 0, 0) : new Thickness(0, 0, 0, 1),
+                CornerRadius = isUser ? new CornerRadius(6) : new CornerRadius(0),
+                Padding = new Thickness(12, 10, 12, 10)
+            };
+
+            StackPanel stack = new StackPanel { Spacing = 6 };
+            Grid header = new Grid();
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            TextBlock who = new TextBlock
+            {
+                Text = roleLabel,
+                FontFamily = (FontFamily)Application.Current.Resources["XenonMonoFont"],
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = isUser ? accent : violet
+            };
+            Grid.SetColumn(who, 0);
+
+            TextBlock metaBlock = new TextBlock
+            {
+                Text = meta ?? string.Empty,
+                FontFamily = (FontFamily)Application.Current.Resources["XenonMonoFont"],
+                FontSize = 11,
+                Foreground = (Brush)Application.Current.Resources["XenonTextMutedBrush"]
+            };
+            Grid.SetColumn(metaBlock, 1);
+
+            header.Children.Add(who);
+            header.Children.Add(metaBlock);
+
+            TextBlock body = new TextBlock
+            {
+                Text = text ?? string.Empty,
+                FontSize = 15,
+                LineHeight = 22,
+                TextWrapping = TextWrapping.Wrap,
+                IsTextSelectionEnabled = true,
+                Foreground = primary
+            };
+
+            stack.Children.Add(header);
+            stack.Children.Add(body);
+            card.Child = stack;
+
+            ConversationFeedPanel.Children.Add(card);
+            HomeChatScroll.UpdateLayout();
+            HomeChatScroll.ChangeView(null, HomeChatScroll.ScrollableHeight, null);
+
+            bodyOut = body;
+            metaOut = metaBlock;
+        }
+
         private async Task SendGeminiPromptAsync()
         {
             string prompt = HomePromptBox.Text;
@@ -971,23 +1368,37 @@ namespace XenonStudio.Xbox
             string model = _settings.SelectedGeminiModel;
             if (string.IsNullOrWhiteSpace(model))
             {
-                HomeChatMetaText.Text = Loc("Sélectionnez d'abord un modèle dans Fournisseurs IA.", "Select a model in AI Providers first.");
+                if (!_conversationActive) SetConversationActiveState(true);
+                TextBlock bErr, mErr;
+                AppendConversationTurn("XENON", Loc("Configuration requise", "Setup required"),
+                    Loc("Aucune clé ou modèle Gemini configuré. Ouvrez « Fournisseurs IA » (ou cliquez « Configurer Gemini → ») pour découvrir les modèles disponibles.", "No Gemini key or model configured yet. Open 'AI Providers' (or click 'Configure Gemini →') to discover available models."),
+                    false, out bErr, out mErr);
                 SetHorizonState("warn", Loc("Modèle requis", "Model required"));
                 return;
+            }
+
+            AgentProfileView selAgent = ComposerAgentCombo.SelectedItem as AgentProfileView;
+            string agentId = selAgent != null ? selAgent.Id : (_settings.SelectedAgentId ?? "main");
+            string agentLabel = selAgent != null ? selAgent.DisplayName : agentId;
+
+            string sysInstruction = _settings.GeminiSystemInstruction ?? string.Empty;
+            if (selAgent != null && !string.IsNullOrWhiteSpace(selAgent.Role))
+            {
+                sysInstruction = "[Agent: " + selAgent.DisplayName + " — " + selAgent.Role + "]\n" + sysInstruction;
             }
 
             GeminiChatRequest req = new GeminiChatRequest
             {
                 Model = model,
                 Prompt = prompt,
-                SystemInstruction = _settings.GeminiSystemInstruction,
-                AgentId = "main",
+                SystemInstruction = sysInstruction,
+                AgentId = agentId,
                 Temperature = _settings.GeminiTemperature,
                 MaxOutputTokens = _settings.GeminiMaxOutputTokens,
                 UserApprovedContextDisclosure = false
             };
 
-            if (HomeAttachFileCheck.IsChecked == true && _activeTab != null)
+            if (_attachContextEnabled && _activeTab != null)
             {
                 byte[] bytes = Encoding.UTF8.GetBytes(_activeTab.Content ?? string.Empty);
                 req.AttachedFiles.Add(new GeminiFileContextItem
@@ -1009,21 +1420,38 @@ namespace XenonStudio.Xbox
                 };
                 if (await dlg.ShowAsync() != ContentDialogResult.Primary)
                 {
-                    HomeChatMetaText.Text = Loc("Envoi annulé (confidentialité).", "Send cancelled (privacy).");
+                    SetHorizonState("warn", Loc("Envoi annulé (confidentialité)", "Send cancelled (privacy)"));
                     return;
                 }
                 req.UserApprovedContextDisclosure = true;
             }
 
+            // Transition smoothly into State 1 Active Conversation + Progressive Tool Drawer!
+            if (!_conversationActive)
+            {
+                SetConversationActiveState(true);
+            }
+
+            HomePromptBox.Text = string.Empty;
+            TextBlock userBody, userMeta;
+            AppendConversationTurn(Loc("VOUS", "YOU"), DateTime.Now.ToString("HH:mm"), prompt, true, out userBody, out userMeta);
+            AppendConversationTurn(agentLabel + " · " + model.Replace("models/", string.Empty), Loc("en cours...", "running..."), string.Empty, false, out _activeStreamTextBlock, out _activeStreamMetaBlock);
+
+            // Real Rust OrchestrationEngine task tracking (updates top-bar pills & DAG canvas!).
+            string taskTitle = prompt.Length > 42 ? prompt.Substring(0, 41) + "…" : prompt;
+            CoreCallResult createRes = XenonCoreBridge.CreateTask(taskTitle, prompt, agentId, null, 2);
+            string createdTaskId = ExtractCreatedTaskId(createRes.RawJson);
+            if (!string.IsNullOrEmpty(createdTaskId))
+            {
+                XenonCoreBridge.TransitionTask(createdTaskId, "running");
+            }
+            SessionTaskMetaText.Text = Loc("Agent actif : ", "Running agent: ") + agentLabel;
+            RebuildAgentPills(XenonCoreBridge.ListAgents());
+
             _geminiCts = new CancellationTokenSource();
             HomeSendBtn.IsEnabled = false;
-            HomeCancelBtn.IsEnabled = true;
-            HomeChatOutput.Text = string.Empty;
-            AiDiffReviewPanel.Visibility = Visibility.Collapsed;
-            AiDiffWell.Visibility = Visibility.Collapsed;
-            AiApplyProposalBtn.Visibility = Visibility.Collapsed;
+            HomeCancelBtn.Visibility = Visibility.Visible;
             _lastProposedCode = null;
-            HomeChatMetaText.Text = model + " · " + Loc("en cours...", "running...");
             BeginBusy(Loc("Gemini en cours...", "Gemini running..."));
             SetHorizonState("ai", Loc("Gemini en cours...", "Gemini running..."));
 
@@ -1040,7 +1468,11 @@ namespace XenonStudio.Xbox
                             var _ = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
                             {
                                 streamBuf.Append(delta);
-                                HomeChatOutput.Text = streamBuf.ToString();
+                                if (_activeStreamTextBlock != null)
+                                {
+                                    _activeStreamTextBlock.Text = streamBuf.ToString();
+                                    HomeChatScroll.ChangeView(null, HomeChatScroll.ScrollableHeight, null);
+                                }
                             });
                         },
                         _geminiCts.Token);
@@ -1048,20 +1480,25 @@ namespace XenonStudio.Xbox
                 else
                 {
                     result = await GeminiChatService.GenerateAsync(req, _geminiCts.Token);
-                    if (!string.IsNullOrEmpty(result.ResponseText))
+                    if (_activeStreamTextBlock != null && !string.IsNullOrEmpty(result.ResponseText))
                     {
-                        HomeChatOutput.Text = result.ResponseText;
+                        _activeStreamTextBlock.Text = result.ResponseText;
                     }
                 }
 
                 if (result.Ok)
                 {
-                    HomeChatMetaText.Text = model + " · OK · " + result.ElapsedMs + " ms";
-                    HomeUsageText.Text = string.Format(
-                        "Tokens réels — prompt: {0} | sortie: {1} | total: {2}",
-                        result.PromptTokenCount,
-                        result.CandidatesTokenCount,
-                        result.TotalTokenCount);
+                    _sessionTokensTotal += result.TotalTokenCount;
+                    SessionTokensText.Text = _sessionTokensTotal + " tok";
+                    SessionTaskMetaText.Text = Loc("Terminé · ", "Completed · ") + result.ElapsedMs + " ms";
+                    if (_activeStreamMetaBlock != null)
+                    {
+                        _activeStreamMetaBlock.Text = string.Format("OK · {0} ms · {1} tok", result.ElapsedMs, result.TotalTokenCount);
+                    }
+                    if (!string.IsNullOrEmpty(createdTaskId))
+                    {
+                        XenonCoreBridge.TransitionTask(createdTaskId, "completed", null, result.TotalTokenCount + " tok");
+                    }
                     await ActivityService.RecordAsync("ai", "ok", "Gemini OK", model + " (" + result.TotalTokenCount + " tok)", "home");
 
                     string proposed = DiffCodeExtractor.ExtractFirstCodeBlock(result.ResponseText);
@@ -1069,35 +1506,62 @@ namespace XenonStudio.Xbox
                     {
                         _lastProposedCode = proposed;
                         AiDiffTitleText.Text = _activeTab != null
-                            ? Loc("Bloc de code proposé → ", "Proposed code block → ") + _activeTab.RelativePath
-                            : Loc("Bloc de code proposé (ouvrez un fichier pour comparer)", "Proposed code block (open a file to diff)");
+                            ? Loc("Code proposé → ", "Proposed code → ") + _activeTab.RelativePath
+                            : Loc("Code proposé (ouvrez un fichier pour comparer)", "Proposed code (open a file to diff)");
                         AiDiffReviewPanel.Visibility = Visibility.Visible;
+                        _toolsDrawerOpen = true;
+                        SetConversationActiveState(true);
+                        SwitchDrawerTab("diff");
                     }
                 }
                 else if (result.Cancelled)
                 {
-                    HomeChatMetaText.Text = Loc("Annulé", "Cancelled");
+                    SessionTaskMetaText.Text = Loc("Annulé", "Cancelled");
+                    if (_activeStreamMetaBlock != null) _activeStreamMetaBlock.Text = Loc("Annulé", "Cancelled");
+                    if (!string.IsNullOrEmpty(createdTaskId))
+                    {
+                        XenonCoreBridge.TransitionTask(createdTaskId, "cancelled");
+                    }
                 }
                 else
                 {
-                    HomeChatMetaText.Text = Loc("Erreur : ", "Error: ") + result.ErrorMessage;
-                    if (string.IsNullOrEmpty(HomeChatOutput.Text))
+                    SessionTaskMetaText.Text = Loc("Erreur", "Error");
+                    if (_activeStreamMetaBlock != null) _activeStreamMetaBlock.Text = Loc("Erreur", "Error");
+                    if (_activeStreamTextBlock != null && string.IsNullOrEmpty(_activeStreamTextBlock.Text))
                     {
-                        HomeChatOutput.Text = result.ErrorMessage;
+                        _activeStreamTextBlock.Text = result.ErrorMessage;
+                    }
+                    if (!string.IsNullOrEmpty(createdTaskId))
+                    {
+                        XenonCoreBridge.TransitionTask(createdTaskId, "failed", result.ErrorMessage);
                     }
                     await ActivityService.RecordAsync("ai", "error", "Erreur Gemini", result.ErrorMessage, "ai");
                 }
+                await RefreshAgentsViewAsync();
                 await RefreshGeminiHistoryAsync();
-                await RefreshTelemetryStripAsync();
             }
             finally
             {
                 HomeSendBtn.IsEnabled = true;
-                HomeCancelBtn.IsEnabled = false;
+                HomeCancelBtn.Visibility = Visibility.Collapsed;
+                _activeStreamTextBlock = null;
+                _activeStreamMetaBlock = null;
                 EndBusy();
                 _geminiCts.Dispose();
                 _geminiCts = null;
             }
+        }
+
+        private string ExtractCreatedTaskId(string rawJson)
+        {
+            Windows.Data.Json.JsonObject root;
+            Windows.Data.Json.JsonObject taskObj;
+            if (Windows.Data.Json.JsonObject.TryParse(rawJson ?? string.Empty, out root) &&
+                JsonHelpers.TryGetObject(root, "task", out taskObj))
+            {
+                return JsonHelpers.GetString(taskObj, "id", string.Empty);
+            }
+            return string.Empty;
         }
 
         private void OnAiCompareDiffClick(object sender, RoutedEventArgs e)
@@ -1144,6 +1608,7 @@ namespace XenonStudio.Xbox
                 AiDiffReviewPanel.Visibility = Visibility.Collapsed;
                 AiDiffWell.Visibility = Visibility.Collapsed;
                 AiApplyProposalBtn.Visibility = Visibility.Collapsed;
+                AiDiffTitleText.Text = Loc("Modification appliquée (checkpoint SHA-256).", "Change applied (SHA-256 checkpoint).");
                 _lastProposedCode = null;
                 SetHorizonState("ok", Loc("Proposition appliquée (checkpoint SHA-256)", "Proposal applied (SHA-256 checkpoint)"));
             }
@@ -1154,20 +1619,41 @@ namespace XenonStudio.Xbox
             AiDiffReviewPanel.Visibility = Visibility.Collapsed;
             AiDiffWell.Visibility = Visibility.Collapsed;
             AiApplyProposalBtn.Visibility = Visibility.Collapsed;
+            AiDiffTitleText.Text = Loc("Proposition rejetée.", "Proposal rejected.");
             _lastProposedCode = null;
         }
 
         private async Task RefreshQuickAccessListsAsync()
         {
-            HomeFavoritesList.ItemsSource = await WorkspaceService.ListFavoritesAsync();
-            HomeRecentsList.ItemsSource = await WorkspaceService.ListRecentFilesAsync();
-        }
+            HeroQuickRefsPanel.Children.Clear();
+            List<WorkspaceFileRef> favs = await WorkspaceService.ListFavoritesAsync();
+            List<WorkspaceFileRef> recents = await WorkspaceService.ListRecentFilesAsync();
+            List<WorkspaceFileRef> merged = favs.Concat(recents)
+                .GroupBy(x => x.WorkspaceId + "/" + x.ProjectName + "/" + x.RelativePath)
+                .Select(g => g.First())
+                .Take(3)
+                .ToList();
 
-        private async void OnQuickOpenFileRefClick(object sender, ItemClickEventArgs e)
-        {
-            WorkspaceFileRef fref = e.ClickedItem as WorkspaceFileRef;
-            if (fref == null) return;
-            await OpenFileInEditorAsync(fref.WorkspaceId, fref.ProjectName, fref.RelativePath, true);
+            for (int i = 0; i < merged.Count; i++)
+            {
+                WorkspaceFileRef fref = merged[i];
+                Button chip = new Button
+                {
+                    Content = "↗ " + fref.ProjectName + " / " + fref.RelativePath,
+                    Style = (Style)Application.Current.Resources["XenonComposerChipStyle"],
+                    FontSize = 12,
+                    Tag = fref
+                };
+                chip.Click += async (s, args) =>
+                {
+                    WorkspaceFileRef target = ((Button)s).Tag as WorkspaceFileRef;
+                    if (target != null)
+                    {
+                        await OpenFileInEditorAsync(target.WorkspaceId, target.ProjectName, target.RelativePath, true);
+                    }
+                };
+                HeroQuickRefsPanel.Children.Add(chip);
+            }
         }
 
         // ---- 02. WORKSPACES & CHECKPOINTS / DIFF ----
@@ -1223,7 +1709,9 @@ namespace XenonStudio.Xbox
 
         private async Task RefreshFilesListAsync()
         {
-            FileExplorerList.ItemsSource = await WorkspaceService.ListProjectFilesAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName);
+            List<WorkspaceFileEntry> files = await WorkspaceService.ListProjectFilesAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName);
+            FileExplorerList.ItemsSource = files;
+            DrawerFilesList.ItemsSource = files;
         }
 
         private async Task RefreshCheckpointsListAsync()
@@ -1878,6 +2366,19 @@ namespace XenonStudio.Xbox
             AgentsListView.ItemsSource = agents;
             RebuildAgentPills(agents);
 
+            _suppressComposerAgentChanged = true;
+            try
+            {
+                ComposerAgentCombo.ItemsSource = agents;
+                AgentProfileView match = agents.FirstOrDefault(a => string.Equals(a.Id, _settings.SelectedAgentId, StringComparison.OrdinalIgnoreCase));
+                ComposerAgentCombo.SelectedItem = match ?? agents.FirstOrDefault();
+            }
+            finally
+            {
+                _suppressComposerAgentChanged = false;
+            }
+            UpdateComposerChips();
+
             List<TaskViewModel> tasks = XenonCoreBridge.ListTasks();
             TasksListView.ItemsSource = tasks;
             RebuildTaskGraphCanvas(tasks);
@@ -2443,11 +2944,13 @@ namespace XenonStudio.Xbox
             {
                 GeminiDiscoveryResult res = await GeminiDiscoveryService.FetchAvailableModelsAsync();
                 GeminiDiscoveryStatus.Text = res.StatusMessage;
-                GeminiModelsList.ItemsSource = res.Models;
-                if (res.Ok && res.Models.Count > 0 && string.IsNullOrEmpty(_settings.SelectedGeminiModel))
+                _discoveredModels = res.Models ?? new List<GeminiModelInfo>();
+                GeminiModelsList.ItemsSource = _discoveredModels;
+                if (res.Ok && _discoveredModels.Count > 0 && string.IsNullOrEmpty(_settings.SelectedGeminiModel))
                 {
                     GeminiModelsList.SelectedIndex = 0;
                 }
+                UpdateComposerChips();
             }
             finally
             {
@@ -2833,16 +3336,17 @@ namespace XenonStudio.Xbox
             NavSettingsBtn.Content = Loc("Paramètres", "Settings");
             NavHelpBtn.Content = Loc("Aide", "Help");
 
-            HomeTitleText.Text = Loc("Centre IA", "AI Center");
+            HomeTitleText.Text = Loc("Que voulez-vous construire ?", "What would you like to build?");
             HomeSubtitleText.Text = Loc(
-                "Discutez avec Google Gemini, révisez un diff proposé sur le fichier actif ou reprenez un favori.",
-                "Chat with Google Gemini, review a proposed diff on the active file, or reopen a favorite.");
-            HomeApplyTemplateBtn.Content = Loc("Insérer le modèle", "Insert template");
-            HomeAttachFileCheck.Content = Loc("Joindre le fichier actif", "Attach active file");
-            HomeFavoritesLabel.Text = Loc("Favoris", "Favorites");
-            HomeRecentsLabel.Text = Loc("Fichiers récents", "Recent files");
-            HomeSendBtn.Content = Loc("Envoyer", "Send");
+                "Décrivez une idée, donnez une instruction ou déléguez à un agent spécialisé.",
+                "Describe an idea, give instructions, or delegate to a specialized agent.");
+            StarterExploreBtn.Content = Loc("Explorer le projet", "Explore project");
+            StarterReviewBtn.Content = Loc("Analyser le fichier actif", "Review active file");
+            StarterCodeBtn.Content = Loc("Ouvrir Code Studio", "Open Code Studio");
+            StarterTermBtn.Content = Loc("Ouvrir Terminal", "Open Terminal");
+            HomeSendBtn.Content = Loc("Lancer ↵", "Run ↵");
             HomeCancelBtn.Content = Loc("Annuler", "Cancel");
+            UpdateComposerChips();
             WorkspaceTitleText.Text = Loc("Workspaces & Projets", "Workspaces & Projects");
             ZenToggleBtn.Content = Loc("Zen", "Zen");
             ToggleContextBtn.Content = Loc("Inspecteur", "Inspector");

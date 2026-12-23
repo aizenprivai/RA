@@ -15,6 +15,7 @@ Each phase ends with measurable, verifiable completion criteria and honest Secti
 ## Phase 2 — Architectural Instrument Shell & Platform Foundation *(`Implemented` in `v0.3.0-alpha.1` — `Awaiting Xbox validation`)*
 - [x] Serialized atomic settings persistence (`xenon_state.json.tmp` -> `.bak` -> replace) including `workspace_preset`, `reduced_motion`, Gemini, GitHub, and Device Portal fields.
 - [x] `PasswordVault` credential manager UI (Gemini API key, GitHub PAT/OAuth token, optional Device Portal credentials).
+- [x] **AI-First Conversational Entry & Progressive Disclosure**: opens directly onto the centered Hero Composer (State 0 — collapsible rail via `☰` / `Ctrl+B` / `GamepadView`, inline Agent Mode / Model / Permission Posture / Project Context controls) and transitions on send to State 1 (streaming thread + Progressive Tool Drawer with `Diff IA`, `Projet`, `Terminal`, and `Activité` tabs).
 - [x] **XENON Architectural Instrument** 4-layer visual system (Atmospheric Horizon Wash, Machined Recessed Wells, Beveled Anodized Panels, Frosted Acrylic Overlays) strictly preserving **2 Quiet + 1 Loud (`#38A1FF`)** without `ThemeShadow` or `WebView2`.
 - [x] **Horizon Synchrone** living 2px telemetry ribbon + atmospheric overhead wash synced to real app states + **Cockpit Zen** mode (`LT+RT` / `Ctrl+Shift+Z`).
 - [x] 4 Adaptive Workspace Presets (`Mission` | `Code` | `Orchestrate` | `Terminal`) + 3 Densities (`TV` / `Studio` / `Compact`) + `ReducedMotion` GPU Composition toggle (`Windows.UI.Composition` UWP `17763+`).

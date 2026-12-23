@@ -75,6 +75,8 @@ namespace XenonStudio.Xbox.Services
                 settings.ActiveFilePath = JsonHelpers.GetString(obj, "active_file_path", string.Empty);
                 settings.ActiveSection = JsonHelpers.GetString(obj, "active_section", settings.ActiveSection);
                 settings.SelectedGeminiModel = JsonHelpers.GetString(obj, "selected_gemini_model", string.Empty);
+                settings.SelectedAgentId = JsonHelpers.GetString(obj, "selected_agent_id", "main");
+                settings.PermissionPosture = JsonHelpers.GetString(obj, "permission_posture", "ask");
                 settings.GeminiTemperature = JsonHelpers.GetDouble(obj, "gemini_temperature", settings.GeminiTemperature);
                 settings.GeminiMaxOutputTokens = JsonHelpers.GetInt32(obj, "gemini_max_output_tokens", settings.GeminiMaxOutputTokens);
                 settings.GeminiSystemInstruction = JsonHelpers.GetString(obj, "gemini_system_instruction", string.Empty);
@@ -139,6 +141,8 @@ namespace XenonStudio.Xbox.Services
                 JsonHelpers.SetSafeString(obj, "active_file_path", settings.ActiveFilePath ?? string.Empty);
                 JsonHelpers.SetSafeString(obj, "active_section", settings.ActiveSection ?? "home");
                 JsonHelpers.SetSafeString(obj, "selected_gemini_model", settings.SelectedGeminiModel ?? string.Empty);
+                JsonHelpers.SetSafeString(obj, "selected_agent_id", settings.SelectedAgentId ?? "main");
+                JsonHelpers.SetSafeString(obj, "permission_posture", settings.PermissionPosture ?? "ask");
                 JsonHelpers.SetSafeNumber(obj, "gemini_temperature", settings.GeminiTemperature);
                 JsonHelpers.SetSafeNumber(obj, "gemini_max_output_tokens", settings.GeminiMaxOutputTokens);
                 JsonHelpers.SetSafeString(obj, "gemini_system_instruction", settings.GeminiSystemInstruction ?? string.Empty);

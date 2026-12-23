@@ -54,8 +54,9 @@ git push origin main
 | :--- | :--- |
 | Phase 1 Xbox Series S validation | **OPEN** — initial 4-card OK launch reported; final physical confirmation pending |
 | Rust `xenon_core` v0.3.0 (10/10 self-tests) | Implemented (CI verified on `ubuntu-latest` + `windows-2022`) |
-| Architectural Instrument theme, 4 presets, 3 densities, Composition motion | Implemented — Awaiting Xbox validation (no FPS guarantee before benchmark) |
-| Mission Control telemetry strip, Contextual Inspector, Universal Palette | Implemented — Awaiting Xbox validation |
+| Architectural Instrument theme, AI-first conversational entry & Progressive Tool Drawer | Implemented — Awaiting Xbox validation (no FPS guarantee before benchmark) |
+| Inline Agent Mode / Model / Permission Posture / Context composer + 4 starter intents | Implemented — Awaiting Xbox validation |
+| 4 presets, 3 densities, Composition motion, Contextual Inspector, Universal Palette | Implemented — Awaiting Xbox validation |
 | Workspaces CRUD, move/rename, favorites/recents, SHA-256 checkpoints & diff | Implemented — Awaiting Xbox validation |
 | Native Code Studio (tabs, syntax, format, symbols, bracket match, recovery) | Implemented — Awaiting Xbox validation |
 | Gemini REST/SSE streaming + disclosure + Interactive AI Change Review | Implemented — Awaiting Xbox validation |

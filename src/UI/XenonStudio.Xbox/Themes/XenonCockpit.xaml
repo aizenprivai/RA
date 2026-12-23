@@ -299,6 +299,28 @@
         <Setter Property="Padding" Value="3" />
     </Style>
 
+    <!-- Tactile Machined Hero Composer Chassis (AI-first entry) -->
+    <Style x:Key="XenonHeroComposerStyle" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource XenonAnodizedPanelBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource XenonSpecularBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="Padding" Value="16,14" />
+    </Style>
+
+    <!-- Compact inline composer / starter intent chip -->
+    <Style x:Key="XenonComposerChipStyle" TargetType="Button">
+        <Setter Property="Background" Value="{StaticResource XenonBgWellBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource XenonTextSecondaryBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource XenonBorderSubtleBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="MinHeight" Value="40" />
+        <Setter Property="Padding" Value="11,6" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FocusVisualPrimaryThickness" Value="2" />
+    </Style>
+
     <!-- Quiet monochrome agent status pills -->
     <Style x:Key="XenonAgentPillStyle" TargetType="Border">
         <Setter Property="Background" Value="#FF141822" />

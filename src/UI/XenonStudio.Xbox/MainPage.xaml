@@ -41,8 +41,15 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <!-- Brand + Active Context -->
+                <!-- Brand + Nav Toggle + Active Context -->
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <Button x:Name="NavRailToggleBtn"
+                            Content="☰"
+                            Style="{StaticResource XenonGhostButtonStyle}"
+                            MinWidth="44"
+                            Padding="10,6"
+                            Click="OnToggleNavRailClick"
+                            ToolTipService.ToolTip="Navigation (Ctrl+B)" />
                     <TextBlock Text="XENON"
                                FontSize="16"
                                FontWeight="SemiBold"
@@ -53,12 +60,16 @@
                                CharacterSpacing="130"
                                Foreground="{StaticResource XenonAccentBlueBrush}" />
                     <Rectangle Width="1" Height="16" Fill="{StaticResource XenonBorderStrongBrush}" />
-                    <TextBlock x:Name="ActiveProjectHeader"
-                               Text="default / XENON-Starter"
-                               FontSize="13"
-                               FontFamily="{StaticResource XenonMonoFont}"
-                               Foreground="{StaticResource XenonTextSecondaryBrush}"
-                               VerticalAlignment="Center" />
+                    <Button x:Name="ActiveProjectHeaderBtn"
+                            Style="{StaticResource XenonPresetButtonStyle}"
+                            Click="OnActiveProjectHeaderClick">
+                        <TextBlock x:Name="ActiveProjectHeader"
+                                   Text="default / XENON-Starter"
+                                   FontSize="13"
+                                   FontFamily="{StaticResource XenonMonoFont}"
+                                   Foreground="{StaticResource XenonTextSecondaryBrush}"
+                                   VerticalAlignment="Center" />
+                    </Button>
                     <TextBlock x:Name="HorizonStatusText"
                                Text="Prêt"
                                FontSize="12"
@@ -66,8 +77,10 @@
                                VerticalAlignment="Center" />
                 </StackPanel>
 
-                <!-- Adaptive 4-Preset Workspace Switcher (Mission | Code | Orchestrate | Terminal) -->
-                <Border Grid.Column="1"
+                <!-- Adaptive 4-Preset Workspace Switcher (progressively revealed outside Hero State 0) -->
+                <Border x:Name="PresetBezel"
+                        Grid.Column="1"
+                        Visibility="Collapsed"
                         Style="{StaticResource XenonSegmentedBezelStyle}"
                         Margin="16,0,0,0"
                         VerticalAlignment="Center">
@@ -169,215 +182,284 @@
             <!-- Center Content Stage -->
             <Grid Grid.Column="1" Background="{StaticResource XenonBgBaseBrush}">
 
-                <!-- 01. CENTRE IA — MISSION CONTROL -->
+                <!-- 01. AI-FIRST CONVERSATIONAL WORKSPACE (State 0 Hero Composer -> State 1 Active Thread + Progressive Drawer) -->
                 <Grid x:Name="HomeView" Visibility="Visible" Padding="24,18">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition x:Name="ProgressiveDrawerCol" Width="0" />
+                    </Grid.ColumnDefinitions>
 
-                    <!-- Editorial Header -->
-                    <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,10">
-                        <TextBlock Text="01 / MISSION CONTROL" Style="{StaticResource XenonSectionIndexStyle}" />
-                        <TextBlock x:Name="HomeTitleText" Text="Centre IA" Style="{StaticResource XenonSectionTitleStyle}" />
-                        <TextBlock x:Name="HomeSubtitleText"
-                                   Text="Discutez avec Google Gemini, révisez un diff proposé sur le fichier actif ou reprenez un favori."
-                                   FontSize="14"
-                                   TextWrapping="Wrap"
-                                   Foreground="{StaticResource XenonTextSecondaryBrush}" />
-                    </StackPanel>
+                    <!-- Main Conversational Column -->
+                    <Grid x:Name="ConversationColumn" Grid.Column="0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition x:Name="HeroTopSpacerRow" Height="*" />
+                            <RowDefinition x:Name="SessionBarRow" Height="Auto" />
+                            <RowDefinition x:Name="ConversationFeedRow" Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition x:Name="HeroBottomSpacerRow" Height="*" />
+                        </Grid.RowDefinitions>
 
-                    <!-- Mission Control Horizontal Telemetry Strip (Ableton/JetBrains instrument strip) -->
-                    <Border Grid.Row="1" Style="{StaticResource XenonRecessedWellStyle}" Padding="10,6" Margin="0,0,0,12">
-                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                            <StackPanel Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
-                                <Button Style="{StaticResource XenonPresetButtonStyle}" Tag="workspace" Click="OnTelemetryJumpClick">
-                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <TextBlock Text="PROJET" FontSize="11" Foreground="{StaticResource XenonTextMutedBrush}" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="TelemetryProjectText" Text="XENON-Starter" Style="{StaticResource XenonTelemetryValueStyle}" />
-                                    </StackPanel>
-                                </Button>
-                                <Rectangle Width="1" Height="18" Fill="{StaticResource XenonBorderSubtleBrush}" />
-                                <Button Style="{StaticResource XenonPresetButtonStyle}" Tag="diagnostics" Click="OnTelemetryJumpClick">
-                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <TextBlock Text="RUST CORE" FontSize="11" Foreground="{StaticResource XenonTextMutedBrush}" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="TelemetryRustText" Text="—" Style="{StaticResource XenonTelemetryValueStyle}" Foreground="{StaticResource XenonAccentBlueBrush}" />
-                                    </StackPanel>
-                                </Button>
-                                <Rectangle Width="1" Height="18" Fill="{StaticResource XenonBorderSubtleBrush}" />
-                                <Button Style="{StaticResource XenonPresetButtonStyle}" Tag="workspace" Click="OnTelemetryJumpClick">
-                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <TextBlock Text="CHECKPOINTS" FontSize="11" Foreground="{StaticResource XenonTextMutedBrush}" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="TelemetryCheckpointsText" Text="0 / 50" Style="{StaticResource XenonTelemetryValueStyle}" />
-                                    </StackPanel>
-                                </Button>
-                                <Rectangle Width="1" Height="18" Fill="{StaticResource XenonBorderSubtleBrush}" />
-                                <Button Style="{StaticResource XenonPresetButtonStyle}" Tag="agents" Click="OnTelemetryJumpClick">
-                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <TextBlock Text="DAG" FontSize="11" Foreground="{StaticResource XenonTextMutedBrush}" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="TelemetryTasksText" Text="0 prêt · 0 blq" Style="{StaticResource XenonTelemetryValueStyle}" />
-                                    </StackPanel>
-                                </Button>
-                                <Rectangle Width="1" Height="18" Fill="{StaticResource XenonBorderSubtleBrush}" />
-                                <Button Style="{StaticResource XenonPresetButtonStyle}" Tag="ai" Click="OnTelemetryJumpClick">
-                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <TextBlock Text="TOKENS" FontSize="11" Foreground="{StaticResource XenonTextMutedBrush}" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="TelemetryTokensText" Text="0 tok" Style="{StaticResource XenonTelemetryValueStyle}" Foreground="{StaticResource XenonAccentVioletBrush}" />
-                                    </StackPanel>
-                                </Button>
-                                <Rectangle Width="1" Height="18" Fill="{StaticResource XenonBorderSubtleBrush}" />
-                                <Button Style="{StaticResource XenonPresetButtonStyle}" Tag="diagnostics" Click="OnTelemetryJumpClick">
-                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <TextBlock Text="RÉSEAU" FontSize="11" Foreground="{StaticResource XenonTextMutedBrush}" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="TelemetryNetworkText" Text="—" Style="{StaticResource XenonTelemetryValueStyle}" />
-                                    </StackPanel>
-                                </Button>
-                            </StackPanel>
-                        </ScrollViewer>
-                    </Border>
+                        <!-- Active Session Strip (State 1 only — progressively revealed) -->
+                        <Border x:Name="SessionHeaderBar"
+                                Grid.Row="1"
+                                Visibility="Collapsed"
+                                Style="{StaticResource XenonInstrumentPanelStyle}"
+                                Padding="12,8"
+                                Margin="0,0,0,10">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                    <TextBlock x:Name="SessionAgentBadge" Text="Main" FontFamily="{StaticResource XenonMonoFont}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource XenonAccentBlueBrush}" />
+                                    <Rectangle Width="1" Height="14" Fill="{StaticResource XenonBorderStrongBrush}" />
+                                    <TextBlock x:Name="SessionTaskMetaText" Text="Prêt" FontSize="12" Foreground="{StaticResource XenonTextSecondaryBrush}" />
+                                    <Rectangle Width="1" Height="14" Fill="{StaticResource XenonBorderStrongBrush}" />
+                                    <TextBlock x:Name="SessionTokensText" Text="0 tok" FontFamily="{StaticResource XenonMonoFont}" FontSize="12" Foreground="{StaticResource XenonAccentVioletBrush}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                    <Button x:Name="ToggleToolsDrawerBtn" Content="Outils ▸" Style="{StaticResource XenonComposerChipStyle}" Click="OnToggleToolsDrawerClick" />
+                                    <Button Content="Nouvelle session" Style="{StaticResource XenonComposerChipStyle}" Click="OnNewConversationClick" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
 
-                    <!-- Main Center Stage: Gemini Stream + Quick Access -->
-                    <Grid Grid.Row="2" ColumnSpacing="14">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="276" />
-                        </Grid.ColumnDefinitions>
+                        <!-- State 0 Hero Header (minimal, calm, visually rich — NO dashboard cards) -->
+                        <StackPanel x:Name="HeroWelcomePanel"
+                                    Grid.Row="1"
+                                    Spacing="10"
+                                    HorizontalAlignment="Center"
+                                    MaxWidth="820"
+                                    Margin="0,0,0,22">
+                            <TextBlock Text="XENON STUDIO"
+                                       FontFamily="{StaticResource XenonMonoFont}"
+                                       FontSize="12"
+                                       CharacterSpacing="260"
+                                       HorizontalAlignment="Center"
+                                       Foreground="{StaticResource XenonAccentBlueBrush}" />
+                            <TextBlock x:Name="HomeTitleText"
+                                       Text="Que voulez-vous construire ?"
+                                       FontSize="32"
+                                       FontWeight="SemiBold"
+                                       HorizontalAlignment="Center"
+                                       TextAlignment="Center"
+                                       Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                            <TextBlock x:Name="HomeSubtitleText"
+                                       Text="Décrivez une idée, donnez une instruction ou déléguez à un agent spécialisé."
+                                       FontSize="15"
+                                       HorizontalAlignment="Center"
+                                       TextAlignment="Center"
+                                       TextWrapping="Wrap"
+                                       Foreground="{StaticResource XenonTextSecondaryBrush}" />
+                        </StackPanel>
 
-                        <Grid Grid.Column="0" RowSpacing="10">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="*" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
+                        <!-- State 1 Conversation Thread (recessed well — progressively revealed) -->
+                        <Border x:Name="ConversationWell"
+                                Grid.Row="2"
+                                Visibility="Collapsed"
+                                Style="{StaticResource XenonRecessedWellStyle}"
+                                Padding="16,14"
+                                Margin="0,0,0,12">
+                            <ScrollViewer x:Name="HomeChatScroll" VerticalScrollBarVisibility="Auto" IsTabStop="True">
+                                <StackPanel x:Name="ConversationFeedPanel" Spacing="12" />
+                            </ScrollViewer>
+                        </Border>
 
-                            <!-- Prompt Template + File Attach Bar -->
-                            <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8">
-                                <ComboBox x:Name="HomePromptTemplateCombo"
-                                          MinWidth="220"
-                                          MinHeight="44"
-                                          FontSize="14"
-                                          PlaceholderText="Modèle de prompt..."
-                                          DisplayMemberPath="Name" />
-                                <Button x:Name="HomeApplyTemplateBtn" Content="Insérer le modèle" Style="{StaticResource XenonGhostButtonStyle}" Click="OnApplyPromptTemplateClick" />
-                                <CheckBox x:Name="HomeAttachFileCheck" Content="Joindre le fichier actif" FontSize="14" VerticalAlignment="Center" Foreground="{StaticResource XenonTextSecondaryBrush}" />
-                            </StackPanel>
+                        <!-- Prominent Machined AI Composer (Primary entry point in State 0 & docked in State 1) -->
+                        <StackPanel Grid.Row="3"
+                                    x:Name="ComposerAnchorStack"
+                                    HorizontalAlignment="Center"
+                                    Width="820"
+                                    MaxWidth="960"
+                                    Spacing="12">
+                            <Border x:Name="HeroComposerCard" Style="{StaticResource XenonHeroComposerStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBox x:Name="HomePromptBox"
+                                             Background="Transparent"
+                                             BorderThickness="0"
+                                             Foreground="{StaticResource XenonTextPrimaryBrush}"
+                                             FontSize="16"
+                                             MinHeight="88"
+                                             TextWrapping="Wrap"
+                                             AcceptsReturn="False"
+                                             Padding="6,4"
+                                             IsFocusEngagementEnabled="True"
+                                             PlaceholderText="Décrivez une idée, un correctif, ou une mission pour un agent..."
+                                             KeyDown="OnHomePromptKeyDown" />
 
-                            <!-- Chat Output Recessed Well -->
-                            <Border Grid.Row="1" Style="{StaticResource XenonRecessedWellStyle}" Padding="16,12">
-                                <Grid>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="*" />
-                                        <RowDefinition Height="Auto" />
-                                    </Grid.RowDefinitions>
-                                    <TextBlock x:Name="HomeChatMetaText"
-                                               Grid.Row="0"
-                                               Text="Prêt · aucun appel réseau en cours"
-                                               FontSize="12"
-                                               Foreground="{StaticResource XenonAccentVioletBrush}"
-                                               Margin="0,0,0,8" />
-                                    <ScrollViewer x:Name="HomeChatScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" IsTabStop="True">
-                                        <TextBlock x:Name="HomeChatOutput"
-                                                   Text="Configurez votre clé API Gemini dans « Fournisseurs IA », découvrez les modèles disponibles, puis envoyez votre demande."
-                                                   FontSize="15"
-                                                   LineHeight="22"
-                                                   TextWrapping="Wrap"
-                                                   IsTextSelectionEnabled="True"
-                                                   Foreground="{StaticResource XenonTextPrimaryBrush}" />
-                                    </ScrollViewer>
-                                    <TextBlock x:Name="HomeUsageText"
-                                               Grid.Row="2"
-                                               Text=""
-                                               FontSize="12"
-                                               FontFamily="{StaticResource XenonMonoFont}"
-                                               Foreground="{StaticResource XenonTextMutedBrush}"
-                                               Margin="0,8,0,0" />
-                                </Grid>
-                            </Border>
+                                    <Rectangle Height="1" Fill="{StaticResource XenonBorderSubtleBrush}" />
 
-                            <!-- Interactive AI Change Review (JetBrains / Antigravity pattern) -->
-                            <Border x:Name="AiDiffReviewPanel"
-                                    Grid.Row="2"
-                                    Visibility="Collapsed"
-                                    Style="{StaticResource XenonInstrumentPanelStyle}"
-                                    Padding="12,10">
-                                <StackPanel Spacing="8">
-                                    <Grid>
+                                    <!-- Inline Composer Controls: Agent Mode | Model | Permissions | Project Context | Template | Launch -->
+                                    <Grid ColumnSpacing="8">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock x:Name="AiDiffTitleText"
-                                                   Grid.Column="0"
-                                                   Text="Proposition de code détectée — revue de diff"
-                                                   FontSize="13"
-                                                   FontWeight="SemiBold"
-                                                   Foreground="{StaticResource XenonAccentBlueBrush}"
-                                                   VerticalAlignment="Center" />
-                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-                                            <Button Content="Comparer (Diff)" Style="{StaticResource XenonGhostButtonStyle}" Click="OnAiCompareDiffClick" />
-                                            <Button x:Name="AiApplyProposalBtn" Content="Appliquer (checkpoint SHA-256)" Style="{StaticResource XenonPrimaryButtonStyle}" Click="OnAiApplyProposalClick" Visibility="Collapsed" />
-                                            <Button Content="Rejeter" Style="{StaticResource XenonDangerButtonStyle}" Click="OnAiRejectProposalClick" />
+
+                                        <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                <ComboBox x:Name="ComposerAgentCombo"
+                                                          MinWidth="148"
+                                                          MinHeight="40"
+                                                          FontSize="13"
+                                                          DisplayMemberPath="DisplayName"
+                                                          SelectionChanged="OnComposerAgentSelectionChanged"
+                                                          ToolTipService.ToolTip="Agent actif" />
+                                                <Button x:Name="ComposerModelBtn"
+                                                        Content="Modèle : —"
+                                                        Style="{StaticResource XenonComposerChipStyle}"
+                                                        Click="OnComposerModelClick" />
+                                                <Button x:Name="ComposerPermBtn"
+                                                        Content="Perm. : Demander"
+                                                        Style="{StaticResource XenonComposerChipStyle}"
+                                                        Click="OnCyclePermissionPostureClick" />
+                                                <Button x:Name="ComposerContextBtn"
+                                                        Content="Contexte : Projet"
+                                                        Style="{StaticResource XenonComposerChipStyle}"
+                                                        Click="OnToggleAttachContextClick" />
+                                                <ComboBox x:Name="HomePromptTemplateCombo"
+                                                          MinWidth="136"
+                                                          MinHeight="40"
+                                                          FontSize="13"
+                                                          PlaceholderText="Prompt..."
+                                                          DisplayMemberPath="Name"
+                                                          SelectionChanged="OnComposerTemplateSelectionChanged" />
+                                            </StackPanel>
+                                        </ScrollViewer>
+
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <Button x:Name="HomeCancelBtn"
+                                                    Content="Annuler"
+                                                    Style="{StaticResource XenonDangerButtonStyle}"
+                                                    MinHeight="40"
+                                                    Padding="12,6"
+                                                    Click="OnHomeCancelClick"
+                                                    Visibility="Collapsed" />
+                                            <Button x:Name="HomeSendBtn"
+                                                    Content="Lancer ↵"
+                                                    Style="{StaticResource XenonPrimaryButtonStyle}"
+                                                    MinHeight="40"
+                                                    Padding="16,6"
+                                                    Click="OnHomeSendClick" />
                                         </StackPanel>
                                     </Grid>
-                                    <Border x:Name="AiDiffWell" Visibility="Collapsed" Style="{StaticResource XenonRecessedWellStyle}" Padding="10" MaxHeight="180">
-                                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" IsTabStop="True">
-                                            <RichTextBlock x:Name="AiDiffRichOutput" FontFamily="{StaticResource XenonMonoFont}" FontSize="12" LineHeight="17" IsTextSelectionEnabled="True" />
-                                        </ScrollViewer>
-                                    </Border>
                                 </StackPanel>
                             </Border>
-                        </Grid>
 
-                        <!-- Recents & Favorites Hardware Panel -->
-                        <Border Grid.Column="1" Style="{StaticResource XenonInstrumentPanelStyle}">
-                            <StackPanel Spacing="10">
-                                <TextBlock x:Name="HomeFavoritesLabel" Text="Favoris" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
-                                <ListView x:Name="HomeFavoritesList"
-                                          MaxHeight="150"
-                                          SelectionMode="Single"
-                                          IsItemClickEnabled="True"
-                                          ItemClick="OnQuickOpenFileRefClick"
-                                          DisplayMemberPath="DisplayText" />
-                                <Rectangle Height="1" Fill="{StaticResource XenonBorderSubtleBrush}" Margin="0,4" />
-                                <TextBlock x:Name="HomeRecentsLabel" Text="Fichiers récents" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
-                                <ListView x:Name="HomeRecentsList"
-                                          MaxHeight="190"
-                                          SelectionMode="Single"
-                                          IsItemClickEnabled="True"
-                                          ItemClick="OnQuickOpenFileRefClick"
-                                          DisplayMemberPath="DisplayText" />
+                            <!-- State 0 Minimal Starter Intent Chips + Discreet Quick File Refs -->
+                            <StackPanel x:Name="StarterIntentsPanel" Spacing="10" HorizontalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                                    <Button x:Name="StarterExploreBtn" Content="Explorer le projet" Style="{StaticResource XenonComposerChipStyle}" Tag="explore" Click="OnStarterIntentClick" />
+                                    <Button x:Name="StarterReviewBtn" Content="Analyser le fichier actif" Style="{StaticResource XenonComposerChipStyle}" Tag="review" Click="OnStarterIntentClick" />
+                                    <Button x:Name="StarterCodeBtn" Content="Ouvrir Code Studio" Style="{StaticResource XenonComposerChipStyle}" Tag="code" Click="OnStarterIntentClick" />
+                                    <Button x:Name="StarterTermBtn" Content="Ouvrir Terminal" Style="{StaticResource XenonComposerChipStyle}" Tag="terminal" Click="OnStarterIntentClick" />
+                                </StackPanel>
+                                <StackPanel x:Name="HeroQuickRefsPanel" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" />
                             </StackPanel>
-                        </Border>
+                        </StackPanel>
                     </Grid>
 
-                    <!-- Prompt Composer -->
-                    <Grid Grid.Row="3" Margin="0,12,0,0" ColumnSpacing="10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBox x:Name="HomePromptBox"
-                                 Grid.Column="0"
-                                 Style="{StaticResource XenonInputBoxStyle}"
-                                 AcceptsReturn="False"
-                                 PlaceholderText="Décrivez votre objectif, bug ou demande d'analyse..."
-                                 KeyDown="OnHomePromptKeyDown" />
-                        <Button x:Name="HomeSendBtn"
-                                Grid.Column="1"
-                                Content="Envoyer"
-                                Style="{StaticResource XenonPrimaryButtonStyle}"
-                                Click="OnHomeSendClick" />
-                        <Button x:Name="HomeCancelBtn"
-                                Grid.Column="2"
-                                Content="Annuler"
-                                Style="{StaticResource XenonDangerButtonStyle}"
-                                Click="OnHomeCancelClick"
-                                IsEnabled="False" />
-                    </Grid>
+                    <!-- Progressive Tool & Workspace Drawer (collapsed in State 0, revealed in State 1) -->
+                    <Border x:Name="ProgressiveDrawer"
+                            Grid.Column="1"
+                            Visibility="Collapsed"
+                            Style="{StaticResource XenonInstrumentPanelStyle}"
+                            Margin="14,0,0,0"
+                            Padding="12">
+                        <Grid RowSpacing="10">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <!-- Drawer Segmented Tabs -->
+                            <Border Grid.Row="0" Style="{StaticResource XenonSegmentedBezelStyle}">
+                                <StackPanel Orientation="Horizontal" Spacing="2" HorizontalAlignment="Center">
+                                    <Button x:Name="DrawerTabDiffBtn" Content="Diff IA" Tag="diff" Style="{StaticResource XenonPresetButtonStyle}" Click="OnDrawerTabClick" />
+                                    <Button x:Name="DrawerTabProjectBtn" Content="Projet" Tag="project" Style="{StaticResource XenonPresetButtonStyle}" Click="OnDrawerTabClick" />
+                                    <Button x:Name="DrawerTabTermBtn" Content="Terminal" Tag="terminal" Style="{StaticResource XenonPresetButtonStyle}" Click="OnDrawerTabClick" />
+                                    <Button x:Name="DrawerTabActivityBtn" Content="Activité" Tag="activity" Style="{StaticResource XenonPresetButtonStyle}" Click="OnDrawerTabClick" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Drawer Tab 1: Interactive AI Change Review -->
+                            <ScrollViewer x:Name="DrawerDiffPanel" Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                                <StackPanel Spacing="10">
+                                    <TextBlock x:Name="AiDiffTitleText"
+                                               Text="Aucune proposition de code dans cette session."
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               TextWrapping="Wrap"
+                                               Foreground="{StaticResource XenonTextSecondaryBrush}" />
+                                    <StackPanel x:Name="AiDiffReviewPanel" Visibility="Collapsed" Spacing="8">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <Button Content="Comparer" Style="{StaticResource XenonGhostButtonStyle}" MinHeight="40" Padding="10,6" Click="OnAiCompareDiffClick" />
+                                            <Button x:Name="AiApplyProposalBtn" Content="Appliquer" Style="{StaticResource XenonPrimaryButtonStyle}" MinHeight="40" Padding="10,6" Click="OnAiApplyProposalClick" Visibility="Collapsed" />
+                                            <Button Content="Rejeter" Style="{StaticResource XenonDangerButtonStyle}" MinHeight="40" Padding="10,6" Click="OnAiRejectProposalClick" />
+                                        </StackPanel>
+                                        <Border x:Name="AiDiffWell" Visibility="Collapsed" Style="{StaticResource XenonRecessedWellStyle}" Padding="10">
+                                            <ScrollViewer HorizontalScrollBarVisibility="Auto" IsTabStop="True">
+                                                <RichTextBlock x:Name="AiDiffRichOutput" FontFamily="{StaticResource XenonMonoFont}" FontSize="12" LineHeight="17" IsTextSelectionEnabled="True" />
+                                            </ScrollViewer>
+                                        </Border>
+                                    </StackPanel>
+                                    <Button Content="Ouvrir Code Studio →" Style="{StaticResource XenonComposerChipStyle}" HorizontalAlignment="Stretch" Tag="code" Click="OnTelemetryJumpClick" />
+                                </StackPanel>
+                            </ScrollViewer>
+
+                            <!-- Drawer Tab 2: Project Context & Files -->
+                            <Grid x:Name="DrawerProjectPanel" Grid.Row="1" Visibility="Collapsed" RowSpacing="8">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock x:Name="DrawerCheckpointsText" Grid.Row="0" Text="Checkpoints : 0 / 50" FontFamily="{StaticResource XenonMonoFont}" FontSize="12" Foreground="{StaticResource XenonTextSecondaryBrush}" />
+                                <Border Grid.Row="1" Style="{StaticResource XenonRecessedWellStyle}" Padding="4">
+                                    <ListView x:Name="DrawerFilesList" DisplayMemberPath="DisplayLabel" IsItemClickEnabled="True" ItemClick="OnDrawerFileItemClick" />
+                                </Border>
+                                <Button Grid.Row="2" Content="Ouvrir Workspaces →" Style="{StaticResource XenonComposerChipStyle}" HorizontalAlignment="Stretch" Tag="workspace" Click="OnTelemetryJumpClick" />
+                            </Grid>
+
+                            <!-- Drawer Tab 3: Quick Terminal -->
+                            <Grid x:Name="DrawerTermPanel" Grid.Row="1" Visibility="Collapsed" RowSpacing="8">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Border Grid.Row="0" Style="{StaticResource XenonRecessedWellStyle}" Padding="10">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" IsTabStop="True">
+                                        <TextBlock x:Name="DrawerTerminalOutput" FontFamily="{StaticResource XenonMonoFont}" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource XenonTextSecondaryBrush}" Text="ls, pwd, checkpoints, tasks, neofetch..." />
+                                    </ScrollViewer>
+                                </Border>
+                                <Grid Grid.Row="1" ColumnSpacing="6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="DrawerTerminalInput" Grid.Column="0" Style="{StaticResource XenonInputBoxStyle}" FontFamily="{StaticResource XenonMonoFont}" FontSize="12" MinHeight="40" PlaceholderText="Commande..." KeyDown="OnDrawerTerminalKeyDown" />
+                                    <Button Grid.Column="1" Content="OK" Style="{StaticResource XenonPrimaryButtonStyle}" MinHeight="40" Padding="10,6" Click="OnDrawerTerminalRunClick" />
+                                </Grid>
+                                <Button Grid.Row="2" Content="Ouvrir Terminal complet →" Style="{StaticResource XenonComposerChipStyle}" HorizontalAlignment="Stretch" Tag="terminal" Click="OnTelemetryJumpClick" />
+                            </Grid>
+
+                            <!-- Drawer Tab 4: Live Agent Activity & Telemetry -->
+                            <Grid x:Name="DrawerActivityPanel" Grid.Row="1" Visibility="Collapsed" RowSpacing="8">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock x:Name="DrawerMetaText" Grid.Row="0" Text="Rust : — | Réseau : —" FontFamily="{StaticResource XenonMonoFont}" FontSize="12" Foreground="{StaticResource XenonTextSecondaryBrush}" TextWrapping="Wrap" />
+                                <Border Grid.Row="1" Style="{StaticResource XenonRecessedWellStyle}" Padding="4">
+                                    <ListView x:Name="DrawerTasksList" DisplayMemberPath="DisplayLine" />
+                                </Border>
+                                <Button Grid.Row="2" Content="Agents &amp; Graphe DAG →" Style="{StaticResource XenonComposerChipStyle}" HorizontalAlignment="Stretch" Tag="agents" Click="OnTelemetryJumpClick" />
+                            </Grid>
+                        </Grid>
+                    </Border>
                 </Grid>
 
                 <!-- 02. WORKSPACES -->

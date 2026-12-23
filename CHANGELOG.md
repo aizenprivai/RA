@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 ## [0.3.0-alpha.1] — 2026-12-23
 
 ### Added
+- **AI-First Conversational Entry & Progressive Disclosure (Claude Code–inspired)**:
+  - Launches directly into a calm, centered **Hero AI Composer** (**State 0** — no dashboard clutter, collapsible navigation rail toggled via `☰` / `Ctrl+B` / `GamepadView`, automatic focus on `HomePromptBox` for Xbox controllers).
+  - Integrated inline composer controls directly around the prompt: **Agent Mode** (`ComposerAgentCombo` backed by Rust `OrchestrationEngine`), **Model selector** (`ComposerModelBtn` cycling discovered Gemini models), **Permission Posture** (`ComposerPermBtn` cycling `Demander` / `Session` / `Lecture seule` via real `permissions.decide`), **Project Context toggle** (`ComposerContextBtn` still enforcing explicit `ContentDialog` disclosure), quick prompt template picker, and 4 starter intent chips.
+  - Once a conversation begins (**State 1**), progressively reveals the chronological streaming conversation thread, active session header bar (live agent badge, task status, real cumulative tokens, `Nouvelle session`), and the **Progressive Tool Drawer** with 4 recessed tabs (`Diff IA`, `Projet`, `Terminal`, `Activité`) — automatically focusing `Diff IA` whenever Gemini proposes a fenced code block.
+  - Every prompt launched creates and transitions a genuine task inside Rust `OrchestrationEngine`, updating top-bar agent pills and the visual DAG canvas live.
 - **XENON Architectural Instrument Design Language (`Themes/XenonCockpit.xaml`)**:
   - 4 spatial layers built strictly with UWP `10.0.17763+` native brushes (zero `ThemeShadow`, zero `WebView2`, zero `Inter`): **Atmospheric Horizon Wash** (overhead glow synced to real app state), **Machined Recessed Wells** (editor, terminal, diff viewer, DAG canvas, telemetry strip), **Beveled Anodized Panels** (specular rims on rails, inspector, instrument bezels), and **Frosted Acrylic Overlays**.
   - Added 3 adjustable information densities (**TV** / **Studio** / **Compact**) and a **`ReducedMotion`** toggle powering lightweight `Windows.UI.Composition` entrance transitions (`CompositionEffects.cs`).

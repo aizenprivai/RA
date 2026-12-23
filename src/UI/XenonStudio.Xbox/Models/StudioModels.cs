@@ -17,6 +17,8 @@ namespace XenonStudio.Xbox.Models
         public string ActiveSection { get; set; } = "home";
         public List<string> OpenFilePaths { get; set; } = new List<string>();
         public string SelectedGeminiModel { get; set; } = string.Empty;
+        public string SelectedAgentId { get; set; } = "main";
+        public string PermissionPosture { get; set; } = "ask";
         public double GeminiTemperature { get; set; } = 0.7;
         public int GeminiMaxOutputTokens { get; set; } = 2048;
         public string GeminiSystemInstruction { get; set; } = string.Empty;
@@ -489,6 +491,18 @@ namespace XenonStudio.Xbox.Models
                 return "[" + Category + "] " + Title + sc;
             }
         }
+    }
+
+    public sealed class ConversationTurn
+    {
+        public string Role { get; set; }
+        public string AgentLabel { get; set; }
+        public string Model { get; set; }
+        public string Text { get; set; }
+        public string MetaLine { get; set; }
+        public string Timestamp { get; set; }
+        public bool IsUser { get; set; }
+        public bool HasCodeProposal { get; set; }
     }
 
     public sealed class ActivityEntry
