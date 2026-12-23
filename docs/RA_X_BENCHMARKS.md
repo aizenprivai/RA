@@ -39,5 +39,14 @@
 | Fused RMSNorm + Mul (`512×4096`) | **`14.575 GB/s`** (`rmsnorm_mul_parity_ok = true`) |
 | Fused SwiGLU (`2M elements`) | **`17.640 GB/s`** (`swiglu_parity_ok = true`) |
 
-### Run 2 — Xbox Series S Developer Mode (`Pending`)
+### Run 2 — RA-X-2.0 End-to-End GGUF Transformer PoC Self-Test (`2026-12-23`, `rax_engine_cli.exe --self-test`)
+- **Environment**: Windows 11 x64 · Intel Pentium Gold 7505 (2C/4T) · **Intel(R) UHD Graphics** (Desktop ONLY, NOT Xbox Series S)
+- **Workload**: Spec-compliant synthetic GGUF v3 2-layer Llama/Qwen2 transformer (`dim=128`, `hidden=256`, `4 Q heads / 2 KV heads`, official 18-byte `Q4_0` weights + `F32` norms, 15 quantized weight matrices).
+- **Results**:
+  - **D3D12 GPU offload**: **`15/15`** `Q4_0` matrices placed in `DEFAULT` heaps, executed via `rax_gguf_q4_0_gemv_sm64.hlsl` (`cs_6_4` `dot4add_i8packed` + `f16tof32`).
+  - **CPU vs D3D12 GPU parity**: **`top1_match = true`** (`32 == 32`), `max_logit_diff = 0.1218` (expected Q8_0 activation quantization delta vs FP32 CPU reference).
+  - **UWP AppContainer PE Hygiene (`rax_engine.dll`, 128 KB)**: Verified via `dumpbin /dependents` — strictly UWP Store CRT (`MSVCP140_APP.dll`, `VCRUNTIME140_APP.dll`, `d3d12.dll`, `dxgi.dll`, `api-ms-win-*`), zero desktop `KERNEL32.dll`.
+  - **Honest Note**: Real pretrained 1B–3B GGUF models (e.g. Qwen2.5-Coder-1.5B, LFM2.5-1.2B Q4_0) have not yet been benchmarked on physical Xbox Series S hardware (`Awaiting Xbox validation`).
+
+### Run 3 — Xbox Series S Developer Mode (`Pending`)
 - **Status**: **Awaiting Xbox validation** — deploy CI MSIX containing `rax_probe.dll` and inspect `Console & Build → Diagnostics` (`--- rax_probe.dll (RA-X-0) ---`) on physical Xbox Series S hardware (verify both App Mode and Game Mode budgets, `DEFAULT` vs `UPLOAD` UMA ratio, SM 6.4+ DP4A parity, and Q4_0 GEMV bandwidth against the `xllama` 143 GB/s reference ceiling).

@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using Windows.Data.Json;
 using XenonStudio.Xbox.Services;
 
@@ -33,45 +34,104 @@ namespace XenonStudio.Xbox.Interop
         public string Error { get; set; } = string.Empty;
     }
 
+    public sealed class RaxEngineStatus
+    {
+        public bool Ok { get; set; }
+        public bool Loaded { get; set; }
+        public string EngineVersion { get; set; } = string.Empty;
+        public string ModelPath { get; set; } = string.Empty;
+        public string ModelName { get; set; } = string.Empty;
+        public string Architecture { get; set; } = string.Empty;
+        public int Layers { get; set; }
+        public int MaxCtx { get; set; }
+        public bool GpuEnabled { get; set; }
+        public string GpuAdapter { get; set; } = string.Empty;
+        public int GpuOffloadedMatrices { get; set; }
+        public double WeightMb { get; set; }
+        public string Error { get; set; } = string.Empty;
+    }
+
+    public sealed class RaxStreamGenerateResult
+    {
+        public bool Ok { get; set; }
+        public bool Cancelled { get; set; }
+        public bool GpuUsed { get; set; }
+        public int PromptTokens { get; set; }
+        public int GeneratedTokens { get; set; }
+        public long ElapsedMs { get; set; }
+        public double DecodeTokPerSec { get; set; }
+        public string Text { get; set; } = string.Empty;
+        public string Error { get; set; } = string.Empty;
+    }
+
     /// <summary>
-    /// Safe P/Invoke boundary to the optional RA-X native D3D12 hardware &amp; compute probe DLL
-    /// (<c>rax_probe.dll</c>). Degrades gracefully when the probe DLL is not packaged.
+    /// Safe P/Invoke boundary to the RA-X native UWP AppContainer DLLs:
+    /// <c>rax_probe.dll</c> (D3D12 capability &amp; kernel benchmark probe) and
+    /// <c>rax_engine.dll</c> (RA-X-2 GGUF v2/v3 transformer + D3D12 cs_6_4 DP4A runtime).
+    /// Degrades gracefully if either DLL is not packaged.
     /// </summary>
     public static class RaxEngineBridge
     {
-        private const string DllName = "rax_probe.dll";
+        private const string ProbeDllName = "rax_probe.dll";
+        private const string EngineDllName = "rax_engine.dll";
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int NativeTokenCallback(IntPtr utf8Piece, IntPtr userData);
+
+        [DllImport(ProbeDllName, CallingConvention = CallingConvention.Cdecl)]
         private static extern IntPtr rax_probe_run_json();
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        [DllImport(ProbeDllName, CallingConvention = CallingConvention.Cdecl)]
         private static extern void rax_probe_free_string(IntPtr ptr);
 
-        private static string ConsumeNativeString(IntPtr ptr)
+        [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr rax_engine_load_model([In] byte[] pathUtf8NullTerminated, int nCtx, int useGpu);
+
+        [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr rax_engine_unload_model();
+
+        [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr rax_engine_status_json();
+
+        [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern IntPtr rax_engine_generate_stream(
+            [In] byte[] promptUtf8NullTerminated,
+            int maxTokens,
+            float temperature,
+            NativeTokenCallback cb,
+            IntPtr userData);
+
+        [DllImport(EngineDllName, CallingConvention = CallingConvention.Cdecl)]
+        private static extern void rax_engine_free_string(IntPtr ptr);
+
+        private static string ReadUtf8NullTerminated(IntPtr ptr)
         {
-            if (ptr == IntPtr.Zero)
-            {
-                return string.Empty;
-            }
-            try
-            {
-                int len = 0;
-                while (Marshal.ReadByte(ptr, len) != 0)
-                {
-                    len++;
-                }
-                if (len == 0)
-                {
-                    return string.Empty;
-                }
-                byte[] buf = new byte[len];
-                Marshal.Copy(ptr, buf, 0, len);
-                return Encoding.UTF8.GetString(buf);
-            }
-            finally
-            {
-                rax_probe_free_string(ptr);
-            }
+            if (ptr == IntPtr.Zero) return string.Empty;
+            int len = 0;
+            while (Marshal.ReadByte(ptr, len) != 0) len++;
+            if (len == 0) return string.Empty;
+            byte[] buf = new byte[len];
+            Marshal.Copy(ptr, buf, 0, len);
+            return Encoding.UTF8.GetString(buf);
+        }
+
+        private static string ConsumeProbeString(IntPtr ptr)
+        {
+            if (ptr == IntPtr.Zero) return string.Empty;
+            try { return ReadUtf8NullTerminated(ptr); }
+            finally { rax_probe_free_string(ptr); }
+        }
+
+        private static string ConsumeEngineString(IntPtr ptr)
+        {
+            if (ptr == IntPtr.Zero) return string.Empty;
+            try { return ReadUtf8NullTerminated(ptr); }
+            finally { rax_engine_free_string(ptr); }
+        }
+
+        private static byte[] ToUtf8Z(string s)
+        {
+            return Encoding.UTF8.GetBytes((s ?? string.Empty) + "\0");
         }
 
         public static RaxProbeReport RunHardwareProbe()
@@ -79,7 +139,7 @@ namespace XenonStudio.Xbox.Interop
             RaxProbeReport report = new RaxProbeReport();
             try
             {
-                string raw = ConsumeNativeString(rax_probe_run_json());
+                string raw = ConsumeProbeString(rax_probe_run_json());
                 report.RawJson = raw;
                 JsonObject obj;
                 if (!JsonObject.TryParse(raw, out obj))
@@ -122,6 +182,137 @@ namespace XenonStudio.Xbox.Interop
                 report.Error = ex.GetType().Name + ": " + ex.Message;
             }
             return report;
+        }
+
+        private static RaxEngineStatus ParseEngineStatus(string raw)
+        {
+            RaxEngineStatus st = new RaxEngineStatus();
+            JsonObject obj;
+            if (!JsonObject.TryParse(raw ?? string.Empty, out obj))
+            {
+                st.Ok = false;
+                st.Error = "Invalid JSON from rax_engine.dll";
+                return st;
+            }
+            st.Ok = JsonHelpers.GetBool(obj, "ok", false);
+            st.Loaded = JsonHelpers.GetBool(obj, "loaded", false);
+            st.EngineVersion = JsonHelpers.GetString(obj, "engine_version", "RA-X-2.0");
+            st.ModelPath = JsonHelpers.GetString(obj, "model_path", string.Empty);
+            st.ModelName = JsonHelpers.GetString(obj, "model_name", string.Empty);
+            st.Architecture = JsonHelpers.GetString(obj, "architecture", string.Empty);
+            st.Layers = JsonHelpers.GetInt32(obj, "layers", 0);
+            st.MaxCtx = JsonHelpers.GetInt32(obj, "max_ctx", 0);
+            st.GpuEnabled = JsonHelpers.GetBool(obj, "gpu_enabled", false);
+            st.GpuAdapter = JsonHelpers.GetString(obj, "gpu_adapter", string.Empty);
+            st.GpuOffloadedMatrices = JsonHelpers.GetInt32(obj, "gpu_offloaded_matrices", 0);
+            st.WeightMb = JsonHelpers.GetDouble(obj, "weight_mb", 0.0);
+            st.Error = JsonHelpers.GetString(obj, "error", string.Empty);
+            return st;
+        }
+
+        public static RaxEngineStatus GetEngineStatus()
+        {
+            try
+            {
+                return ParseEngineStatus(ConsumeEngineString(rax_engine_status_json()));
+            }
+            catch (DllNotFoundException)
+            {
+                return new RaxEngineStatus { Ok = false, Error = "rax_engine.dll not staged in package root" };
+            }
+            catch (Exception ex)
+            {
+                return new RaxEngineStatus { Ok = false, Error = ex.GetType().Name + ": " + ex.Message };
+            }
+        }
+
+        public static RaxEngineStatus LoadModel(string fullPath, int nCtx = 2048, bool useGpu = true)
+        {
+            try
+            {
+                string raw = ConsumeEngineString(rax_engine_load_model(ToUtf8Z(fullPath), nCtx, useGpu ? 1 : 0));
+                return ParseEngineStatus(raw);
+            }
+            catch (DllNotFoundException)
+            {
+                return new RaxEngineStatus { Ok = false, Error = "rax_engine.dll not staged in package root" };
+            }
+            catch (Exception ex)
+            {
+                return new RaxEngineStatus { Ok = false, Error = ex.GetType().Name + ": " + ex.Message };
+            }
+        }
+
+        public static RaxEngineStatus UnloadModel()
+        {
+            try
+            {
+                return ParseEngineStatus(ConsumeEngineString(rax_engine_unload_model()));
+            }
+            catch (DllNotFoundException)
+            {
+                return new RaxEngineStatus { Ok = false, Error = "rax_engine.dll not staged in package root" };
+            }
+            catch (Exception ex)
+            {
+                return new RaxEngineStatus { Ok = false, Error = ex.GetType().Name + ": " + ex.Message };
+            }
+        }
+
+        public static RaxStreamGenerateResult GenerateStream(
+            string prompt,
+            int maxTokens,
+            float temperature,
+            Action<string> onDelta,
+            CancellationToken ct)
+        {
+            RaxStreamGenerateResult res = new RaxStreamGenerateResult();
+            try
+            {
+                NativeTokenCallback nativeCb = (piecePtr, userData) =>
+                {
+                    if (ct.IsCancellationRequested) return 0;
+                    string piece = ReadUtf8NullTerminated(piecePtr);
+                    if (!string.IsNullOrEmpty(piece) && onDelta != null)
+                    {
+                        onDelta(piece);
+                    }
+                    return ct.IsCancellationRequested ? 0 : 1;
+                };
+
+                string raw = ConsumeEngineString(rax_engine_generate_stream(
+                    ToUtf8Z(prompt),
+                    Math.Max(1, maxTokens),
+                    temperature,
+                    nativeCb,
+                    IntPtr.Zero));
+                GC.KeepAlive(nativeCb);
+
+                JsonObject obj;
+                if (!JsonObject.TryParse(raw, out obj))
+                {
+                    res.Error = "Invalid JSON from rax_engine_generate_stream";
+                    return res;
+                }
+                res.Ok = JsonHelpers.GetBool(obj, "ok", false);
+                res.Cancelled = JsonHelpers.GetBool(obj, "cancelled", false);
+                res.GpuUsed = JsonHelpers.GetBool(obj, "gpu_used", false);
+                res.PromptTokens = JsonHelpers.GetInt32(obj, "prompt_tokens", 0);
+                res.GeneratedTokens = JsonHelpers.GetInt32(obj, "generated_tokens", 0);
+                res.ElapsedMs = JsonHelpers.GetInt64(obj, "elapsed_ms", 0);
+                res.DecodeTokPerSec = JsonHelpers.GetDouble(obj, "decode_tok_s", 0.0);
+                res.Text = JsonHelpers.GetString(obj, "text", string.Empty);
+                res.Error = JsonHelpers.GetString(obj, "error", string.Empty);
+            }
+            catch (DllNotFoundException)
+            {
+                res.Error = "rax_engine.dll not staged in package root";
+            }
+            catch (Exception ex)
+            {
+                res.Error = ex.GetType().Name + ": " + ex.Message;
+            }
+            return res;
         }
     }
 }

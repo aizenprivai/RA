@@ -30,6 +30,7 @@ ARM64/
 # Generated native binaries (copied by CI into UWP package)
 src/UI/XenonStudio.Xbox/Native/
 src/Core/rax_probe/generated/
+src/Core/rax_engine/generated/
 
 # Build output
 dist/

@@ -46,16 +46,23 @@ jobs:
           Copy-Item -Path $dll -Destination "${{ env.NATIVE_OUT_DIR }}/xenon_core.dll" -Force
           Get-Item "${{ env.NATIVE_OUT_DIR }}/xenon_core.dll" | Format-List Name, Length
 
-      - name: Build and stage RA-X-0 UWP D3D12 probe (rax_probe.dll)
+      - name: Build and stage RA-X-1 probe & RA-X-2 inference engine UWP DLLs
         shell: pwsh
         run: |
           & src/Core/rax_probe/build_rax_probe.ps1
           $probeDll = "src/Core/rax_probe/target/rax_probe.dll"
           if (-not (Test-Path $probeDll)) {
-            throw "Expected compiled RA-X-0 UWP probe DLL not found at $probeDll"
+            throw "Expected compiled RA-X-1 UWP probe DLL not found at $probeDll"
           }
           Copy-Item -Path $probeDll -Destination "${{ env.NATIVE_OUT_DIR }}/rax_probe.dll" -Force
-          Get-Item "${{ env.NATIVE_OUT_DIR }}/rax_probe.dll" | Format-List Name, Length
+
+          & src/Core/rax_engine/build_rax_engine.ps1
+          $engineDll = "src/Core/rax_engine/target/rax_engine.dll"
+          if (-not (Test-Path $engineDll)) {
+            throw "Expected compiled RA-X-2 UWP engine DLL not found at $engineDll"
+          }
+          Copy-Item -Path $engineDll -Destination "${{ env.NATIVE_OUT_DIR }}/rax_engine.dll" -Force
+          Get-Item "${{ env.NATIVE_OUT_DIR }}/rax_probe.dll", "${{ env.NATIVE_OUT_DIR }}/rax_engine.dll" | Format-List Name, Length
 
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2

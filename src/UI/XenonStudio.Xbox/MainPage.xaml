@@ -1348,10 +1348,12 @@
                                                 <TextBlock x:Name="RaxHardwareSummaryText" Text="Sonde D3D12 RA-X-1.0 prête — lancez une sonde matérielle ou scannez LocalState/models/." FontFamily="{StaticResource RaBodyFont}" FontSize="14" Foreground="{StaticResource RaTextPrimaryBrush}" TextWrapping="Wrap" />
                                                 <TextBlock x:Name="RaxKernelMetricsText" Text="Noyaux : Q4_0 DP4A · Q4_K DP4A · RMSNorm+Mul · SwiGLU (App Mode ~1 Go / Game Mode ~5 Go, budget GPU 3,8 Go)" FontFamily="{StaticResource RaMonoFont}" FontSize="11.5" Foreground="{StaticResource RaTextMutedBrush}" TextWrapping="Wrap" />
                                             </StackPanel>
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                                <Button Content="Sonder D3D12" Style="{StaticResource RaPrimaryVoltButtonStyle}" Padding="14,7" Click="OnRunRaxProbeClick" />
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                <Button Content="Sonder D3D12" Style="{StaticResource RaPrimaryVoltButtonStyle}" Padding="12,7" Click="OnRunRaxProbeClick" />
                                                 <Button Content="Scanner GGUF" Style="{StaticResource RaIndigoGhostButtonStyle}" Click="OnScanRaxModelsClick" />
-                                                <Button Content="Basculer Cloud/Local" Style="{StaticResource RaSubtleChipButtonStyle}" Click="OnToggleAiProviderClick" />
+                                                <Button Content="Charger" Style="{StaticResource RaIndigoGhostButtonStyle}" Click="OnLoadSelectedRaxModelClick" />
+                                                <Button Content="Décharger" Style="{StaticResource RaDangerButtonStyle}" Padding="10,7" Click="OnUnloadRaxModelClick" />
+                                                <Button Content="Cloud/Local" Style="{StaticResource RaSubtleChipButtonStyle}" Click="OnToggleAiProviderClick" />
                                             </StackPanel>
                                         </Grid>
 

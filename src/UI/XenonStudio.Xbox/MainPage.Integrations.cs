@@ -210,6 +210,57 @@ namespace XenonStudio.Xbox
             UpdateComposerSummary();
         }
 
+        private async void OnLoadSelectedRaxModelClick(object sender, RoutedEventArgs e)
+        {
+            AiModelDescriptor picked = RaxModelsList.SelectedItem as AiModelDescriptor;
+            string modelId = picked != null ? picked.ModelId : _settings.SelectedLocalModel;
+            string fullPath = RaxLocalProvider.ResolveModelFullPath(modelId);
+            if (string.IsNullOrEmpty(fullPath))
+            {
+                RaxHardwareSummaryText.Text = Loc("Sélectionnez d'abord un fichier .gguf dans la liste.", "Select a .gguf file from the list first.");
+                return;
+            }
+
+            BeginBusy(Loc("Chargement modèle GGUF (RA-X)…", "Loading GGUF model (RA-X)…"));
+            try
+            {
+                RaxEngineStatus st = await Task.Run(() => RaxEngineBridge.LoadModel(fullPath, 2048, true));
+                if (st.Ok && st.Loaded)
+                {
+                    _settings.SelectedLocalModel = modelId;
+                    _settings.ActiveAiProvider = AiProviderIds.LocalRax;
+                    await SettingsService.SaveAsync(_settings);
+                    RaxHardwareSummaryText.Text = string.Format(
+                        "RA-X-2.0 CHARGÉ · {0} ({1}, {2} couches, {3:0.1} Mo) · {4}",
+                        st.ModelName,
+                        st.Architecture,
+                        st.Layers,
+                        st.WeightMb,
+                        st.GpuEnabled ? ("D3D12 DP4A (" + st.GpuOffloadedMatrices + " mat)") : "CPU");
+                    await ActivityService.RecordAsync("ai", "ok", "RA-X Modèle chargé", st.ModelName, "ai");
+                    OnScanRaxModelsClick(null, null);
+                }
+                else
+                {
+                    RaxHardwareSummaryText.Text = Loc("Échec chargement RA-X : ", "RA-X load failed: ") + st.Error;
+                }
+                UpdateComposerSummary();
+            }
+            finally
+            {
+                EndBusy();
+            }
+        }
+
+        private async void OnUnloadRaxModelClick(object sender, RoutedEventArgs e)
+        {
+            RaxEngineStatus st = await Task.Run(() => RaxEngineBridge.UnloadModel());
+            RaxHardwareSummaryText.Text = st.Ok
+                ? Loc("Modèle RA-X déchargé (mémoire libérée).", "RA-X model unloaded (memory freed).")
+                : ("RA-X: " + st.Error);
+            OnScanRaxModelsClick(null, null);
+        }
+
         // ---- GitHub ----
 
         private void OnSaveGitHubTokenClick(object sender, RoutedEventArgs e)

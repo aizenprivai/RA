@@ -125,10 +125,16 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>
-  <!-- Include optional RA-X D3D12 probe DLL when staged -->
+  <!-- Include optional RA-X D3D12 probe & inference engine DLLs when staged -->
   <ItemGroup Condition="Exists('Native\x64\rax_probe.dll')">
     <Content Include="Native\x64\rax_probe.dll">
       <Link>rax_probe.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+  <ItemGroup Condition="Exists('Native\x64\rax_engine.dll')">
+    <Content Include="Native\x64\rax_engine.dll">
+      <Link>rax_engine.dll</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Windows.Data.Json;
@@ -11,11 +13,10 @@ using XenonStudio.Xbox.Interop;
 namespace XenonStudio.Xbox.Services.AI
 {
     /// <summary>
-    /// Xbox-native RA-X Local AI provider.
-    /// Scans <c>LocalFolder/models</c> for GGUF files, inspects real GGUF v2/v3 headers
-    /// via Rust <c>gguf.inspect_header</c> for Series S App/Game Mode admission, queries
-    /// hardware capabilities via <see cref="RaxEngineBridge"/> (<c>rax_probe.dll</c>), and
-    /// reports honest execution status until the RA-X-2 transformer runtime is integrated.
+    /// Xbox-native RA-X Local AI provider backed by <c>rax_engine.dll</c> (RA-X-2 GGUF
+    /// transformer + D3D12 <c>cs_6_4</c> DP4A) and <c>rax_probe.dll</c>.
+    /// Scans <c>LocalFolder/models</c>, inspects GGUF v2/v3 headers via Rust for Series S
+    /// App/Game Mode admission, loads models on demand, and streams tokens completely offline.
     /// </summary>
     public sealed class RaxLocalProvider : IAiProvider
     {
@@ -40,35 +41,44 @@ namespace XenonStudio.Xbox.Services.AI
         public async Task<AiProviderStatus> GetStatusAsync(CancellationToken ct)
         {
             List<AiModelDescriptor> localModels = await ListModelsAsync(ct);
+            RaxEngineStatus eng = RaxEngineBridge.GetEngineStatus();
+            if (eng.Ok && eng.Loaded)
+            {
+                return new AiProviderStatus
+                {
+                    ProviderId = ProviderId,
+                    DisplayName = DisplayName,
+                    IsLocal = true,
+                    IsAvailable = true,
+                    StatusLine = string.Format("Chargé : {0} ({1} · {2:0.1} Mo · {3})",
+                        eng.ModelName,
+                        eng.Architecture,
+                        eng.WeightMb,
+                        eng.GpuEnabled ? ("D3D12 DP4A " + eng.GpuOffloadedMatrices + " mat") : "CPU"),
+                    Detail = eng.GpuAdapter
+                };
+            }
+
             RaxProbeReport probe = RaxEngineBridge.RunHardwareProbe();
-
             string statusLine = probe.Ok
-                ? string.Format("D3D12 {0} · {1} MB budget · {2} GGUF", probe.ShaderModel, probe.GpuBudgetMb, localModels.Count)
-                : string.Format("Probe RA-X-0 non embarquée · {0} GGUF local", localModels.Count);
-
-            string detail = probe.Ok
-                ? string.Format("{0} | UMA={1} CC={2} | DEFAULT {3:0.0} GB/s | RT {4:0.0} µs",
-                    probe.AdapterName,
-                    probe.IsUma ? "1" : "0",
-                    probe.IsCacheCoherentUma ? "1" : "0",
-                    probe.DefaultHeapBandwidthGbs,
-                    probe.RoundTripMedianUs)
-                : (probe.Error ?? "Placez des fichiers .gguf dans LocalState/models/");
+                ? string.Format("D3D12 {0} · {1} Mo budget · {2} GGUF", probe.ShaderModel, probe.GpuBudgetMb, localModels.Count)
+                : string.Format("RA-X prêt · {0} GGUF dans LocalState/models/", localModels.Count);
 
             return new AiProviderStatus
             {
                 ProviderId = ProviderId,
                 DisplayName = DisplayName,
                 IsLocal = true,
-                IsAvailable = false, // Becomes true once RA-X-2 inference execution lands and loads a model.
+                IsAvailable = eng.Ok && localModels.Count > 0,
                 StatusLine = statusLine,
-                Detail = detail
+                Detail = eng.Ok ? (eng.EngineVersion + " prêt (aucun modèle chargé)") : eng.Error
             };
         }
 
         public async Task<List<AiModelDescriptor>> ListModelsAsync(CancellationToken ct)
         {
             List<AiModelDescriptor> models = new List<AiModelDescriptor>();
+            RaxEngineStatus eng = RaxEngineBridge.GetEngineStatus();
             try
             {
                 StorageFolder local = ApplicationData.Current.LocalFolder;
@@ -89,8 +99,10 @@ namespace XenonStudio.Xbox.Services.AI
                     }
                     BasicProperties props = await f.GetBasicPropertiesAsync();
                     double sizeMb = props.Size / (1024.0 * 1024.0);
-                    string desc = string.Format("GGUF local · {0:0.1} Mo", sizeMb);
+                    string desc = string.Format("{0} · {1:0.1} Mo", f.Name, sizeMb);
                     long ctxLimit = 0;
+                    bool isLoaded = eng.Ok && eng.Loaded &&
+                        string.Equals(eng.ModelPath, f.Path, StringComparison.OrdinalIgnoreCase);
 
                     try
                     {
@@ -114,8 +126,10 @@ namespace XenonStudio.Xbox.Services.AI
                                     bool fitsApp = JsonHelpers.GetBool(rep, "fits_xbox_app_mode");
                                     string backend = JsonHelpers.GetString(rep, "recommended_backend", "cpu_hybrid");
                                     ctxLimit = JsonHelpers.GetInt64(rep, "context_length");
-                                    string fitLabel = fitsApp ? "App+Game OK" : (fitsGame ? "Game Mode (~5 GB) OK" : "Dépasse Series S");
-                                    desc = string.Format("{0} · {1:0.1} Mo · ~{2} Mo RAM · {3} · {4}", arch, sizeMb, estMb, fitLabel, backend);
+                                    string fitLabel = fitsApp ? "App+Game OK" : (fitsGame ? "Game Mode (~5 Go) OK" : "Dépasse Series S");
+                                    string loadedPrefix = isLoaded ? "[CHARGÉ] " : string.Empty;
+                                    desc = string.Format("{0}{1} ({2}) · {3:0.1} Mo · ~{4} Mo RAM · {5} · {6}",
+                                        loadedPrefix, f.Name, arch, sizeMb, estMb, fitLabel, backend);
                                 }
                             }
                         }
@@ -131,7 +145,7 @@ namespace XenonStudio.Xbox.Services.AI
                         ModelId = "local:" + f.Name,
                         DisplayName = f.Name,
                         IsLocal = true,
-                        IsLoaded = false,
+                        IsLoaded = isLoaded,
                         SizeBytes = props.Size,
                         InputTokenLimit = ctxLimit,
                         Description = desc
@@ -145,6 +159,16 @@ namespace XenonStudio.Xbox.Services.AI
             return models;
         }
 
+        public static string ResolveModelFullPath(string modelId)
+        {
+            string fileName = (modelId ?? string.Empty).Replace("local:", string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(fileName) || fileName.Contains("..") || fileName.Contains("/") || fileName.Contains("\\"))
+            {
+                return string.Empty;
+            }
+            return Path.Combine(ApplicationData.Current.LocalFolder.Path, ModelsFolderName, fileName);
+        }
+
         public Task<AiGenerationResult> GenerateAsync(AiGenerationRequest request, CancellationToken ct)
         {
             return StreamGenerateAsync(request, null, ct);
@@ -155,18 +179,100 @@ namespace XenonStudio.Xbox.Services.AI
             Action<string> onDelta,
             CancellationToken ct)
         {
-            AiProviderStatus status = await GetStatusAsync(ct);
-            return new AiGenerationResult
+            string modelId = request != null ? (request.Model ?? string.Empty) : string.Empty;
+            string fullPath = ResolveModelFullPath(modelId);
+
+            return await Task.Run(() =>
             {
-                Ok = false,
-                Cancelled = false,
-                ProviderId = ProviderId,
-                Model = request != null ? (request.Model ?? string.Empty) : string.Empty,
-                ErrorMessage =
-                    "RA-X Local inference runtime (Phase P4.3) n'est pas encore chargé. " +
-                    "Statut sonde matérielle : " + status.StatusLine + " (" + status.Detail + "). " +
-                    "Basculez sur Cloud Gemini dans le menu '+' ou attendez le jalon RA-X-2."
-            };
+                RaxEngineStatus st = RaxEngineBridge.GetEngineStatus();
+                if (!st.Ok)
+                {
+                    return new AiGenerationResult
+                    {
+                        Ok = false,
+                        ProviderId = ProviderId,
+                        Model = modelId,
+                        ErrorMessage = "Moteur RA-X natif indisponible (" + st.Error + "). Déployez le package CI incluant rax_engine.dll."
+                    };
+                }
+
+                if (!st.Loaded || (!string.IsNullOrEmpty(fullPath) && !string.Equals(st.ModelPath, fullPath, StringComparison.OrdinalIgnoreCase)))
+                {
+                    if (string.IsNullOrEmpty(fullPath) || !File.Exists(fullPath))
+                    {
+                        return new AiGenerationResult
+                        {
+                            Ok = false,
+                            ProviderId = ProviderId,
+                            Model = modelId,
+                            ErrorMessage = "Aucun modèle .gguf sélectionné ou présent dans LocalState/models/. Scannez et chargez un modèle dans Fournisseurs IA → RA-X."
+                        };
+                    }
+                    RaxEngineStatus loaded = RaxEngineBridge.LoadModel(fullPath, 2048, true);
+                    if (!loaded.Ok || !loaded.Loaded)
+                    {
+                        return new AiGenerationResult
+                        {
+                            Ok = false,
+                            ProviderId = ProviderId,
+                            Model = modelId,
+                            ErrorMessage = "Impossible de charger le GGUF : " + loaded.Error
+                        };
+                    }
+                }
+
+                string formattedPrompt = FormatLocalPrompt(request);
+                int maxTok = request != null && request.MaxOutputTokens > 0 ? Math.Min(request.MaxOutputTokens, 1024) : 256;
+                float temp = request != null ? (float)request.Temperature : 0.7f;
+
+                RaxStreamGenerateResult gen = RaxEngineBridge.GenerateStream(formattedPrompt, maxTok, temp, onDelta, ct);
+                return new AiGenerationResult
+                {
+                    Ok = gen.Ok,
+                    Cancelled = gen.Cancelled,
+                    ProviderId = ProviderId,
+                    Model = modelId,
+                    ResponseText = gen.Text ?? string.Empty,
+                    FinishReason = gen.Cancelled ? "CANCELLED" : (gen.Ok ? "STOP" : "ERROR"),
+                    PromptTokenCount = gen.PromptTokens,
+                    CandidatesTokenCount = gen.GeneratedTokens,
+                    TotalTokenCount = gen.PromptTokens + gen.GeneratedTokens,
+                    ElapsedMs = gen.ElapsedMs,
+                    TokensPerSecond = gen.DecodeTokPerSec,
+                    ErrorMessage = gen.Error ?? string.Empty
+                };
+            }, ct);
+        }
+
+        private static string FormatLocalPrompt(AiGenerationRequest req)
+        {
+            if (req == null) return string.Empty;
+            StringBuilder sb = new StringBuilder();
+            if (!string.IsNullOrWhiteSpace(req.SystemInstruction))
+            {
+                sb.AppendLine("System: " + req.SystemInstruction.Trim());
+            }
+            if (req.HistoryTurns != null && req.HistoryTurns.Count > 0)
+            {
+                for (int i = 0; i < req.HistoryTurns.Count; i++)
+                {
+                    AiMessageTurn t = req.HistoryTurns[i];
+                    if (t == null || string.IsNullOrWhiteSpace(t.Text)) continue;
+                    sb.AppendLine((string.Equals(t.Role, "model", StringComparison.OrdinalIgnoreCase) ? "Assistant: " : "User: ") + t.Text.Trim());
+                }
+            }
+            if (req.AttachedFiles != null && req.AttachedFiles.Count > 0)
+            {
+                for (int i = 0; i < req.AttachedFiles.Count; i++)
+                {
+                    AiFileAttachment f = req.AttachedFiles[i];
+                    sb.AppendLine("### File: " + f.RelativePath);
+                    sb.AppendLine(f.Content ?? string.Empty);
+                }
+            }
+            sb.AppendLine("User: " + (req.Prompt ?? string.Empty));
+            sb.Append("Assistant:");
+            return sb.ToString();
         }
     }
 }

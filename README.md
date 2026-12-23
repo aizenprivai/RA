@@ -62,7 +62,7 @@ git push origin main
 | `v0.3.1.0` Xbox startup fix & live `boot_log.txt` proof | **Verified live** (`PID 6172`, `[BOOT 1..10]` in ~2.06 s) |
 | **Smoked Glass Observatory** design system (`#171C2C` / `#45465F` / `#B5FF00`) | Compiled locally — Awaiting Xbox validation |
 | Rust `xenon_core` v0.4.0 (11/11 self-tests, Release FFI `panic = "unwind"`, enforceable postures, GGUF v2/v3 admission inspector) | Compiled & Tested (30 unit + 7 integration) — CI pending |
-| **RA-X-1.0** native UWP AppContainer D3D12 probe & fused kernels (`Q4_0`/`Q4_K` DP4A, `RMSNorm+Mul`, `SwiGLU`) | Prototype compiled & bench-verified on Desktop — Awaiting Xbox validation |
+| **RA-X-2.0** native UWP AppContainer GGUF transformer engine (`rax_engine.dll` + `rax_probe.dll`, D3D12 `cs_6_4` DP4A + KV cache + live token streaming) | Prototype compiled & parity-tested on Desktop — Awaiting real GGUF & Xbox validation |
 | Unified AI Provider Router (`IAiProvider`, multi-turn Gemini + Local RA-X Observatory) | Compiled locally — Awaiting Xbox validation |
 | Chat Mode (minimal `+` composer, retry, failure-safe persistence, Cloud/Local switch, Artifact Sheet) | Compiled locally — Awaiting Xbox validation |
 | Modular Professional Mode (8 domains across 8 `MainPage.*.cs` partials) | Compiled locally — Awaiting Xbox validation |
