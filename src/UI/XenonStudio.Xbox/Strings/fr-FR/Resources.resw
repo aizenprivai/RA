@@ -13,43 +13,40 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="AppTitle.Text" xml:space="preserve">
-    <value>XENON Studio</value>
+    <value>RA</value>
+  </data>
+  <data name="ModeChat.Content" xml:space="preserve">
+    <value>Chat</value>
+  </data>
+  <data name="ModePro.Content" xml:space="preserve">
+    <value>Pro</value>
   </data>
   <data name="GeminiStatusOffline.Text" xml:space="preserve">
     <value>Gemini · Hors ligne</value>
   </data>
-  <data name="NavHome.Content" xml:space="preserve">
-    <value>Centre IA</value>
-  </data>
-  <data name="NavWorkspace.Content" xml:space="preserve">
-    <value>Workspaces</value>
+  <data name="NavProjects.Content" xml:space="preserve">
+    <value>Projets</value>
   </data>
   <data name="NavCode.Content" xml:space="preserve">
-    <value>Code Studio</value>
-  </data>
-  <data name="NavAgents.Content" xml:space="preserve">
-    <value>Agents</value>
+    <value>Code</value>
   </data>
   <data name="NavTerminal.Content" xml:space="preserve">
     <value>Terminal</value>
   </data>
-  <data name="NavAI.Content" xml:space="preserve">
-    <value>Fournisseurs IA</value>
+  <data name="NavAgents.Content" xml:space="preserve">
+    <value>Agents</value>
   </data>
   <data name="NavGitHub.Content" xml:space="preserve">
     <value>GitHub</value>
   </data>
-  <data name="NavPortal.Content" xml:space="preserve">
-    <value>Device Portal</value>
+  <data name="NavAI.Content" xml:space="preserve">
+    <value>Fournisseurs IA</value>
   </data>
-  <data name="NavDiagnostics.Content" xml:space="preserve">
-    <value>Diagnostics</value>
+  <data name="NavConsole.Content" xml:space="preserve">
+    <value>Console &amp; Build</value>
   </data>
   <data name="NavSettings.Content" xml:space="preserve">
     <value>Paramètres</value>
-  </data>
-  <data name="NavHelp.Content" xml:space="preserve">
-    <value>Aide</value>
   </data>
   <data name="StatusOk.Text" xml:space="preserve">
     <value>OK</value>
@@ -60,8 +57,11 @@
   <data name="RunHealthCheckBtn.Content" xml:space="preserve">
     <value>Relancer les diagnostics</value>
   </data>
-  <data name="ToggleContextBtn.Content" xml:space="preserve">
-    <value>Contexte</value>
+  <data name="ToggleSessionsBtn.Content" xml:space="preserve">
+    <value>Sessions</value>
+  </data>
+  <data name="ToggleSheetBtn.Content" xml:space="preserve">
+    <value>Outils</value>
   </data>
   <data name="ZenModeBtn.Content" xml:space="preserve">
     <value>Zen</value>
@@ -80,9 +80,6 @@
   </data>
   <data name="CardRustCore.Text" xml:space="preserve">
     <value>Moteur xenon_core.dll</value>
-  </data>
-  <data name="ContextPanelTitle.Text" xml:space="preserve">
-    <value>Plan &amp; Contexte</value>
   </data>
   <data name="SandboxNoticeTitle.Text" xml:space="preserve">
     <value>Limites sandbox Xbox</value>
@@ -121,6 +118,18 @@
     <value>Découvrir les modèles Gemini</value>
   </data>
   <data name="ControllerLegend.Text" xml:space="preserve">
-    <value>[Stick G / D-Pad] Naviguer · [LB/RB] Onglets · [Y] Palette · [Menu] Radial · [LT+RT] Zen · [A] Valider</value>
+    <value>[Stick G / D-Pad] Naviguer · [LB/RB] Onglets · [Y] Palette · [Menu] Radial · [LT+RT] Zen · [View] Sessions · [A] Valider</value>
+  </data>
+  <data name="FreshPromptHeadline.Text" xml:space="preserve">
+    <value>Que construisons-nous ?</value>
+  </data>
+  <data name="ComposerSendBtn.Content" xml:space="preserve">
+    <value>Lancer ↵</value>
+  </data>
+  <data name="ComposerCancelBtn.Content" xml:space="preserve">
+    <value>Annuler</value>
+  </data>
+  <data name="NewSessionBtn.Content" xml:space="preserve">
+    <value>+ Nouvelle session</value>
   </data>
 </root>

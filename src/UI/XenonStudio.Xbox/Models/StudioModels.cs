@@ -12,9 +12,11 @@ namespace XenonStudio.Xbox.Models
         public string DevicePortalUrl { get; set; } = "https://192.168.1.16:11443";
         public bool DevicePortalAllowSelfSignedCert { get; set; } = false;
         public string ActiveWorkspaceId { get; set; } = "default";
-        public string ActiveProjectName { get; set; } = "XENON-Starter";
+        public string ActiveProjectName { get; set; } = "RA-Starter";
         public string ActiveFilePath { get; set; } = string.Empty;
-        public string ActiveSection { get; set; } = "home";
+        public string ActiveSection { get; set; } = "projects";
+        public string ActiveMode { get; set; } = "chat";
+        public string ActiveConversationId { get; set; } = string.Empty;
         public List<string> OpenFilePaths { get; set; } = new List<string>();
         public string SelectedGeminiModel { get; set; } = string.Empty;
         public string SelectedAgentId { get; set; } = "main";
@@ -503,6 +505,29 @@ namespace XenonStudio.Xbox.Models
         public string Timestamp { get; set; }
         public bool IsUser { get; set; }
         public bool HasCodeProposal { get; set; }
+    }
+
+    public sealed class ConversationSession
+    {
+        public string Id { get; set; }
+        public string Title { get; set; }
+        public string CreatedAtUtc { get; set; }
+        public string UpdatedAtUtc { get; set; }
+        public string ProjectName { get; set; }
+        public string AgentId { get; set; }
+        public string Model { get; set; }
+        public long TotalTokens { get; set; }
+        public List<ConversationTurn> Turns { get; set; } = new List<ConversationTurn>();
+
+        public string DisplayLine
+        {
+            get
+            {
+                string title = string.IsNullOrWhiteSpace(Title) ? "Nouvelle session" : Title;
+                int count = Turns != null ? Turns.Count : 0;
+                return title + "  · " + count + " msg";
+            }
+        }
     }
 
     public sealed class ActivityEntry

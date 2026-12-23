@@ -8,12 +8,12 @@
   <Identity
     Name="XENONStudio.Xbox"
     Publisher="CN=XENON-Studio-Dev"
-    Version="0.3.1.0" />
+    Version="0.4.0.0" />
 
   <mp:PhoneIdentity PhoneProductId="b94f2a10-6c8e-4d1a-9f7b-2e5c8a3d1001" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
 
   <Properties>
-    <DisplayName>XENON Studio</DisplayName>
+    <DisplayName>RA</DisplayName>
     <PublisherDisplayName>swa17448</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
@@ -30,18 +30,18 @@
   <Applications>
     <Application Id="App" Executable="$targetnametoken$.exe" EntryPoint="XenonStudio.Xbox.App">
       <uap:VisualElements
-        DisplayName="XENON Studio"
+        DisplayName="RA"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png"
-        Description="Autonomous AI-powered development environment designed natively for Xbox Series S and X."
-        BackgroundColor="#0B0D12">
-        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" ShortName="XENON Studio" />
-        <uap:SplashScreen Image="Assets\SplashScreen.png" BackgroundColor="#0B0D12" />
+        Description="RA — Autonomous AI-powered development environment designed natively for Xbox Series S and X."
+        BackgroundColor="#171C2C">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" ShortName="RA" />
+        <uap:SplashScreen Image="Assets\SplashScreen.png" BackgroundColor="#171C2C" />
       </uap:VisualElements>
       <Extensions>
         <uap:Extension Category="windows.fileTypeAssociation">
-          <uap:FileTypeAssociation Name="xenon-source-files">
-            <uap:DisplayName>XENON Studio Source Files</uap:DisplayName>
+          <uap:FileTypeAssociation Name="ra-source-files">
+            <uap:DisplayName>RA Source Files</uap:DisplayName>
             <uap:SupportedFileTypes>
               <uap:FileType>.rs</uap:FileType>
               <uap:FileType>.cs</uap:FileType>

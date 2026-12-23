@@ -1,64 +1,48 @@
-# XENON Studio — Roadmap
+# RA — Roadmap
 
-Each phase ends with measurable, verifiable completion criteria and honest Section 11 states (`Implemented`, `Partially implemented`, `Awaiting Xbox validation`, `Planned`).
+Each phase tracks measurable, verifiable criteria using honest statuses (`Implemented`, `Partially implemented`, `Awaiting Xbox validation`, `Verified live`, `Planned`).
 
-## Phase 1 — Technical Validation & Foundation *(OPEN — Awaiting Xbox validation)*
+## Phase 1 — Technical Validation & Foundation *(OPEN — Awaiting final user confirmation)*
 - [x] Official repository structure, architecture docs, design tokens, and Git hygiene.
 - [x] UWP-safe Rust core engine (`xenon_core`) with FFI contract, core subsystems, and tests.
-- [x] Native UWP WinUI 2.8 `x64` shell ("Xenon Cockpit") with FR/EN parity, `XYFocus`, radial overlay, and graceful Rust bridge diagnostics.
+- [x] Native UWP WinUI 2.8 `x64` shell with FR/EN parity, `XYFocus`, radial overlay, and graceful Rust bridge diagnostics.
 - [x] GitHub Actions workflows (`ubuntu-latest` Rust CI + `windows-2022` Rust UWP + MSBuild MSIX packaging).
-- [x] Termux Device Portal deployment CLI (`scripts/xbox_deploy.py` + `./xbox` wrapper) with TLS fingerprint pinning and CSRF session handshake.
-- [x] First green `ci-core-rust` and `build-xbox-uwp` GitHub Actions runs on remote repository `aizenprivai/XENON-Studio`.
+- [x] Termux Device Portal deployment CLI (`scripts/xbox_deploy.py` + `./xbox` wrapper) with TLS fingerprint pinning, CSRF handshake, and `uninstall`.
+- [x] Startup crash root-cause fix (`v0.3.1.0`) verified live on Xbox Series S (`PID 6172`, `boot_log.txt` `[BOOT 1..10]`).
 - [x] Initial sideload launch report on Xbox Series S (4 diagnostic cards reported **OK** and controller responsive).
-- [ ] **Final physical confirmation on Xbox Series S** across all Phase 1 checks (kept open per user directive).
+- [ ] **Final physical confirmation on Xbox Series S** across all Phase 1 checks (kept explicitly open per user directive).
 
-## Phase 2 — Architectural Instrument Shell & Platform Foundation *(`Implemented` in `v0.3.0-alpha.1` — `Awaiting Xbox validation`)*
-- [x] Serialized atomic settings persistence (`xenon_state.json.tmp` -> `.bak` -> replace) including `workspace_preset`, `reduced_motion`, Gemini, GitHub, and Device Portal fields.
-- [x] `PasswordVault` credential manager UI (Gemini API key, GitHub PAT/OAuth token, optional Device Portal credentials).
-- [x] **AI-First Conversational Entry & Progressive Disclosure**: opens directly onto the centered Hero Composer (State 0 — collapsible rail via `☰` / `Ctrl+B` / `GamepadView`, inline Agent Mode / Model / Permission Posture / Project Context controls) and transitions on send to State 1 (streaming thread + Progressive Tool Drawer with `Diff IA`, `Projet`, `Terminal`, and `Activité` tabs).
-- [x] **XENON Architectural Instrument** 4-layer visual system (Atmospheric Horizon Wash, Machined Recessed Wells, Beveled Anodized Panels, Frosted Acrylic Overlays) strictly preserving **2 Quiet + 1 Loud (`#38A1FF`)** without `ThemeShadow` or `WebView2`.
-- [x] **Horizon Synchrone** living 2px telemetry ribbon + atmospheric overhead wash synced to real app states + **Cockpit Zen** mode (`LT+RT` / `Ctrl+Shift+Z`).
-- [x] 4 Adaptive Workspace Presets (`Mission` | `Code` | `Orchestrate` | `Terminal`) + 3 Densities (`TV` / `Studio` / `Compact`) + `ReducedMotion` GPU Composition toggle (`Windows.UI.Composition` UWP `17763+`).
-- [x] Complete 11-section shell (`01 /` .. `11 /`) with UWP `Uid.Property` `.resw` keys (100% FR/EN parity) and live language switching.
-- [x] Crash-recovery draft auto-save (5s timer + async `OnSuspending` deferral flush) and restore/discard banner.
-- [ ] Verify `v0.3.0.0` shell, overscan margins, controller focus cycling, and suspend recovery on Xbox Series S.
+## Phase 2 — PROJECT RA Brand, Design System & Two-Mode Shell *(`Implemented` in `v0.4.0-alpha.1` — `Awaiting Xbox validation`)*
+- [x] Complete **RA — Solar Aperture** identity: regenerated 7 PNG assets (`scripts/generate_assets.py`), inline vector emblem, manifest `DisplayName`/`ShortName` = **`RA`**, `Version="0.4.0.0"`, assembly metadata, FR/EN `.resw` parity.
+- [x] **ULTRAVIOLET VOLTAGE** design system (`Themes/RaDesignSystem.xaml`): strict **70% Ink Navy (`#171C2C`) / 20% Muted Indigo (`#45465F`) / 10% Toxic Chartreuse (`#B5FF00`)**, machined anodized surfaces, specular rims, recessed `#0E121E` wells, Toxic Chartreuse `XYFocus` laser.
+- [x] **Chat Mode** (default launch): minimal atmospheric screen, single `+` expandable drawer composer, model pill, dynamic context badges, editorial prose + recessed code wells (`Copier` & `Diff`), collapsible **Sessions** sidebar, and collapsible right **Artifact & Tool Sheet**.
+- [x] **Persistent Conversation Sessions** (`Services/ConversationService.cs`, atomic `.tmp`/`.bak`, 40-session cap).
+- [x] **Professional Mode**: 8 unified domains sharing identical state, projects, agents, and settings.
+- [x] **Horizon Synchrone** wash/ribbon synced to real app states + live **Agent Activity Beacon** + **Zen** mode (`LT+RT` / `Ctrl+Shift+Z`).
+- [x] 3 Densities (`TV` / `Studio` / `Compact`) with genuine font & rail adjustments + `ReducedMotion` toggle (`Windows.UI.Composition`).
+- [ ] Physical visual & controller navigation inspection of **RA `v0.4.0.0`** on Xbox Series S (`Awaiting Xbox validation`).
 
-## Phase 3 — Workspaces, Projects & Native Code Studio *(`Implemented` in `v0.3.0-alpha.1` — `Awaiting Xbox validation`)*
-- [x] Full workspace & project CRUD (`DeleteProjectAsync`, cross-directory recursive folder move/rename with count verification, favorites/recents in atomic `workspace_meta.json`).
-- [x] Xbox-native ZIP export/import (`LocalFolder/exports` + optional `KnownFolders.RemovableDevices` USB mirror) with zip-slip and SHA-256 verification.
-- [x] 5 multi-language project templates generated by Rust (`rust-crate`, `csharp-uwp`, `web-ts`, `python-app`, `general-source`).
-- [x] Native `RichEditBox` Code Studio inside a recessed well with closable multi-tab strip, Rust UTF-16 syntax highlighting, line numbers, find/replace, undo/redo, **formatter (`editor.format`)**, **symbols outline (`symbols.extract`)**, and **bracket matching (`editor.match_bracket`)**.
-- [x] Live workspace-connected internal terminal with quote-aware parser, command history (`↑`/`↓`), clickable `terminal.suggest` chips, clipboard copy, scroll buttons, and decorative **`neofetch`** banner.
-- [x] Session restoration of open workspaces, projects, editor tabs, and active section.
-- [ ] Verify `v0.3.0.0` Code Studio, terminal history/suggestions, and Local/USB ZIP portability on Xbox Series S.
+## Phase 3 — Workspaces, Projects & Native Code Studio *(`Implemented` — `Awaiting Xbox validation`)*
+- [x] Full workspace & project CRUD, recursive folder move/rename, favorites/recents, SHA-256 checkpoints (50/proj cap) with verified restore.
+- [x] Xbox-native ZIP export/import (`LocalFolder/exports` + optional USB mirror) with zip-slip and SHA-256 checks.
+- [x] 5 multi-language project templates generated by Rust.
+- [x] Native `RichEditBox` Code Studio with tabs, syntax highlighting (Ultraviolet Voltage grammar), line numbers, find/replace, formatter, symbols outline, bracket matcher, crash-recovery drafts.
+- [x] Live workspace-connected internal terminal with quote-aware parser, history, suggestions, copy, and decorative **RA `neofetch`**.
 
 ## Phase 4 — Gemini AI & Autonomous Multi-Agent System *(`Implemented` — `Awaiting Xbox validation`)*
 - [x] Dynamic Google Gemini model discovery (`GET /v1beta/models`) via `PasswordVault`.
-- [x] Official Gemini REST client (`generateContent` + cancellable SSE `streamGenerateContent?alt=sse`), explicit file-disclosure `ContentDialog`, real `usageMetadata`, and atomic `gemini_history.json`.
-- [x] Interactive **AI Change Review** (fenced code block extraction, colorized unified diff vs active file, Apply with SHA-256 checkpoint, Reject).
-- [x] Stateful Rust `OrchestrationEngine` persisted atomically in `xenon_orchestration.json`: built-in + custom agents CRUD, **Task DAG** (cycle detection + Kahn sort + auto agent status), inter-agent comms summary, prompt templates, permissions decide/audit, and plugin validator.
-- [x] **Visual Task Dependency Graph Canvas** (stepped orthogonal wires, port terminals, LED-status clickable hardware nodes).
-- [ ] Parallel multi-conversation tabs with searchable per-project thread UI (`Planned`).
+- [x] Unary + cancellable SSE streaming, explicit file-disclosure `ContentDialog`, real `usageMetadata`, atomic `gemini_history.json`.
+- [x] Interactive **AI Change Review** (diff vs active file, Apply with SHA-256 checkpoint, Reject).
+- [x] Stateful Rust `OrchestrationEngine` (`xenon_orchestration.json`): custom agents CRUD, Task DAG (cycle detection + Kahn sort), comms log, prompt templates, permissions decide/audit, plugin validator.
+- [x] Panoramic **DAG Task Canvas** with Toxic Chartreuse active/completed wires and focusable task nodes.
 
-## Phase 5 — Diffs, Checkpoints, Observability & Universal Palette *(`Implemented` — `Awaiting Xbox validation`)*
-- [x] Indexed SHA-256 checkpoints (capped at 50/project) with integrity-verified restore + pre-restore safety checkpoint.
-- [x] Colorized unified Diff viewer wired to Rust `diff.rs` (flat DP buffer).
-- [x] **Universal Searchable Command Palette** (`Y` / `Ctrl+K`) indexing views, presets, actions, and active project files.
-- [x] **Contextual Inspector** dynamically adapting telemetry and quick actions to the active section + progressive disclosure sandbox note.
-- [x] **System Observability** segmented meters (Rust checks, Checkpoint budget, Gemini real token volume) + filterable `ActivityService` timeline.
-
-## Phase 6 — GitHub Integration & Cloud Workflows *(`Partially implemented` — `Awaiting Xbox validation`)*
-- [x] GitHub REST client via `PasswordVault` (PAT + **OAuth Device Flow**), auth verify, repos/branches/commits, issues (list/create), PRs, and GitHub Actions workflow run monitoring.
+## Phase 5 — GitHub, Device Portal & Observability *(`Partially implemented` — `Awaiting Xbox validation`)*
+- [x] GitHub REST client via `PasswordVault` (PAT + OAuth Device Flow), commits, issues (list/create), PRs, Actions runs.
+- [x] Optional LAN Device Portal client (strict private-LAN self-signed TLS opt-in, CSRF, list/launch/stop apps, history).
+- [x] Unified Console & Build domain: 4 hardware cards, telemetry meters, filterable Activity Timeline, `boot_log.txt` tail + `diagnostics.log`.
 - [ ] In-app artifact download & Git commit/push/branch-creation flows (`Planned`).
 
-## Phase 7 — Xbox Device Portal & Controller Mastery *(`Implemented` LAN client — `Awaiting Xbox validation`)*
-- [x] Optional LAN Device Portal client (`DevicePortalService`) with strict private-LAN opt-in self-signed TLS guard, optional `PasswordVault` auth, CSRF handshake, connection test, installed apps listing, launch/stop, loopback note, and action history.
-- [x] Termux `./xbox` mobile deployment CLI verified on local LAN.
-- [ ] Final TV/monitor tuning on Xbox Series S and Series X (`Awaiting Xbox validation`).
-
-## Phase 8 — Reliability, Offline Mode, Security & Performance *(`Planned`)*
-- End-to-end offline operation verification on physical console.
-- Memory and frame-pacing profiling on Xbox Series S (no FPS guaranteed until benchmarked on console).
-
-## Phase 9 — Release V1 *(`Planned`)*
-- Complete user & developer documentation, final release workflow, signed package, and project handover.
+## Phase 6 — Reliability, Offline Mode, Performance & Release *(`Planned`)*
+- [ ] End-to-end offline operation verification on physical console.
+- [ ] Memory and frame-pacing profiling on Xbox Series S (no FPS guaranteed until benchmarked).
+- [ ] V1 release packaging, signed release workflow, and handover docs.

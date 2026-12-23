@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
 using Windows.System;
 using Windows.System.Profile;
 using Windows.UI;
@@ -24,46 +26,50 @@ namespace XenonStudio.Xbox
 {
     public sealed partial class MainPage : Page
     {
-        private static readonly string[] SectionOrder =
+        private static readonly string[] ProSectionOrder =
         {
-            "home", "workspace", "code", "agents", "terminal",
-            "ai", "github", "portal", "diagnostics", "settings", "help"
+            "projects", "code", "terminal", "agents", "github", "ai", "console", "settings"
         };
 
         private const string DefaultPluginManifest =
-            "{\n  \"id\": \"xenon-sample-skill\",\n  \"name\": \"Sample Skill\",\n  \"version\": \"0.1.0\",\n  \"author\": \"swa17448\",\n  \"description\": \"Modèle de skill validé par xenon_core.dll\",\n  \"permissions\": [\"read_file\"]\n}";
+            "{\n  \"id\": \"ra-sample-skill\",\n  \"name\": \"RA Sample Skill\",\n  \"version\": \"0.4.0\",\n  \"author\": \"swa17448\",\n  \"description\": \"Modèle de skill validé par xenon_core.dll\",\n  \"permissions\": [\"read_file\"]\n}";
 
         private AppSettings _settings = new AppSettings();
         private readonly List<EditorTabState> _tabs = new List<EditorTabState>();
         private EditorTabState _activeTab;
         private RecoveryDraftInfo _pendingRecovery;
+        private List<ConversationSession> _sessions = new List<ConversationSession>();
+        private ConversationSession _currentSession;
+
         private bool _suppressEditorChanged;
         private bool _suppressWorkspaceChanged;
         private bool _suppressProjectChanged;
-        private bool _contextVisible;
-        private bool _navRailVisible;
-        private bool _conversationActive;
-        private bool _toolsDrawerOpen = true;
+        private bool _suppressSessionSelection;
+        private bool _suppressComposerAgentChanged;
+        private bool _suppressTemplateChanged;
+        private bool _isLoaded;
+
+        private string _activeMode = "chat";
+        private string _activeSection = "projects";
+        private bool _sessionsSidebarOpen;
+        private bool _artifactSheetOpen;
+        private bool _composerPlusOpen;
         private bool _attachContextEnabled;
         private bool _zenActive;
         private bool _zenChordLatched;
         private bool _symbolsVisible;
-        private bool _sandboxNoteExpanded;
-        private bool _suppressComposerAgentChanged;
-        private bool _suppressTemplateChanged;
-        private bool _isLoaded;
-        private string _activeSection = "home";
-        private string _activeDrawerTab = "diff";
         private string _activityFilter = "all";
-        private string _terminalCwd = "/workspaces/default/XENON-Starter";
+        private string _terminalCwd = "/workspaces/default/RA-Starter";
         private string _lastProposedCode;
         private string _lastRustSummary = "—";
         private int _lastRustPassed;
         private int _lastRustTotal = 10;
         private bool _lastNetworkOk;
-        private long _sessionTokensTotal;
+
+        private StackPanel _activeStreamContainer;
         private TextBlock _activeStreamTextBlock;
         private TextBlock _activeStreamMetaBlock;
+
         private List<GeminiModelInfo> _discoveredModels = new List<GeminiModelInfo>();
         private readonly List<string> _terminalHistory = new List<string>();
         private int _terminalHistoryIdx = -1;
@@ -114,7 +120,7 @@ namespace XenonStudio.Xbox
             App.WriteBootLog("[BOOT 6] OnPageLoaded start");
             try
             {
-                // Wire radial XYFocus navigation in code-behind (avoids XAML forward ElementName bindings on Xbox).
+                // Wire radial XYFocus navigation strictly in C# (Xbox startup safety).
                 RadialTopBtn.XYFocusRight = RadialRightBtn;
                 RadialTopBtn.XYFocusDown = RadialLeftBtn;
                 RadialRightBtn.XYFocusLeft = RadialTopBtn;
@@ -127,7 +133,7 @@ namespace XenonStudio.Xbox
                 RadialZenBtn.XYFocusDown = RadialCloseBtn;
                 RadialCloseBtn.XYFocusUp = RadialLeftBtn;
 
-                // Explicit TV overscan safe-area on Xbox (App disables automatic layout scaling).
+                // Explicit TV overscan safe-area on Xbox (layout scaling disabled in App).
                 if (string.Equals(AnalyticsInfo.VersionInfo.DeviceFamily, "Windows.Xbox", StringComparison.OrdinalIgnoreCase))
                 {
                     RootShell.Padding = new Thickness(24, 18, 24, 18);
@@ -149,14 +155,14 @@ namespace XenonStudio.Xbox
                 await WorkspaceService.EnsureDefaultWorkspaceAsync();
                 ApplyActiveWorkspaceHeader();
                 await RefreshWorkspaceListsAsync();
-                await RefreshQuickAccessListsAsync();
                 await RefreshPromptTemplatesAsync();
                 await RefreshAgentsViewAsync();
                 await RefreshGeminiStatusBadgeAsync();
                 await RefreshGeminiHistoryAsync();
                 await RefreshPortalHistoryAsync();
                 await RefreshActivityAsync();
-                App.WriteBootLog("[BOOT 8] Workspace & Rust ready");
+                await LoadConversationSessionsAsync();
+                App.WriteBootLog("[BOOT 8] Workspace, sessions & Rust ready");
 
                 await RunDiagnosticsAsync();
                 await RefreshTelemetryStripAsync();
@@ -195,15 +201,22 @@ namespace XenonStudio.Xbox
                 _autoSaveTimer.Tick += async (s, args) => await SaveDirtyDraftsAsync();
                 _autoSaveTimer.Start();
 
-                HighlightPresetButtons(_settings.WorkspacePreset ?? "Mission");
-                _navRailVisible = false;
-                _contextVisible = false;
-                SetConversationActiveState(false);
-                UpdateComposerChips();
-                NavigateToSection("home", false);
-                SwitchDrawerTab("diff");
+                SwitchSheetTab("diff");
+                UpdateComposerSummary();
                 SetHorizonState("ready", Loc("Prêt", "Ready"));
-                HomePromptBox.Focus(FocusState.Programmatic);
+
+                // Launch directly into minimal Chat Mode (default), honoring saved mode if Pro.
+                string startMode = string.Equals(_settings.ActiveMode, "pro", StringComparison.OrdinalIgnoreCase) ? "pro" : "chat";
+                SwitchMode(startMode, false);
+                if (startMode == "pro")
+                {
+                    NavigateToSection(string.IsNullOrEmpty(_settings.ActiveSection) ? "projects" : _settings.ActiveSection, false);
+                }
+                else
+                {
+                    HomePromptBox.Focus(FocusState.Programmatic);
+                }
+
                 App.WriteBootLog("[BOOT 10] OnPageLoaded complete");
             }
             catch (Exception ex)
@@ -235,6 +248,10 @@ namespace XenonStudio.Xbox
         private async Task FlushBeforeSuspendAsync()
         {
             await SaveDirtyDraftsAsync();
+            if (_currentSession != null && _currentSession.Turns != null && _currentSession.Turns.Count > 0)
+            {
+                await ConversationService.SaveSessionAsync(_currentSession);
+            }
             await PersistOrchestrationAsync();
             await SettingsService.SaveAsync(_settings);
         }
@@ -260,7 +277,7 @@ namespace XenonStudio.Xbox
             }
         }
 
-        // ---- Horizon Synchrone & Atmospheric Wash ----
+        // ---- Horizon Synchrone & Live Agent Beacon ----
 
         private void BeginBusy(string label)
         {
@@ -284,773 +301,324 @@ namespace XenonStudio.Xbox
         private void SetHorizonState(string kind, string text)
         {
             HorizonStatusText.Text = text ?? string.Empty;
-            string lineKey = "XenonAccentBlueBrush";
-            string washKey = "XenonHorizonGlowBrush";
+            string lineKey = "RaVoltBrush";
+            string washKey = "RaSolarWashBrush";
             if (kind == "ok")
             {
-                lineKey = "XenonSuccessBrush";
-                washKey = "XenonHorizonGlowEmeraldBrush";
+                lineKey = "RaSuccessBrush";
+                washKey = "RaSolarWashOkBrush";
             }
             else if (kind == "warn")
             {
-                lineKey = "XenonWarningBrush";
-                washKey = "XenonHorizonGlowAmberBrush";
+                lineKey = "RaWarningBrush";
+                washKey = "RaSolarWashWarnBrush";
             }
             else if (kind == "error")
             {
-                lineKey = "XenonDangerBrush";
-                washKey = "XenonHorizonGlowRedBrush";
+                lineKey = "RaDangerBrush";
+                washKey = "RaSolarWashErrorBrush";
             }
-            else if (kind == "ai")
+            else if (kind == "busy" || kind == "ai")
             {
-                lineKey = "XenonAccentVioletBrush";
-                washKey = "XenonHorizonGlowVioletBrush";
+                lineKey = "RaVoltBrush";
+                washKey = "RaSolarWashBrush";
             }
 
-            object lineBrush;
-            if (Application.Current.Resources.TryGetValue(lineKey, out lineBrush))
-            {
-                HorizonRibbon.Background = (Brush)lineBrush;
-            }
-            object washBrush;
-            if (Application.Current.Resources.TryGetValue(washKey, out washBrush))
-            {
-                HorizonAtmosphericWash.Background = (Brush)washBrush;
-            }
+            Brush lineBrush = GetResourceBrush(lineKey);
+            if (lineBrush != null) HorizonRibbon.Background = lineBrush;
+            Brush washBrush = GetResourceBrush(washKey);
+            if (washBrush != null) HorizonAtmosphericWash.Background = washBrush;
         }
 
-        // ---- Mission Control Telemetry Strip ----
-
-        private async Task RefreshTelemetryStripAsync()
+        private void UpdateAgentBeacon(List<TaskViewModel> tasks)
         {
-            int ckCount = await WorkspaceService.CountCheckpointsAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName);
-            MeterCheckpointsLabel.Text = ckCount + " / 50";
-            MeterCheckpointsBar.Value = Math.Min(50, ckCount);
-            DrawerCheckpointsText.Text = Loc("Checkpoints : ", "Checkpoints: ") + ckCount + " / 50";
+            TaskViewModel running = tasks != null
+                ? tasks.FirstOrDefault(t => string.Equals(t.Status, "running", StringComparison.OrdinalIgnoreCase))
+                : null;
 
-            List<TaskViewModel> tasks = XenonCoreBridge.ListTasks();
-            DrawerTasksList.ItemsSource = tasks;
-            int readyCount = tasks.Count(t => t.IsReady);
-            int blockedCount = tasks.Count(t => t.IsBlocked);
+            Brush volt = GetResourceBrush("RaVoltBrush");
+            Brush indigo = GetResourceBrush("RaMutedIndigoBrush");
+            Brush ink = GetResourceBrush("RaVoltInkBrush");
+            Brush muted = GetResourceBrush("RaTextMutedBrush");
 
-            List<GeminiHistoryEntry> hist = await GeminiChatService.LoadHistoryAsync();
-            long totalTok = hist.Sum(x => x.TotalTokenCount);
-            MeterGeminiLabel.Text = totalTok + " tok · " + hist.Count + " req";
-            MeterGeminiBar.Value = Math.Min(100000, totalTok);
-
-            string rustLabel = _lastRustTotal > 0 ? (_lastRustPassed + "/" + _lastRustTotal) : _lastRustSummary;
-            string netLabel = _lastNetworkOk ? Loc("En ligne", "Online") : Loc("Hors ligne", "Offline");
-            DrawerMetaText.Text = string.Format("Rust : {0} · DAG : {1} prêt/{2} blq · {3}", rustLabel, readyCount, blockedCount, netLabel);
-            UpdateComposerChips();
-        }
-
-        private void OnTelemetryJumpClick(object sender, RoutedEventArgs e)
-        {
-            Button b = sender as Button;
-            if (b != null && b.Tag is string)
+            if (running != null)
             {
-                NavigateToSection((string)b.Tag, true);
+                AgentBeaconDot.Fill = volt;
+                AgentBeaconText.Foreground = volt;
+                AgentBeaconChip.BorderBrush = GetResourceBrush("RaVoltRimBrush");
+                string label = running.AssignedAgent + " · " + running.Title;
+                AgentBeaconText.Text = label.Length > 28 ? label.Substring(0, 27) + "…" : label;
             }
+            else
+            {
+                AgentBeaconDot.Fill = indigo;
+                AgentBeaconText.Foreground = muted;
+                AgentBeaconChip.BorderBrush = GetResourceBrush("RaBorderSubtleBrush");
+                AgentBeaconText.Text = Loc("Inactif", "Idle");
+            }
+            if (ink == null) { /* keeps local clarity */ }
         }
 
-        // ---- Adaptive 4-Preset Workspace Switcher ----
+        // ---- Mode Switcher (Chat <-> Pro) & Zen Layout ----
 
-        private async void OnWorkspacePresetClick(object sender, RoutedEventArgs e)
+        private async void OnSwitchModeClick(object sender, RoutedEventArgs e)
         {
             Button btn = sender as Button;
-            string preset = btn != null ? btn.Tag as string : "Mission";
-            await ApplyWorkspacePresetAsync(preset, true);
+            string mode = btn != null ? (btn.Tag as string ?? "chat") : "chat";
+            SwitchMode(mode, true);
+            await SettingsService.SaveAsync(_settings);
         }
 
-        private async Task ApplyWorkspacePresetAsync(string preset, bool persist)
+        private void SwitchMode(string mode, bool moveFocus)
         {
-            if (string.IsNullOrEmpty(preset)) preset = "Mission";
-            _settings.WorkspacePreset = preset;
-            HighlightPresetButtons(preset);
+            _activeMode = string.Equals(mode, "pro", StringComparison.OrdinalIgnoreCase) ? "pro" : "chat";
+            _settings.ActiveMode = _activeMode;
 
-            if (preset == "Mission")
-            {
-                _contextVisible = true;
-                NavigateToSection("home", true);
-            }
-            else if (preset == "Code")
-            {
-                _contextVisible = false;
-                NavigateToSection("code", true);
-            }
-            else if (preset == "Orchestrate")
-            {
-                _contextVisible = true;
-                NavigateToSection("agents", true);
-            }
-            else if (preset == "Terminal")
-            {
-                _contextVisible = false;
-                NavigateToSection("terminal", true);
-            }
+            bool isChat = _activeMode == "chat";
+            ChatModeView.Visibility = isChat ? Visibility.Visible : Visibility.Collapsed;
+            ProModeView.Visibility = isChat ? Visibility.Collapsed : Visibility.Visible;
 
-            if (persist)
-            {
-                await SettingsService.SaveAsync(_settings);
-            }
-        }
-
-        private void HighlightPresetButtons(string activePreset)
-        {
-            Brush accent = (Brush)Application.Current.Resources["XenonAccentBlueBrush"];
-            Brush primary = (Brush)Application.Current.Resources["XenonTextPrimaryBrush"];
-            Brush secondary = (Brush)Application.Current.Resources["XenonTextSecondaryBrush"];
-            Brush elevated = (Brush)Application.Current.Resources["XenonBgElevatedBrush"];
+            Brush volt = GetResourceBrush("RaVoltBrush");
+            Brush voltInk = GetResourceBrush("RaVoltInkBrush");
+            Brush secondary = GetResourceBrush("RaTextSecondaryBrush");
             Brush transparent = new SolidColorBrush(Colors.Transparent);
 
-            Button[] buttons = { PresetMissionBtn, PresetCodeBtn, PresetOrchestrateBtn, PresetTerminalBtn };
-            for (int i = 0; i < buttons.Length; i++)
+            ModeChatBtn.Background = isChat ? volt : transparent;
+            ModeChatBtn.Foreground = isChat ? voltInk : secondary;
+            ModeProBtn.Background = !isChat ? volt : transparent;
+            ModeProBtn.Foreground = !isChat ? voltInk : secondary;
+
+            ToggleSessionsBtn.Content = isChat ? Loc("Sessions", "Sessions") : Loc("Chat", "Chat");
+
+            if (!isChat)
             {
-                Button b = buttons[i];
-                bool active = string.Equals(b.Tag as string, activePreset, StringComparison.OrdinalIgnoreCase);
-                b.Background = active ? elevated : transparent;
-                b.BorderBrush = active ? accent : transparent;
-                b.Foreground = active ? primary : secondary;
+                NavigateToSection(_activeSection, moveFocus);
             }
-        }
-
-        // ---- Navigation, Zen Mode & Xbox Controller ----
-
-        private void OnNavClick(object sender, RoutedEventArgs e)
-        {
-            Button btn = sender as Button;
-            if (btn != null && btn.Tag is string)
+            else
             {
-                NavigateToSection((string)btn.Tag, true);
-            }
-        }
-
-        private FrameworkElement GetViewElement(string section)
-        {
-            switch (section)
-            {
-                case "home": return HomeView;
-                case "workspace": return WorkspaceView;
-                case "code": return CodeView;
-                case "agents": return AgentsView;
-                case "terminal": return TerminalView;
-                case "ai": return AIView;
-                case "github": return GitHubView;
-                case "portal": return PortalView;
-                case "diagnostics": return DiagnosticsView;
-                case "settings": return SettingsView;
-                case "help": return HelpView;
-                default: return HomeView;
-            }
-        }
-
-        private void NavigateToSection(string section, bool moveFocus)
-        {
-            if (!SectionOrder.Contains(section)) section = "home";
-            _activeSection = section;
-            _settings.ActiveSection = section;
-
-            for (int i = 0; i < SectionOrder.Length; i++)
-            {
-                FrameworkElement view = GetViewElement(SectionOrder[i]);
-                if (view != null)
+                ApplyChatChromeLayout();
+                CompositionEffects.AnimateEntrance(ChatModeView, _settings.ReducedMotion, 6f, 150);
+                if (moveFocus)
                 {
-                    view.Visibility = SectionOrder[i] == section ? Visibility.Visible : Visibility.Collapsed;
-                }
-            }
-
-            CompositionEffects.AnimateEntrance(GetViewElement(section), _settings.ReducedMotion, 8f, 160);
-
-            bool compactStage = section == "code" || section == "terminal";
-            if (section != "home")
-            {
-                _navRailVisible = true;
-            }
-            UpdateLayoutColumns(compactStage ? false : _contextVisible);
-            PresetBezel.Visibility = (section != "home" || _conversationActive || _navRailVisible) ? Visibility.Visible : Visibility.Collapsed;
-            HighlightActiveNavButton(section);
-            UpdateContextualInspector();
-
-            if (moveFocus)
-            {
-                Button target = GetNavButton(section);
-                if (target != null)
-                {
-                    target.Focus(FocusState.Programmatic);
+                    HomePromptBox.Focus(FocusState.Programmatic);
                 }
             }
         }
 
-        private Button GetNavButton(string section)
-        {
-            switch (section)
-            {
-                case "home": return NavHomeBtn;
-                case "workspace": return NavWorkspaceBtn;
-                case "code": return NavCodeBtn;
-                case "agents": return NavAgentsBtn;
-                case "terminal": return NavTerminalBtn;
-                case "ai": return NavAIBtn;
-                case "github": return NavGitHubBtn;
-                case "portal": return NavPortalBtn;
-                case "diagnostics": return NavDiagnosticsBtn;
-                case "settings": return NavSettingsBtn;
-                case "help": return NavHelpBtn;
-                default: return NavHomeBtn;
-            }
-        }
-
-        private void HighlightActiveNavButton(string section)
-        {
-            Brush accent = (Brush)Application.Current.Resources["XenonAccentBlueBrush"];
-            Brush primary = (Brush)Application.Current.Resources["XenonTextPrimaryBrush"];
-            Brush secondary = (Brush)Application.Current.Resources["XenonTextSecondaryBrush"];
-            Brush elevated = (Brush)Application.Current.Resources["XenonBgElevatedBrush"];
-            Brush transparent = new SolidColorBrush(Colors.Transparent);
-
-            for (int i = 0; i < SectionOrder.Length; i++)
-            {
-                Button b = GetNavButton(SectionOrder[i]);
-                if (b == null) continue;
-                bool active = SectionOrder[i] == section;
-                b.Background = active ? elevated : transparent;
-                b.BorderBrush = active ? accent : transparent;
-                b.Foreground = active ? primary : secondary;
-            }
-        }
-
-        private void UpdateLayoutColumns(bool showContext)
+        private void ApplyChatChromeLayout()
         {
             if (_zenActive)
             {
-                NavRailCol.Width = new GridLength(0);
-                ContextCol.Width = new GridLength(0);
-                NavRail.Visibility = Visibility.Collapsed;
-                ContextPanel.Visibility = Visibility.Collapsed;
                 TopBar.Visibility = Visibility.Collapsed;
                 BottomBar.Visibility = Visibility.Collapsed;
+                SessionsSidebar.Visibility = Visibility.Collapsed;
+                SessionsCol.Width = new GridLength(0);
+                ArtifactSheet.Visibility = Visibility.Collapsed;
+                ArtifactSheetCol.Width = new GridLength(0);
+                ProRailCol.Width = new GridLength(0);
+                ProNavRail.Visibility = Visibility.Collapsed;
                 ZenExitPill.Visibility = Visibility.Visible;
                 return;
             }
 
             TopBar.Visibility = Visibility.Visible;
             BottomBar.Visibility = Visibility.Visible;
-
-            bool showRail = _navRailVisible || _activeSection != "home";
-            NavRail.Visibility = showRail ? Visibility.Visible : Visibility.Collapsed;
-            double railWidth = 192;
-            if (string.Equals(_settings.Density, "Studio", StringComparison.OrdinalIgnoreCase)) railWidth = 176;
-            else if (string.Equals(_settings.Density, "Compact", StringComparison.OrdinalIgnoreCase)) railWidth = 160;
-            NavRailCol.Width = showRail ? new GridLength(railWidth) : new GridLength(0);
-
-            PresetBezel.Visibility = (_activeSection != "home" || _conversationActive || _navRailVisible) ? Visibility.Visible : Visibility.Collapsed;
-
-            ContextPanel.Visibility = showContext ? Visibility.Visible : Visibility.Collapsed;
-            ContextCol.Width = showContext ? new GridLength(284) : new GridLength(0);
             ZenExitPill.Visibility = Visibility.Collapsed;
+
+            SessionsSidebar.Visibility = _sessionsSidebarOpen ? Visibility.Visible : Visibility.Collapsed;
+            SessionsCol.Width = _sessionsSidebarOpen ? new GridLength(264) : new GridLength(0);
+
+            bool showSheet = _artifactSheetOpen;
+            ArtifactSheet.Visibility = showSheet ? Visibility.Visible : Visibility.Collapsed;
+            ArtifactSheetCol.Width = showSheet ? new GridLength(380) : new GridLength(0);
+            ToggleSheetBtn.Content = showSheet ? Loc("Masquer outils", "Hide tools") : Loc("Outils", "Tools");
+
+            double railWidth = 208;
+            if (string.Equals(_settings.Density, "Studio", StringComparison.OrdinalIgnoreCase)) railWidth = 188;
+            else if (string.Equals(_settings.Density, "Compact", StringComparison.OrdinalIgnoreCase)) railWidth = 168;
+            ProNavRail.Visibility = Visibility.Visible;
+            ProRailCol.Width = new GridLength(railWidth);
         }
 
-        private void OnToggleNavRailClick(object sender, RoutedEventArgs e)
+        private void OnToggleSessionsClick(object sender, RoutedEventArgs e)
         {
-            _navRailVisible = !_navRailVisible;
-            UpdateLayoutColumns(_contextVisible);
-            if (_navRailVisible)
+            if (_activeMode != "chat")
             {
-                Button target = GetNavButton(_activeSection);
-                if (target != null) target.Focus(FocusState.Programmatic);
+                SwitchMode("chat", true);
+                return;
+            }
+            _sessionsSidebarOpen = !_sessionsSidebarOpen;
+            ApplyChatChromeLayout();
+            if (_sessionsSidebarOpen)
+            {
+                CompositionEffects.AnimateEntrance(SessionsSidebar, _settings.ReducedMotion, 8f, 150);
+                SidebarNewSessionBtn.Focus(FocusState.Programmatic);
             }
         }
 
-        private void OnActiveProjectHeaderClick(object sender, RoutedEventArgs e)
+        private void OnToggleArtifactSheetClick(object sender, RoutedEventArgs e)
         {
-            NavigateToSection("workspace", true);
-        }
-
-        private void OnToggleContextClick(object sender, RoutedEventArgs e)
-        {
-            _contextVisible = !_contextVisible;
-            UpdateLayoutColumns(_contextVisible);
+            _artifactSheetOpen = !_artifactSheetOpen;
+            ApplyChatChromeLayout();
+            if (_artifactSheetOpen)
+            {
+                CompositionEffects.AnimateEntrance(ArtifactSheet, _settings.ReducedMotion, 8f, 150);
+            }
         }
 
         private void OnToggleZenClick(object sender, RoutedEventArgs e)
         {
             _zenActive = !_zenActive;
-            UpdateLayoutColumns(_contextVisible);
+            ApplyChatChromeLayout();
             if (_zenActive)
             {
                 ZenExitPill.Focus(FocusState.Programmatic);
             }
         }
 
-        // ---- True Contextual Inspector (Figma / Blender Properties) ----
-
-        private void UpdateContextualInspector()
+        private void OnActiveProjectHeaderClick(object sender, RoutedEventArgs e)
         {
-            if (_activeSection == "home")
+            SwitchMode("pro", false);
+            NavigateToSection("projects", true);
+        }
+
+        private void OnQuickJumpClick(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            string section = btn != null ? (btn.Tag as string ?? "projects") : "projects";
+            _composerPlusOpen = false;
+            ComposerPlusDrawer.Visibility = Visibility.Collapsed;
+            SwitchMode("pro", false);
+            NavigateToSection(section, true);
+        }
+
+        // ---- Persistent Conversation Sessions (ConversationService) ----
+
+        private async Task LoadConversationSessionsAsync()
+        {
+            _sessions = await ConversationService.LoadSessionsAsync();
+            RefreshSessionsListView();
+
+            ConversationSession match = !string.IsNullOrEmpty(_settings.ActiveConversationId)
+                ? _sessions.FirstOrDefault(s => string.Equals(s.Id, _settings.ActiveConversationId, StringComparison.Ordinal))
+                : null;
+
+            if (match != null && match.Turns != null && match.Turns.Count > 0)
             {
-                InspectorTitleText.Text = Loc("Mission Control · IA", "Mission Control · AI");
-                InspectorDetailsText.Text =
-                    Loc("Modèle : ", "Model: ") + (string.IsNullOrEmpty(_settings.SelectedGeminiModel) ? Loc("aucun", "none") : _settings.SelectedGeminiModel.Replace("models/", string.Empty)) + "\n" +
-                    "Temp : " + _settings.GeminiTemperature.ToString("0.0#") + "\n" +
-                    "Max tokens : " + _settings.GeminiMaxOutputTokens + "\n" +
-                    "Streaming SSE : " + (_settings.GeminiStreamingEnabled ? "ON" : "OFF") + "\n" +
-                    Loc("Fichier actif : ", "Active file: ") + (_activeTab != null ? _activeTab.RelativePath : Loc("aucun", "none"));
-                InspectorAction1Btn.Content = Loc("Fournisseurs IA", "AI Providers");
-                InspectorAction2Btn.Content = Loc("Ouvrir Code Studio", "Open Code Studio");
-                InspectorAction3Btn.Content = Loc("Exporter ZIP", "Export ZIP");
-            }
-            else if (_activeSection == "code")
-            {
-                int lines = 0;
-                int chars = 0;
-                if (_activeTab != null && _activeTab.Content != null)
-                {
-                    chars = _activeTab.Content.Length;
-                    lines = _activeTab.Content.Count(c => c == '\n') + 1;
-                }
-                InspectorTitleText.Text = Loc("Propriétés éditeur", "Editor Properties");
-                InspectorDetailsText.Text =
-                    Loc("Fichier : ", "File: ") + (_activeTab != null ? _activeTab.RelativePath : Loc("aucun", "none")) + "\n" +
-                    Loc("Langage : ", "Language: ") + (_activeTab != null ? _activeTab.Language : "—") + "\n" +
-                    Loc("Lignes : ", "Lines: ") + lines + " (" + chars + " car.)\n" +
-                    Loc("État : ", "State: ") + (_activeTab != null && _activeTab.IsDirty ? Loc("Modifié", "Dirty") : Loc("Propre", "Clean")) + "\n" +
-                    Loc("Onglets : ", "Tabs: ") + _tabs.Count;
-                InspectorAction1Btn.Content = Loc("Enregistrer (checkpoint)", "Save (checkpoint)");
-                InspectorAction2Btn.Content = Loc("Formater le code", "Format code");
-                InspectorAction3Btn.Content = Loc("Afficher symboles", "Toggle symbols");
-            }
-            else if (_activeSection == "workspace")
-            {
-                WorkspaceFileEntry sel = FileExplorerList.SelectedItem as WorkspaceFileEntry;
-                InspectorTitleText.Text = Loc("Inspecteur fichier", "File Inspector");
-                InspectorDetailsText.Text =
-                    "Workspace : " + _settings.ActiveWorkspaceId + "\n" +
-                    Loc("Projet : ", "Project: ") + _settings.ActiveProjectName + "\n" +
-                    (sel != null
-                        ? (sel.IsDirectory ? "[DIR] " : "[FILE] ") + sel.RelativePath + "\n" +
-                          Loc("Taille : ", "Size: ") + sel.SizeBytes + " o\n" +
-                          Loc("Favori : ", "Favorite: ") + (sel.IsFavorite ? "★" : "—")
-                        : Loc("Sélectionnez un élément.", "Select an item."));
-                InspectorAction1Btn.Content = Loc("Ouvrir dans Studio", "Open in Studio");
-                InspectorAction2Btn.Content = Loc("Basculer favori ★", "Toggle favorite ★");
-                InspectorAction3Btn.Content = Loc("Exporter ZIP", "Export ZIP");
-            }
-            else if (_activeSection == "agents")
-            {
-                TaskViewModel t = TasksListView.SelectedItem as TaskViewModel;
-                InspectorTitleText.Text = Loc("Inspecteur DAG", "DAG Inspector");
-                InspectorDetailsText.Text = t != null
-                    ? "ID : " + t.Id + "\n" +
-                      Loc("Titre : ", "Title: ") + t.Title + "\n" +
-                      "Agent : " + t.AssignedAgent + "\n" +
-                      Loc("Statut : ", "Status: ") + t.Status + "\n" +
-                      Loc("Bloqué par : ", "Blocked by: ") + (t.BlockedBy.Count > 0 ? string.Join(", ", t.BlockedBy) : "—")
-                    : Loc("Cliquez un nœud du graphe DAG pour l'inspecter.", "Click a DAG node to inspect it.");
-                InspectorAction1Btn.Content = Loc("Démarrer tâche", "Start task");
-                InspectorAction2Btn.Content = Loc("Actualiser graphe", "Refresh graph");
-                InspectorAction3Btn.Content = Loc("Audit permissions", "Permission audit");
-            }
-            else if (_activeSection == "terminal")
-            {
-                InspectorTitleText.Text = Loc("Session terminal", "Terminal Session");
-                InspectorDetailsText.Text =
-                    "CWD : " + _terminalCwd + "\n" +
-                    Loc("Historique : ", "History: ") + _terminalHistory.Count + " cmd\n" +
-                    Loc("Mode : Interne Xbox (pas de shell OS)", "Mode: Internal Xbox (no OS shell)");
-                InspectorAction1Btn.Content = "neofetch";
-                InspectorAction2Btn.Content = "checkpoints";
-                InspectorAction3Btn.Content = "tasks";
+                LoadSessionIntoStage(match);
             }
             else
             {
-                InspectorTitleText.Text = Loc("Contexte actif", "Active Context");
-                InspectorDetailsText.Text =
-                    "Workspace : " + _settings.ActiveWorkspaceId + "\n" +
-                    Loc("Projet : ", "Project: ") + _settings.ActiveProjectName + "\n" +
-                    Loc("Fichier : ", "File: ") + (_activeTab != null ? _activeTab.RelativePath : Loc("aucun", "none")) + "\n" +
-                    "Preset : " + _settings.WorkspacePreset + "\n" +
-                    "Rust core : v0.3.0 (" + _lastRustPassed + "/" + _lastRustTotal + ")";
-                InspectorAction1Btn.Content = Loc("Diagnostics", "Diagnostics");
-                InspectorAction2Btn.Content = Loc("Palette [Y]", "Palette [Y]");
-                InspectorAction3Btn.Content = Loc("Aide", "Help");
+                StartFreshEmptySession();
             }
         }
 
-        private async void OnInspectorAction1Click(object sender, RoutedEventArgs e)
+        private void RefreshSessionsListView()
         {
-            if (_activeSection == "home") NavigateToSection("ai", true);
-            else if (_activeSection == "code") await SaveActiveTabAsync();
-            else if (_activeSection == "workspace") OnOpenSelectedFileClick(sender, e);
-            else if (_activeSection == "agents") await TransitionSelectedTaskAsync("running");
-            else if (_activeSection == "terminal") await ExecuteTerminalLineAsync("neofetch");
-            else NavigateToSection("diagnostics", true);
-        }
-
-        private async void OnInspectorAction2Click(object sender, RoutedEventArgs e)
-        {
-            if (_activeSection == "home") NavigateToSection("code", true);
-            else if (_activeSection == "code") OnFormatCodeClick(sender, e);
-            else if (_activeSection == "workspace") OnToggleFavoriteClick(sender, e);
-            else if (_activeSection == "agents") await RefreshAgentsViewAsync();
-            else if (_activeSection == "terminal") await ExecuteTerminalLineAsync("checkpoints");
-            else await OpenPaletteAsync();
-        }
-
-        private async void OnInspectorAction3Click(object sender, RoutedEventArgs e)
-        {
-            if (_activeSection == "home" || _activeSection == "workspace") OnExportZipClick(sender, e);
-            else if (_activeSection == "code") OnToggleSymbolsClick(sender, e);
-            else if (_activeSection == "agents") OnRefreshAuditClick(sender, e);
-            else if (_activeSection == "terminal") await ExecuteTerminalLineAsync("tasks");
-            else NavigateToSection("help", true);
-        }
-
-        private void OnToggleSandboxNoteClick(object sender, RoutedEventArgs e)
-        {
-            _sandboxNoteExpanded = !_sandboxNoteExpanded;
-            SandboxNoticePanel.Visibility = _sandboxNoteExpanded ? Visibility.Visible : Visibility.Collapsed;
-            SandboxDisclosureBtn.Content = (_sandboxNoteExpanded ? "▾ " : "▸ ") + Loc("Limites sandbox Xbox", "Xbox sandbox limits");
-        }
-
-        // ---- Universal Searchable Command Palette (VS Code / JetBrains / Linear) ----
-
-        private async void OnOpenPaletteClick(object sender, RoutedEventArgs e)
-        {
-            await OpenPaletteAsync();
-        }
-
-        private async Task OpenPaletteAsync()
-        {
-            _overlayReturnFocus = FocusManager.GetFocusedElement() as Control;
-            RadialOverlay.Visibility = Visibility.Collapsed;
-            PaletteOverlay.Visibility = Visibility.Visible;
-            await RebuildPaletteIndexAsync();
-            PaletteSearchBox.Text = string.Empty;
-            PaletteResultsList.ItemsSource = _paletteIndex;
-            CompositionEffects.AnimateEntrance(PaletteCard, _settings.ReducedMotion, 12f, 150);
-            PaletteSearchBox.Focus(FocusState.Programmatic);
-        }
-
-        private async Task RebuildPaletteIndexAsync()
-        {
-            List<PaletteCommandItem> items = new List<PaletteCommandItem>
+            _suppressSessionSelection = true;
+            try
             {
-                new PaletteCommandItem { Id = "nav-home", Category = "Vue", Title = Loc("01 / Centre IA — Mission Control", "01 / AI Center — Mission Control"), Shortcut = "LB/RB", Tag = "nav:home" },
-                new PaletteCommandItem { Id = "nav-ws", Category = "Vue", Title = Loc("02 / Workspaces & Portabilité", "02 / Workspaces & Portability"), Shortcut = "", Tag = "nav:workspace" },
-                new PaletteCommandItem { Id = "nav-code", Category = "Vue", Title = Loc("03 / Code Studio", "03 / Code Studio"), Shortcut = "", Tag = "nav:code" },
-                new PaletteCommandItem { Id = "nav-agents", Category = "Vue", Title = Loc("04 / Agents & Graphe DAG", "04 / Agents & DAG Graph"), Shortcut = "", Tag = "nav:agents" },
-                new PaletteCommandItem { Id = "nav-term", Category = "Vue", Title = Loc("05 / Terminal interne", "05 / Internal Terminal"), Shortcut = "", Tag = "nav:terminal" },
-                new PaletteCommandItem { Id = "nav-ai", Category = "Vue", Title = Loc("06 / Fournisseurs IA (Gemini)", "06 / AI Providers (Gemini)"), Shortcut = "", Tag = "nav:ai" },
-                new PaletteCommandItem { Id = "nav-gh", Category = "Vue", Title = Loc("07 / GitHub", "07 / GitHub"), Shortcut = "", Tag = "nav:github" },
-                new PaletteCommandItem { Id = "nav-portal", Category = "Vue", Title = Loc("08 / Device Portal", "08 / Device Portal"), Shortcut = "", Tag = "nav:portal" },
-                new PaletteCommandItem { Id = "nav-diag", Category = "Vue", Title = Loc("09 / Diagnostics & Observabilité", "09 / Diagnostics & Observability"), Shortcut = "", Tag = "nav:diagnostics" },
-                new PaletteCommandItem { Id = "nav-set", Category = "Vue", Title = Loc("10 / Paramètres", "10 / Settings"), Shortcut = "", Tag = "nav:settings" },
-                new PaletteCommandItem { Id = "nav-help", Category = "Vue", Title = Loc("11 / Aide & Documentation", "11 / Help & Documentation"), Shortcut = "", Tag = "nav:help" },
-
-                new PaletteCommandItem { Id = "pre-mission", Category = "Preset", Title = "Workspace → Mission", Shortcut = "", Tag = "preset:Mission" },
-                new PaletteCommandItem { Id = "pre-code", Category = "Preset", Title = "Workspace → Code", Shortcut = "", Tag = "preset:Code" },
-                new PaletteCommandItem { Id = "pre-orch", Category = "Preset", Title = "Workspace → Orchestrate", Shortcut = "", Tag = "preset:Orchestrate" },
-                new PaletteCommandItem { Id = "pre-term", Category = "Preset", Title = "Workspace → Terminal", Shortcut = "", Tag = "preset:Terminal" },
-
-                new PaletteCommandItem { Id = "act-zen", Category = "Action", Title = Loc("Basculer Cockpit Zen", "Toggle Cockpit Zen"), Shortcut = "LT+RT", Tag = "action:zen" },
-                new PaletteCommandItem { Id = "act-insp", Category = "Action", Title = Loc("Afficher / masquer Inspecteur", "Toggle Inspector"), Shortcut = "", Tag = "action:inspector" },
-                new PaletteCommandItem { Id = "act-save", Category = "Action", Title = Loc("Enregistrer le fichier actif", "Save active file"), Shortcut = "Ctrl+S", Tag = "action:save" },
-                new PaletteCommandItem { Id = "act-fmt", Category = "Action", Title = Loc("Formater le code actif", "Format active code"), Shortcut = "", Tag = "action:format" },
-                new PaletteCommandItem { Id = "act-sym", Category = "Action", Title = Loc("Basculer panneau Symboles", "Toggle Symbols outline"), Shortcut = "", Tag = "action:symbols" },
-                new PaletteCommandItem { Id = "act-zip", Category = "Action", Title = Loc("Exporter projet en ZIP", "Export project as ZIP"), Shortcut = "", Tag = "action:export" },
-                new PaletteCommandItem { Id = "act-diag", Category = "Action", Title = Loc("Relancer les diagnostics Rust", "Run Rust diagnostics"), Shortcut = "", Tag = "action:diag" },
-                new PaletteCommandItem { Id = "cmd-neo", Category = "Terminal", Title = "neofetch (bannière XENON)", Shortcut = "", Tag = "cmd:neofetch" }
-            };
-
-            List<WorkspaceFileEntry> files = await WorkspaceService.ListProjectFilesAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName);
-            for (int i = 0; i < files.Count; i++)
-            {
-                if (files[i].IsDirectory) continue;
-                items.Add(new PaletteCommandItem
+                SessionsListView.ItemsSource = null;
+                SessionsListView.ItemsSource = _sessions;
+                if (_currentSession != null)
                 {
-                    Id = "file-" + i,
-                    Category = Loc("Fichier", "File"),
-                    Title = files[i].RelativePath,
-                    Shortcut = files[i].IsFavorite ? "★" : string.Empty,
-                    Tag = "file:" + files[i].RelativePath
-                });
-            }
-
-            _paletteIndex = items;
-        }
-
-        private void OnPaletteSearchChanged(object sender, TextChangedEventArgs e)
-        {
-            string q = (PaletteSearchBox.Text ?? string.Empty).Trim();
-            if (string.IsNullOrEmpty(q))
-            {
-                PaletteResultsList.ItemsSource = _paletteIndex;
-                return;
-            }
-            PaletteResultsList.ItemsSource = _paletteIndex
-                .Where(item =>
-                    item.Title.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    item.Category.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
-                .ToList();
-        }
-
-        private async void OnPaletteSearchKeyDown(object sender, KeyRoutedEventArgs e)
-        {
-            if (e.Key == VirtualKey.Enter)
-            {
-                e.Handled = true;
-                List<PaletteCommandItem> list = PaletteResultsList.ItemsSource as List<PaletteCommandItem>;
-                PaletteCommandItem pick = (PaletteResultsList.SelectedItem as PaletteCommandItem) ?? (list != null ? list.FirstOrDefault() : null);
-                if (pick != null)
-                {
-                    await ExecutePaletteTagAsync(pick.Tag);
+                    SessionsListView.SelectedItem = _sessions.FirstOrDefault(s => string.Equals(s.Id, _currentSession.Id, StringComparison.Ordinal));
                 }
             }
-        }
-
-        private async void OnPaletteItemClick(object sender, ItemClickEventArgs e)
-        {
-            PaletteCommandItem item = e.ClickedItem as PaletteCommandItem;
-            if (item != null)
+            finally
             {
-                await ExecutePaletteTagAsync(item.Tag);
+                _suppressSessionSelection = false;
             }
         }
 
-        private void OpenOverlay(Grid overlay, Control firstFocus, UIElement animatedCard)
+        private void StartFreshEmptySession()
         {
-            _overlayReturnFocus = FocusManager.GetFocusedElement() as Control;
-            PaletteOverlay.Visibility = Visibility.Collapsed;
-            RadialOverlay.Visibility = Visibility.Collapsed;
-            overlay.Visibility = Visibility.Visible;
-            if (animatedCard != null)
-            {
-                CompositionEffects.AnimateEntrance(animatedCard, _settings.ReducedMotion, 12f, 150);
-            }
-            if (firstFocus != null)
-            {
-                firstFocus.Focus(FocusState.Programmatic);
-            }
+            _currentSession = ConversationService.CreateNewSession(
+                _settings.ActiveProjectName,
+                _settings.SelectedAgentId,
+                _settings.SelectedGeminiModel);
+            _settings.ActiveConversationId = _currentSession.Id;
+            ConversationFeedPanel.Children.Clear();
+            SessionTitleText.Text = Loc("Nouvelle session", "New session");
+            SessionTokensText.Text = "0 tok";
+            SessionMetaText.Text = Loc("Prêt", "Ready");
+            _lastProposedCode = null;
+            AiDiffReviewPanel.Visibility = Visibility.Collapsed;
+            AiDiffWell.Visibility = Visibility.Collapsed;
+            AiApplyProposalBtn.Visibility = Visibility.Collapsed;
+            AiDiffTitleText.Text = Loc("Aucune proposition de code dans cette session.", "No code proposals in this session.");
+            SetConversationActiveState(false);
         }
 
-        private void CloseOverlays()
+        private void LoadSessionIntoStage(ConversationSession session)
         {
-            bool wasOpen = PaletteOverlay.Visibility == Visibility.Visible || RadialOverlay.Visibility == Visibility.Visible;
-            PaletteOverlay.Visibility = Visibility.Collapsed;
-            RadialOverlay.Visibility = Visibility.Collapsed;
-            if (wasOpen && _overlayReturnFocus != null)
-            {
-                _overlayReturnFocus.Focus(FocusState.Programmatic);
-                _overlayReturnFocus = null;
-            }
-        }
+            if (session == null) return;
+            _currentSession = session;
+            _settings.ActiveConversationId = session.Id;
+            ConversationFeedPanel.Children.Clear();
 
-        private async void OnPaletteActionClick(object sender, RoutedEventArgs e)
-        {
-            Button btn = sender as Button;
-            string tag = btn != null ? btn.Tag as string : "close";
-            await ExecutePaletteTagAsync(tag);
-        }
+            SessionTitleText.Text = string.IsNullOrWhiteSpace(session.Title) ? Loc("Session", "Session") : session.Title;
+            SessionTokensText.Text = session.TotalTokens + " tok";
+            SessionMetaText.Text = (session.Turns != null ? session.Turns.Count : 0) + " msg";
 
-        private async Task ExecutePaletteTagAsync(string tag)
-        {
-            CloseOverlays();
-            if (string.IsNullOrEmpty(tag) || tag == "close") return;
-
-            if (tag.StartsWith("nav:", StringComparison.Ordinal))
+            if (session.Turns != null && session.Turns.Count > 0)
             {
-                NavigateToSection(tag.Substring(4), true);
-            }
-            else if (tag.StartsWith("preset:", StringComparison.Ordinal))
-            {
-                await ApplyWorkspacePresetAsync(tag.Substring(7), true);
-            }
-            else if (tag.StartsWith("file:", StringComparison.Ordinal))
-            {
-                await OpenFileInEditorAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, tag.Substring(5), true);
-            }
-            else if (tag == "cmd:neofetch")
-            {
-                NavigateToSection("terminal", true);
-                await ExecuteTerminalLineAsync("neofetch");
-            }
-            else if (tag == "action:zen")
-            {
-                _zenActive = !_zenActive;
-                UpdateLayoutColumns(_contextVisible);
-            }
-            else if (tag == "action:inspector")
-            {
-                _contextVisible = !_contextVisible;
-                UpdateLayoutColumns(_contextVisible);
-            }
-            else if (tag == "action:diag")
-            {
-                NavigateToSection("diagnostics", true);
-                await RunDiagnosticsAsync();
-            }
-            else if (tag == "action:save")
-            {
-                await SaveActiveTabAsync();
-            }
-            else if (tag == "action:format")
-            {
-                NavigateToSection("code", false);
-                OnFormatCodeClick(null, null);
-            }
-            else if (tag == "action:symbols")
-            {
-                NavigateToSection("code", false);
-                OnToggleSymbolsClick(null, null);
-            }
-            else if (tag == "action:export")
-            {
-                OnExportZipClick(null, null);
-            }
-        }
-
-        private async void OnPageKeyDown(object sender, KeyRoutedEventArgs e)
-        {
-            bool ctrl = (Window.Current.CoreWindow.GetKeyState(VirtualKey.Control) & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
-            bool shift = (Window.Current.CoreWindow.GetKeyState(VirtualKey.Shift) & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
-            bool alt = (Window.Current.CoreWindow.GetKeyState(VirtualKey.Menu) & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
-
-            bool lt = (Window.Current.CoreWindow.GetKeyState(VirtualKey.GamepadLeftTrigger) & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
-            bool rt = (Window.Current.CoreWindow.GetKeyState(VirtualKey.GamepadRightTrigger) & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
-            if (lt && rt && !_zenChordLatched)
-            {
-                _zenChordLatched = true;
-                _zenActive = !_zenActive;
-                UpdateLayoutColumns(_contextVisible);
-                e.Handled = true;
-                return;
-            }
-
-            if (e.Key == VirtualKey.GamepadB || e.Key == VirtualKey.Escape)
-            {
-                if (PaletteOverlay.Visibility == Visibility.Visible || RadialOverlay.Visibility == Visibility.Visible)
+                for (int i = 0; i < session.Turns.Count; i++)
                 {
-                    CloseOverlays();
-                    e.Handled = true;
-                    return;
+                    ConversationTurn t = session.Turns[i];
+                    StackPanel bodyHost;
+                    TextBlock bodyFallback;
+                    TextBlock metaBlock;
+                    AppendConversationTurn(
+                        string.IsNullOrEmpty(t.Role) ? (t.IsUser ? Loc("VOUS", "YOU") : "RA") : t.Role,
+                        t.MetaLine ?? t.Timestamp ?? string.Empty,
+                        t.Text ?? string.Empty,
+                        t.IsUser,
+                        !t.IsUser,
+                        out bodyHost,
+                        out bodyFallback,
+                        out metaBlock);
                 }
-                if (FindReplaceBar.Visibility == Visibility.Visible)
-                {
-                    FindReplaceBar.Visibility = Visibility.Collapsed;
-                    e.Handled = true;
-                    return;
-                }
-                if (_zenActive)
-                {
-                    _zenActive = false;
-                    UpdateLayoutColumns(_contextVisible);
-                    e.Handled = true;
-                    return;
-                }
+                SetConversationActiveState(true);
             }
-
-            bool inTextInput = FocusManager.GetFocusedElement() is TextBox ||
-                               FocusManager.GetFocusedElement() is PasswordBox ||
-                               FocusManager.GetFocusedElement() is RichEditBox;
-
-            if ((e.Key == VirtualKey.GamepadY && !inTextInput) || (ctrl && e.Key == VirtualKey.K))
+            else
             {
-                e.Handled = true;
-                await OpenPaletteAsync();
-                return;
-            }
-            if ((e.Key == VirtualKey.GamepadMenu && !inTextInput) || (alt && e.Key == VirtualKey.R))
-            {
-                OpenOverlay(RadialOverlay, RadialTopBtn, RadialCard);
-                e.Handled = true;
-                return;
-            }
-            if (ctrl && shift && e.Key == VirtualKey.Z)
-            {
-                _zenActive = !_zenActive;
-                UpdateLayoutColumns(_contextVisible);
-                e.Handled = true;
-                return;
-            }
-            if ((ctrl && e.Key == VirtualKey.B) || (e.Key == VirtualKey.GamepadView && !inTextInput))
-            {
-                _navRailVisible = !_navRailVisible;
-                UpdateLayoutColumns(_contextVisible);
-                e.Handled = true;
-                return;
-            }
-            if (ctrl && e.Key == VirtualKey.S)
-            {
-                e.Handled = true;
-                await SaveActiveTabAsync();
-                return;
-            }
-            if (e.Key == VirtualKey.GamepadLeftShoulder || e.Key == VirtualKey.GamepadRightShoulder)
-            {
-                int idx = Array.IndexOf(SectionOrder, _activeSection);
-                if (idx < 0) idx = 0;
-                int next = e.Key == VirtualKey.GamepadRightShoulder
-                    ? (idx + 1) % SectionOrder.Length
-                    : (idx - 1 + SectionOrder.Length) % SectionOrder.Length;
-                NavigateToSection(SectionOrder[next], true);
-                e.Handled = true;
+                SetConversationActiveState(false);
             }
         }
 
-        private void OnPageKeyUp(object sender, KeyRoutedEventArgs e)
+        private void OnSessionListSelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (e.Key == VirtualKey.GamepadLeftTrigger || e.Key == VirtualKey.GamepadRightTrigger)
+            if (_suppressSessionSelection) return;
+            ConversationSession picked = SessionsListView.SelectedItem as ConversationSession;
+            if (picked != null)
             {
-                _zenChordLatched = false;
+                LoadSessionIntoStage(picked);
             }
         }
 
-        private void OnActivityBadgeClick(object sender, RoutedEventArgs e)
+        private async void OnSessionItemClick(object sender, ItemClickEventArgs e)
         {
-            NavigateToSection("diagnostics", true);
-        }
-
-        // ---- 01. AI-FIRST CONVERSATIONAL WORKSPACE & PROGRESSIVE DRAWER ----
-
-        private void SetConversationActiveState(bool active)
-        {
-            _conversationActive = active;
-
-            HeroWelcomePanel.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
-            StarterIntentsPanel.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
-            SessionHeaderBar.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-            ConversationWell.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-
-            HeroTopSpacerRow.Height = active ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
-            ConversationFeedRow.Height = active ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
-            HeroBottomSpacerRow.Height = active ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
-
-            ComposerAnchorStack.HorizontalAlignment = active ? HorizontalAlignment.Stretch : HorizontalAlignment.Center;
-            ComposerAnchorStack.Width = active ? double.NaN : 820;
-            HomePromptBox.MinHeight = active ? 58 : 88;
-            HomePromptBox.FontSize = active ? 15 : 16;
-
-            bool showDrawer = active && _toolsDrawerOpen;
-            ProgressiveDrawer.Visibility = showDrawer ? Visibility.Visible : Visibility.Collapsed;
-            ProgressiveDrawerCol.Width = showDrawer ? new GridLength(368) : new GridLength(0);
-            ToggleToolsDrawerBtn.Content = showDrawer ? Loc("Masquer outils", "Hide tools") : Loc("Outils ▸", "Tools ▸");
-
-            PresetBezel.Visibility = (_activeSection != "home" || active || _navRailVisible) ? Visibility.Visible : Visibility.Collapsed;
-
-            if (active)
+            ConversationSession picked = e.ClickedItem as ConversationSession;
+            if (picked != null)
             {
-                CompositionEffects.AnimateEntrance(ConversationWell, _settings.ReducedMotion, 8f, 150);
-                if (showDrawer)
-                {
-                    CompositionEffects.AnimateEntrance(ProgressiveDrawer, _settings.ReducedMotion, 10f, 170);
-                }
+                LoadSessionIntoStage(picked);
+                _settings.ActiveConversationId = picked.Id;
+                await SettingsService.SaveAsync(_settings);
             }
         }
 
-        private void OnToggleToolsDrawerClick(object sender, RoutedEventArgs e)
+        private async void OnDeleteSessionClick(object sender, RoutedEventArgs e)
         {
-            _toolsDrawerOpen = !_toolsDrawerOpen;
-            SetConversationActiveState(_conversationActive);
+            ConversationSession target = (SessionsListView.SelectedItem as ConversationSession) ?? _currentSession;
+            if (target == null) return;
+            await ConversationService.DeleteSessionAsync(target.Id);
+            _sessions = await ConversationService.LoadSessionsAsync();
+            RefreshSessionsListView();
+            if (_currentSession != null && string.Equals(_currentSession.Id, target.Id, StringComparison.Ordinal))
+            {
+                StartFreshEmptySession();
+            }
         }
 
         private void OnNewConversationClick(object sender, RoutedEventArgs e)
@@ -1059,142 +627,109 @@ namespace XenonStudio.Xbox
             {
                 _geminiCts.Cancel();
             }
-            ConversationFeedPanel.Children.Clear();
-            _sessionTokensTotal = 0;
-            SessionTokensText.Text = "0 tok";
-            SessionTaskMetaText.Text = Loc("Prêt", "Ready");
-            _lastProposedCode = null;
-            AiDiffReviewPanel.Visibility = Visibility.Collapsed;
-            AiDiffWell.Visibility = Visibility.Collapsed;
-            AiApplyProposalBtn.Visibility = Visibility.Collapsed;
-            AiDiffTitleText.Text = Loc("Aucune proposition de code dans cette session.", "No code proposals in this session.");
             HomePromptBox.Text = string.Empty;
-            SetConversationActiveState(false);
+            StartFreshEmptySession();
             HomePromptBox.Focus(FocusState.Programmatic);
         }
 
-        private void OnDrawerTabClick(object sender, RoutedEventArgs e)
+        // ---- Chat Mode State 0 <-> State 1 & Minimal '+' Composer ----
+
+        private void SetConversationActiveState(bool active)
         {
-            Button btn = sender as Button;
-            if (btn != null && btn.Tag is string)
+            HeroWelcomePanel.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
+            StarterIntentsPanel.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
+            SessionHeaderBar.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+            HomeChatScroll.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+
+            HeroTopSpacerRow.Height = active ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+            ConversationFeedRow.Height = active ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+            HeroBottomSpacerRow.Height = active ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+
+            ComposerAnchorStack.MaxWidth = active ? 940 : 780;
+            HomePromptBox.MinHeight = active ? 52 : 68;
+            HomePromptBox.FontSize = active ? 15 : 16;
+
+            if (active)
             {
-                SwitchDrawerTab((string)btn.Tag);
+                CompositionEffects.AnimateEntrance(HomeChatScroll, _settings.ReducedMotion, 8f, 150);
+            }
+            ApplyChatChromeLayout();
+        }
+
+        private void OnToggleComposerPlusClick(object sender, RoutedEventArgs e)
+        {
+            _composerPlusOpen = !_composerPlusOpen;
+            ComposerPlusDrawer.Visibility = _composerPlusOpen ? Visibility.Visible : Visibility.Collapsed;
+            ComposerPlusBtn.Content = _composerPlusOpen ? "×" : "+";
+            if (_composerPlusOpen)
+            {
+                CompositionEffects.AnimateEntrance(ComposerPlusDrawer, _settings.ReducedMotion, 6f, 130);
+                DrawerAttachFileBtn.Focus(FocusState.Programmatic);
             }
         }
 
-        private void SwitchDrawerTab(string tab)
+        private void UpdateComposerSummary()
         {
-            _activeDrawerTab = tab;
-            DrawerDiffPanel.Visibility = tab == "diff" ? Visibility.Visible : Visibility.Collapsed;
-            DrawerProjectPanel.Visibility = tab == "project" ? Visibility.Visible : Visibility.Collapsed;
-            DrawerTermPanel.Visibility = tab == "terminal" ? Visibility.Visible : Visibility.Collapsed;
-            DrawerActivityPanel.Visibility = tab == "activity" ? Visibility.Visible : Visibility.Collapsed;
+            string modelShort = string.IsNullOrEmpty(_settings.SelectedGeminiModel)
+                ? Loc("Gemini non configuré", "Gemini not configured")
+                : _settings.SelectedGeminiModel.Replace("models/", string.Empty);
 
-            Brush accent = (Brush)Application.Current.Resources["XenonAccentBlueBrush"];
-            Brush primary = (Brush)Application.Current.Resources["XenonTextPrimaryBrush"];
-            Brush secondary = (Brush)Application.Current.Resources["XenonTextSecondaryBrush"];
-            Brush elevated = (Brush)Application.Current.Resources["XenonBgElevatedBrush"];
-            Brush transparent = new SolidColorBrush(Colors.Transparent);
+            ComposerModelBtn.Content = string.IsNullOrEmpty(_settings.SelectedGeminiModel)
+                ? Loc("Configurer Gemini →", "Configure Gemini →")
+                : modelShort;
 
-            Button[] tabs = { DrawerTabDiffBtn, DrawerTabProjectBtn, DrawerTabTermBtn, DrawerTabActivityBtn };
-            for (int i = 0; i < tabs.Length; i++)
-            {
-                Button b = tabs[i];
-                bool on = string.Equals(b.Tag as string, tab, StringComparison.OrdinalIgnoreCase);
-                b.Background = on ? elevated : transparent;
-                b.BorderBrush = on ? accent : transparent;
-                b.Foreground = on ? primary : secondary;
-            }
-        }
-
-        private async void OnDrawerFileItemClick(object sender, ItemClickEventArgs e)
-        {
-            WorkspaceFileEntry entry = e.ClickedItem as WorkspaceFileEntry;
-            if (entry == null || entry.IsDirectory) return;
-            await OpenFileInEditorAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, entry.RelativePath, true);
-        }
-
-        private async void OnDrawerTerminalKeyDown(object sender, KeyRoutedEventArgs e)
-        {
-            if (e.Key == VirtualKey.Enter)
-            {
-                e.Handled = true;
-                await RunDrawerTerminalAsync();
-            }
-        }
-
-        private async void OnDrawerTerminalRunClick(object sender, RoutedEventArgs e)
-        {
-            await RunDrawerTerminalAsync();
-        }
-
-        private async Task RunDrawerTerminalAsync()
-        {
-            string cmd = DrawerTerminalInput.Text;
-            if (string.IsNullOrWhiteSpace(cmd)) return;
-            DrawerTerminalInput.Text = string.Empty;
-
-            List<TaskViewModel> tasks = XenonCoreBridge.ListTasks();
-            string stateJson = await WorkspaceService.BuildTerminalStateJsonAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, _terminalCwd, tasks);
-            TerminalExecResult res = XenonCoreBridge.ExecuteTerminalWithState(cmd, stateJson);
-
-            if (res.Action == "clear")
-            {
-                DrawerTerminalOutput.Text = string.Empty;
-                return;
-            }
-            string formatted = "$ " + cmd + "\n" + (string.IsNullOrEmpty(res.Output) ? "OK" : res.Output);
-            DrawerTerminalOutput.Text = string.IsNullOrEmpty(DrawerTerminalOutput.Text) || DrawerTerminalOutput.Text.StartsWith("ls, pwd", StringComparison.Ordinal)
-                ? formatted
-                : DrawerTerminalOutput.Text + "\n\n" + formatted;
-        }
-
-        private void UpdateComposerChips()
-        {
-            if (string.IsNullOrEmpty(_settings.SelectedGeminiModel))
-            {
-                ComposerModelBtn.Content = Loc("Configurer Gemini →", "Configure Gemini →");
-            }
-            else
-            {
-                ComposerModelBtn.Content = _settings.SelectedGeminiModel.Replace("models/", string.Empty);
-            }
+            AgentProfileView selAgent = ComposerAgentCombo.SelectedItem as AgentProfileView;
+            string agentName = selAgent != null ? selAgent.DisplayName : (_settings.SelectedAgentId ?? "Main");
+            HeroContextLine.Text = (_settings.ActiveProjectName ?? "RA-Starter") + " · " + modelShort + " · " + agentName;
 
             string posture = _settings.PermissionPosture ?? "ask";
-            if (posture == "session")
-            {
-                ComposerPermBtn.Content = Loc("Perm. : Session", "Perm.: Session");
-                ComposerPermBtn.BorderBrush = (Brush)Application.Current.Resources["XenonWarningBrush"];
-            }
-            else if (posture == "readonly")
-            {
-                ComposerPermBtn.Content = Loc("Perm. : Lecture seule", "Perm.: Read-only");
-                ComposerPermBtn.BorderBrush = (Brush)Application.Current.Resources["XenonSuccessBrush"];
-            }
-            else
-            {
-                ComposerPermBtn.Content = Loc("Perm. : Demander", "Perm.: Ask");
-                ComposerPermBtn.BorderBrush = (Brush)Application.Current.Resources["XenonBorderSubtleBrush"];
-            }
+            if (posture == "session") DrawerPermBtn.Content = Loc("Perm. : Autonome (session)", "Perm.: Autonomous (session)");
+            else if (posture == "readonly") DrawerPermBtn.Content = Loc("Perm. : Lecture seule", "Perm.: Read-only");
+            else DrawerPermBtn.Content = Loc("Perm. : Demander", "Perm.: Ask");
 
             if (_attachContextEnabled && _activeTab != null)
             {
-                ComposerContextBtn.Content = "★ " + _activeTab.DisplayName;
-                ComposerContextBtn.BorderBrush = (Brush)Application.Current.Resources["XenonAccentBlueBrush"];
-            }
-            else if (_attachContextEnabled)
-            {
-                ComposerContextBtn.Content = Loc("Contexte : Projet", "Context: Project");
-                ComposerContextBtn.BorderBrush = (Brush)Application.Current.Resources["XenonAccentBlueBrush"];
+                int bytes = Encoding.UTF8.GetByteCount(_activeTab.Content ?? string.Empty);
+                DrawerAttachFileBtn.Content = Loc("Détacher : ", "Detach: ") + _activeTab.DisplayName + " (" + bytes + " o)";
             }
             else
             {
-                ComposerContextBtn.Content = Loc("Contexte : Aucun", "Context: None");
-                ComposerContextBtn.BorderBrush = (Brush)Application.Current.Resources["XenonBorderSubtleBrush"];
+                DrawerAttachFileBtn.Content = Loc("Attacher le fichier actif", "Attach active file");
             }
 
-            AgentProfileView selAgent = ComposerAgentCombo.SelectedItem as AgentProfileView;
-            SessionAgentBadge.Text = selAgent != null ? selAgent.DisplayName : (_settings.SelectedAgentId ?? "main");
+            // Dynamic active context badges — ONLY shown when non-default!
+            ComposerActiveBadgesPanel.Children.Clear();
+            if (_attachContextEnabled && _activeTab != null)
+            {
+                ComposerActiveBadgesPanel.Children.Add(BuildMiniBadge("★ " + _activeTab.DisplayName, true));
+            }
+            if (!string.Equals(_settings.SelectedAgentId ?? "main", "main", StringComparison.OrdinalIgnoreCase))
+            {
+                ComposerActiveBadgesPanel.Children.Add(BuildMiniBadge(agentName, false));
+            }
+            if (posture != "ask")
+            {
+                ComposerActiveBadgesPanel.Children.Add(BuildMiniBadge(posture == "session" ? "AUTO" : "RO", posture == "session"));
+            }
+        }
+
+        private Border BuildMiniBadge(string text, bool highlight)
+        {
+            return new Border
+            {
+                Background = highlight ? GetResourceBrush("RaVoltTintBrush") : GetResourceBrush("RaIndigoSurfaceBrush"),
+                BorderBrush = highlight ? GetResourceBrush("RaVoltRimBrush") : GetResourceBrush("RaBorderSubtleBrush"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(3),
+                Padding = new Thickness(7, 2, 7, 2),
+                Child = new TextBlock
+                {
+                    Text = text,
+                    FontFamily = (FontFamily)Application.Current.Resources["RaMonoFont"],
+                    FontSize = 11,
+                    Foreground = highlight ? GetResourceBrush("RaVoltBrush") : GetResourceBrush("RaTextSecondaryBrush")
+                }
+            };
         }
 
         private async void OnComposerAgentSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1204,13 +739,14 @@ namespace XenonStudio.Xbox
             if (agent == null) return;
             _settings.SelectedAgentId = agent.Id;
             await SettingsService.SaveAsync(_settings);
-            UpdateComposerChips();
+            UpdateComposerSummary();
         }
 
         private async void OnComposerModelClick(object sender, RoutedEventArgs e)
         {
             if (_discoveredModels == null || _discoveredModels.Count == 0)
             {
+                SwitchMode("pro", false);
                 NavigateToSection("ai", true);
                 return;
             }
@@ -1219,17 +755,13 @@ namespace XenonStudio.Xbox
             _settings.SelectedGeminiModel = _discoveredModels[next].Name;
             await SettingsService.SaveAsync(_settings);
             await RefreshGeminiStatusBadgeAsync();
-            UpdateComposerChips();
+            UpdateComposerSummary();
         }
 
         private async void OnCyclePermissionPostureClick(object sender, RoutedEventArgs e)
         {
             string current = _settings.PermissionPosture ?? "ask";
-            string next;
-            if (current == "ask") next = "session";
-            else if (current == "session") next = "readonly";
-            else next = "ask";
-
+            string next = current == "ask" ? "session" : (current == "session" ? "readonly" : "ask");
             _settings.PermissionPosture = next;
             if (next == "session")
             {
@@ -1246,28 +778,31 @@ namespace XenonStudio.Xbox
             }
             await PersistOrchestrationAsync();
             await SettingsService.SaveAsync(_settings);
-            UpdateComposerChips();
+            UpdateComposerSummary();
         }
 
         private void OnToggleAttachContextClick(object sender, RoutedEventArgs e)
         {
             _attachContextEnabled = !_attachContextEnabled;
-            UpdateComposerChips();
+            UpdateComposerSummary();
         }
 
         private void OnComposerTemplateSelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_suppressTemplateChanged) return;
-            PromptTemplateView tpl = HomePromptTemplateCombo.SelectedItem as PromptTemplateView;
+            PromptTemplateView tpl = ComposerTemplateCombo.SelectedItem as PromptTemplateView;
             if (tpl == null) return;
             Dictionary<string, string> vars = new Dictionary<string, string>
             {
-                { "project", _settings.ActiveProjectName ?? "XENON-Starter" },
+                { "project", _settings.ActiveProjectName ?? "RA-Starter" },
                 { "file", _activeTab != null ? _activeTab.RelativePath : "README.md" },
                 { "language", _activeTab != null ? _activeTab.Language : "rust" }
             };
             string rendered = XenonCoreBridge.RenderPrompt(tpl.Id, vars);
             HomePromptBox.Text = string.IsNullOrEmpty(rendered) ? tpl.Template : rendered;
+            _composerPlusOpen = false;
+            ComposerPlusDrawer.Visibility = Visibility.Collapsed;
+            ComposerPlusBtn.Content = "+";
             HomePromptBox.Focus(FocusState.Programmatic);
         }
 
@@ -1278,26 +813,31 @@ namespace XenonStudio.Xbox
             if (intent == "explore")
             {
                 HomePromptBox.Text = Loc(
-                    "Explore l'architecture du projet « " + _settings.ActiveProjectName + " » et propose les prochaines étapes prioritaires.",
-                    "Explore the architecture of project '" + _settings.ActiveProjectName + "' and propose the top next steps.");
+                    "Explore l'architecture du projet « " + _settings.ActiveProjectName + " » et propose les prochaines étapes concrètes.",
+                    "Explore the architecture of project '" + _settings.ActiveProjectName + "' and propose concrete next steps.");
                 HomePromptBox.Focus(FocusState.Programmatic);
             }
             else if (intent == "review")
             {
-                _attachContextEnabled = true;
-                UpdateComposerChips();
-                HomePromptBox.Text = _activeTab != null
-                    ? Loc("Analyse ce fichier, détecte les risques potentiels et propose une amélioration propre.", "Review this file, spot potential risks, and propose a clean improvement.")
-                    : Loc("Ouvrez un fichier dans Code Studio puis demandez une revue de code.", "Open a file in Code Studio then request a code review.");
-                HomePromptBox.Focus(FocusState.Programmatic);
+                if (_activeTab != null)
+                {
+                    _attachContextEnabled = true;
+                    UpdateComposerSummary();
+                    HomePromptBox.Text = Loc(
+                        "Inspecte le fichier actif, relève les risques techniques et propose une amélioration propre.",
+                        "Inspect the active file, flag technical risks, and propose a clean improvement.");
+                    HomePromptBox.Focus(FocusState.Programmatic);
+                }
+                else
+                {
+                    SwitchMode("pro", false);
+                    NavigateToSection("code", true);
+                }
             }
-            else if (intent == "code")
+            else if (intent == "console")
             {
-                NavigateToSection("code", true);
-            }
-            else if (intent == "terminal")
-            {
-                NavigateToSection("terminal", true);
+                SwitchMode("pro", false);
+                NavigateToSection("console", true);
             }
         }
 
@@ -1306,8 +846,8 @@ namespace XenonStudio.Xbox
             _suppressTemplateChanged = true;
             try
             {
-                HomePromptTemplateCombo.ItemsSource = XenonCoreBridge.ListPrompts();
-                HomePromptTemplateCombo.SelectedIndex = -1;
+                ComposerTemplateCombo.ItemsSource = XenonCoreBridge.ListPrompts();
+                ComposerTemplateCombo.SelectedIndex = -1;
             }
             finally
             {
@@ -1338,25 +878,32 @@ namespace XenonStudio.Xbox
             }
         }
 
-        private void AppendConversationTurn(string roleLabel, string meta, string text, bool isUser, out TextBlock bodyOut, out TextBlock metaOut)
+        private void AppendConversationTurn(
+            string roleLabel,
+            string meta,
+            string text,
+            bool isUser,
+            bool renderMarkdown,
+            out StackPanel bodyHostOut,
+            out TextBlock bodyFallbackOut,
+            out TextBlock metaOut)
         {
-            Brush accent = (Brush)Application.Current.Resources["XenonAccentBlueBrush"];
-            Brush violet = (Brush)Application.Current.Resources["XenonAccentVioletBrush"];
-            Brush primary = (Brush)Application.Current.Resources["XenonTextPrimaryBrush"];
-            Brush subtle = (Brush)Application.Current.Resources["XenonBorderSubtleBrush"];
-            Brush userBg = (Brush)Application.Current.Resources["XenonAnodizedPanelBrush"];
-            Brush aiBg = new SolidColorBrush(Colors.Transparent);
+            Brush volt = GetResourceBrush("RaVoltBrush");
+            Brush indigo = GetResourceBrush("RaIndigoTextBrush");
+            Brush primary = GetResourceBrush("RaTextPrimaryBrush");
+            Brush muted = GetResourceBrush("RaTextMutedBrush");
+            Brush userWash = new SolidColorBrush(Color.FromArgb(46, 69, 70, 95));
 
-            Border card = new Border
+            Border block = new Border
             {
-                Background = isUser ? userBg : aiBg,
-                BorderBrush = isUser ? accent : subtle,
-                BorderThickness = isUser ? new Thickness(2, 0, 0, 0) : new Thickness(0, 0, 0, 1),
-                CornerRadius = isUser ? new CornerRadius(6) : new CornerRadius(0),
-                Padding = new Thickness(12, 10, 12, 10)
+                Background = isUser ? userWash : new SolidColorBrush(Colors.Transparent),
+                BorderBrush = isUser ? volt : GetResourceBrush("RaBorderSubtleBrush"),
+                BorderThickness = isUser ? new Thickness(3, 0, 0, 0) : new Thickness(0, 0, 0, 1),
+                CornerRadius = isUser ? new CornerRadius(0, 4, 4, 0) : new CornerRadius(0),
+                Padding = isUser ? new Thickness(16, 12, 16, 12) : new Thickness(4, 6, 4, 16)
             };
 
-            StackPanel stack = new StackPanel { Spacing = 6 };
+            StackPanel outer = new StackPanel { Spacing = 8 };
             Grid header = new Grid();
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -1364,45 +911,80 @@ namespace XenonStudio.Xbox
             TextBlock who = new TextBlock
             {
                 Text = roleLabel,
-                FontFamily = (FontFamily)Application.Current.Resources["XenonMonoFont"],
-                FontSize = 12,
+                FontFamily = (FontFamily)Application.Current.Resources["RaMonoFont"],
+                FontSize = 11.5,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = isUser ? accent : violet
+                Foreground = isUser ? volt : indigo
             };
             Grid.SetColumn(who, 0);
 
             TextBlock metaBlock = new TextBlock
             {
                 Text = meta ?? string.Empty,
-                FontFamily = (FontFamily)Application.Current.Resources["XenonMonoFont"],
+                FontFamily = (FontFamily)Application.Current.Resources["RaMonoFont"],
                 FontSize = 11,
-                Foreground = (Brush)Application.Current.Resources["XenonTextMutedBrush"]
+                Foreground = muted
             };
             Grid.SetColumn(metaBlock, 1);
 
             header.Children.Add(who);
             header.Children.Add(metaBlock);
+            outer.Children.Add(header);
 
-            TextBlock body = new TextBlock
+            StackPanel bodyHost = new StackPanel { Spacing = 8 };
+            TextBlock bodyFallback = new TextBlock
             {
                 Text = text ?? string.Empty,
-                FontSize = 15,
-                LineHeight = 22,
+                FontFamily = (FontFamily)Application.Current.Resources["RaBodyFont"],
+                FontSize = 15.5,
+                LineHeight = 24,
                 TextWrapping = TextWrapping.Wrap,
                 IsTextSelectionEnabled = true,
                 Foreground = primary
             };
 
-            stack.Children.Add(header);
-            stack.Children.Add(body);
-            card.Child = stack;
+            if (renderMarkdown && !string.IsNullOrEmpty(text))
+            {
+                DiffCodeExtractor.RenderMessageContent(bodyHost, text, CopySnippetToClipboard, OpenSnippetInDiffSheet);
+            }
+            else
+            {
+                bodyHost.Children.Add(bodyFallback);
+            }
 
-            ConversationFeedPanel.Children.Add(card);
+            outer.Children.Add(bodyHost);
+            block.Child = outer;
+
+            ConversationFeedPanel.Children.Add(block);
             HomeChatScroll.UpdateLayout();
             HomeChatScroll.ChangeView(null, HomeChatScroll.ScrollableHeight, null);
 
-            bodyOut = body;
+            bodyHostOut = bodyHost;
+            bodyFallbackOut = bodyFallback;
             metaOut = metaBlock;
+        }
+
+        private void CopySnippetToClipboard(string code)
+        {
+            if (string.IsNullOrEmpty(code)) return;
+            DataPackage pkg = new DataPackage();
+            pkg.SetText(code);
+            Clipboard.SetContent(pkg);
+            SetHorizonState("ok", Loc("Extrait copié", "Snippet copied"));
+        }
+
+        private void OpenSnippetInDiffSheet(string code)
+        {
+            if (string.IsNullOrEmpty(code)) return;
+            _lastProposedCode = code;
+            AiDiffTitleText.Text = _activeTab != null
+                ? Loc("Proposition → ", "Proposal → ") + _activeTab.RelativePath
+                : Loc("Ouvrez un fichier dans Code pour comparer.", "Open a file in Code to compare.");
+            AiDiffReviewPanel.Visibility = Visibility.Visible;
+            _artifactSheetOpen = true;
+            ApplyChatChromeLayout();
+            SwitchSheetTab("diff");
+            OnAiCompareDiffClick(null, null);
         }
 
         private async Task SendGeminiPromptAsync()
@@ -1410,14 +992,25 @@ namespace XenonStudio.Xbox
             string prompt = HomePromptBox.Text;
             if (string.IsNullOrWhiteSpace(prompt)) return;
 
+            _composerPlusOpen = false;
+            ComposerPlusDrawer.Visibility = Visibility.Collapsed;
+            ComposerPlusBtn.Content = "+";
+
+            if (_currentSession == null)
+            {
+                StartFreshEmptySession();
+            }
+
             string model = _settings.SelectedGeminiModel;
             if (string.IsNullOrWhiteSpace(model))
             {
-                if (!_conversationActive) SetConversationActiveState(true);
+                SetConversationActiveState(true);
+                StackPanel hErr;
                 TextBlock bErr, mErr;
-                AppendConversationTurn("XENON", Loc("Configuration requise", "Setup required"),
-                    Loc("Aucune clé ou modèle Gemini configuré. Ouvrez « Fournisseurs IA » (ou cliquez « Configurer Gemini → ») pour découvrir les modèles disponibles.", "No Gemini key or model configured yet. Open 'AI Providers' (or click 'Configure Gemini →') to discover available models."),
-                    false, out bErr, out mErr);
+                AppendConversationTurn("RA", Loc("Configuration requise", "Setup required"),
+                    Loc("Aucune clé ou modèle Gemini configuré. Ouvrez le Mode Pro → Fournisseurs IA (ou cliquez la pastille modèle) pour découvrir les modèles disponibles.",
+                        "No Gemini key or model configured yet. Open Pro Mode → AI Providers (or click the model pill) to discover available models."),
+                    false, false, out hErr, out bErr, out mErr);
                 SetHorizonState("warn", Loc("Modèle requis", "Model required"));
                 return;
             }
@@ -1471,18 +1064,38 @@ namespace XenonStudio.Xbox
                 req.UserApprovedContextDisclosure = true;
             }
 
-            // Transition smoothly into State 1 Active Conversation + Progressive Tool Drawer!
-            if (!_conversationActive)
+            SetConversationActiveState(true);
+            HomePromptBox.Text = string.Empty;
+
+            string timeLabel = DateTime.Now.ToString("HH:mm");
+            StackPanel userHost;
+            TextBlock userBody, userMeta;
+            AppendConversationTurn(Loc("VOUS", "YOU"), timeLabel, prompt, true, false, out userHost, out userBody, out userMeta);
+            AppendConversationTurn(
+                agentLabel + " · " + model.Replace("models/", string.Empty),
+                Loc("en cours…", "running…"),
+                string.Empty,
+                false,
+                false,
+                out _activeStreamContainer,
+                out _activeStreamTextBlock,
+                out _activeStreamMetaBlock);
+
+            _currentSession.Turns.Add(new ConversationTurn
             {
-                SetConversationActiveState(true);
+                Role = Loc("VOUS", "YOU"),
+                Text = prompt,
+                MetaLine = timeLabel,
+                Timestamp = DateTimeOffset.UtcNow.ToString("O"),
+                IsUser = true
+            });
+            if (_currentSession.Turns.Count == 1)
+            {
+                string compact = prompt.Replace("\r", " ").Replace("\n", " ").Trim();
+                _currentSession.Title = compact.Length > 48 ? compact.Substring(0, 48) + "…" : compact;
+                SessionTitleText.Text = _currentSession.Title;
             }
 
-            HomePromptBox.Text = string.Empty;
-            TextBlock userBody, userMeta;
-            AppendConversationTurn(Loc("VOUS", "YOU"), DateTime.Now.ToString("HH:mm"), prompt, true, out userBody, out userMeta);
-            AppendConversationTurn(agentLabel + " · " + model.Replace("models/", string.Empty), Loc("en cours...", "running..."), string.Empty, false, out _activeStreamTextBlock, out _activeStreamMetaBlock);
-
-            // Real Rust OrchestrationEngine task tracking (updates top-bar pills & DAG canvas!).
             string taskTitle = prompt.Length > 42 ? prompt.Substring(0, 41) + "…" : prompt;
             CoreCallResult createRes = XenonCoreBridge.CreateTask(taskTitle, prompt, agentId, null, 2);
             string createdTaskId = ExtractCreatedTaskId(createRes.RawJson);
@@ -1490,15 +1103,15 @@ namespace XenonStudio.Xbox
             {
                 XenonCoreBridge.TransitionTask(createdTaskId, "running");
             }
-            SessionTaskMetaText.Text = Loc("Agent actif : ", "Running agent: ") + agentLabel;
-            RebuildAgentPills(XenonCoreBridge.ListAgents());
+            SessionMetaText.Text = Loc("Agent actif : ", "Active agent: ") + agentLabel;
+            UpdateAgentBeacon(XenonCoreBridge.ListTasks());
 
             _geminiCts = new CancellationTokenSource();
             HomeSendBtn.IsEnabled = false;
+            HomeSendBtn.Visibility = Visibility.Collapsed;
             HomeCancelBtn.Visibility = Visibility.Visible;
             _lastProposedCode = null;
-            BeginBusy(Loc("Gemini en cours...", "Gemini running..."));
-            SetHorizonState("ai", Loc("Gemini en cours...", "Gemini running..."));
+            BeginBusy(Loc("Gemini en cours…", "Gemini running…"));
 
             try
             {
@@ -1525,28 +1138,51 @@ namespace XenonStudio.Xbox
                 else
                 {
                     result = await GeminiChatService.GenerateAsync(req, _geminiCts.Token);
-                    if (_activeStreamTextBlock != null && !string.IsNullOrEmpty(result.ResponseText))
-                    {
-                        _activeStreamTextBlock.Text = result.ResponseText;
-                    }
                 }
 
                 if (result.Ok)
                 {
-                    _sessionTokensTotal += result.TotalTokenCount;
-                    SessionTokensText.Text = _sessionTokensTotal + " tok";
-                    SessionTaskMetaText.Text = Loc("Terminé · ", "Completed · ") + result.ElapsedMs + " ms";
-                    if (_activeStreamMetaBlock != null)
+                    string metaLine = string.Format("OK · {0} ms · {1} tok", result.ElapsedMs, result.TotalTokenCount);
+                    _currentSession.TotalTokens += result.TotalTokenCount;
+                    _currentSession.Model = model;
+                    _currentSession.AgentId = agentId;
+                    SessionTokensText.Text = _currentSession.TotalTokens + " tok";
+                    SessionMetaText.Text = Loc("Terminé · ", "Done · ") + result.ElapsedMs + " ms";
+
+                    if (_activeStreamMetaBlock != null) _activeStreamMetaBlock.Text = metaLine;
+                    if (_activeStreamContainer != null)
                     {
-                        _activeStreamMetaBlock.Text = string.Format("OK · {0} ms · {1} tok", result.ElapsedMs, result.TotalTokenCount);
+                        DiffCodeExtractor.RenderMessageContent(
+                            _activeStreamContainer,
+                            result.ResponseText ?? string.Empty,
+                            CopySnippetToClipboard,
+                            OpenSnippetInDiffSheet);
                     }
+
+                    string proposed = DiffCodeExtractor.ExtractFirstCodeBlock(result.ResponseText);
+                    _currentSession.Turns.Add(new ConversationTurn
+                    {
+                        Role = agentLabel + " · " + model.Replace("models/", string.Empty),
+                        AgentLabel = agentLabel,
+                        Model = model,
+                        Text = result.ResponseText ?? string.Empty,
+                        MetaLine = metaLine,
+                        Timestamp = DateTimeOffset.UtcNow.ToString("O"),
+                        IsUser = false,
+                        HasCodeProposal = !string.IsNullOrEmpty(proposed)
+                    });
+
+                    await ConversationService.SaveSessionAsync(_currentSession);
+                    _sessions = await ConversationService.LoadSessionsAsync();
+                    RefreshSessionsListView();
+                    await SettingsService.SaveAsync(_settings);
+
                     if (!string.IsNullOrEmpty(createdTaskId))
                     {
                         XenonCoreBridge.TransitionTask(createdTaskId, "completed", null, result.TotalTokenCount + " tok");
                     }
-                    await ActivityService.RecordAsync("ai", "ok", "Gemini OK", model + " (" + result.TotalTokenCount + " tok)", "home");
+                    await ActivityService.RecordAsync("ai", "ok", "Gemini OK", model + " (" + result.TotalTokenCount + " tok)", "console");
 
-                    string proposed = DiffCodeExtractor.ExtractFirstCodeBlock(result.ResponseText);
                     if (!string.IsNullOrEmpty(proposed))
                     {
                         _lastProposedCode = proposed;
@@ -1554,14 +1190,14 @@ namespace XenonStudio.Xbox
                             ? Loc("Code proposé → ", "Proposed code → ") + _activeTab.RelativePath
                             : Loc("Code proposé (ouvrez un fichier pour comparer)", "Proposed code (open a file to diff)");
                         AiDiffReviewPanel.Visibility = Visibility.Visible;
-                        _toolsDrawerOpen = true;
-                        SetConversationActiveState(true);
-                        SwitchDrawerTab("diff");
+                        _artifactSheetOpen = true;
+                        ApplyChatChromeLayout();
+                        SwitchSheetTab("diff");
                     }
                 }
                 else if (result.Cancelled)
                 {
-                    SessionTaskMetaText.Text = Loc("Annulé", "Cancelled");
+                    SessionMetaText.Text = Loc("Annulé", "Cancelled");
                     if (_activeStreamMetaBlock != null) _activeStreamMetaBlock.Text = Loc("Annulé", "Cancelled");
                     if (!string.IsNullOrEmpty(createdTaskId))
                     {
@@ -1570,7 +1206,7 @@ namespace XenonStudio.Xbox
                 }
                 else
                 {
-                    SessionTaskMetaText.Text = Loc("Erreur", "Error");
+                    SessionMetaText.Text = Loc("Erreur", "Error");
                     if (_activeStreamMetaBlock != null) _activeStreamMetaBlock.Text = Loc("Erreur", "Error");
                     if (_activeStreamTextBlock != null && string.IsNullOrEmpty(_activeStreamTextBlock.Text))
                     {
@@ -1588,7 +1224,9 @@ namespace XenonStudio.Xbox
             finally
             {
                 HomeSendBtn.IsEnabled = true;
+                HomeSendBtn.Visibility = Visibility.Visible;
                 HomeCancelBtn.Visibility = Visibility.Collapsed;
+                _activeStreamContainer = null;
                 _activeStreamTextBlock = null;
                 _activeStreamMetaBlock = null;
                 EndBusy();
@@ -1609,6 +1247,81 @@ namespace XenonStudio.Xbox
             return string.Empty;
         }
 
+        // ---- Artifact Sheet Tabs ----
+
+        private void OnSheetTabClick(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            if (btn != null && btn.Tag is string)
+            {
+                SwitchSheetTab((string)btn.Tag);
+            }
+        }
+
+        private void SwitchSheetTab(string tab)
+        {
+            SheetDiffPanel.Visibility = tab == "diff" ? Visibility.Visible : Visibility.Collapsed;
+            SheetFilesList.Visibility = tab == "files" ? Visibility.Visible : Visibility.Collapsed;
+            SheetTermPanel.Visibility = tab == "terminal" ? Visibility.Visible : Visibility.Collapsed;
+            SheetTaskPanel.Visibility = tab == "task" ? Visibility.Visible : Visibility.Collapsed;
+
+            Brush volt = GetResourceBrush("RaVoltBrush");
+            Brush primary = GetResourceBrush("RaTextPrimaryBrush");
+            Brush muted = GetResourceBrush("RaTextMutedBrush");
+            Brush transparent = new SolidColorBrush(Colors.Transparent);
+
+            Button[] tabs = { SheetTabDiffBtn, SheetTabFilesBtn, SheetTabTermBtn, SheetTabTaskBtn };
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                Button b = tabs[i];
+                bool on = string.Equals(b.Tag as string, tab, StringComparison.OrdinalIgnoreCase);
+                b.BorderBrush = on ? volt : transparent;
+                b.Foreground = on ? primary : muted;
+            }
+        }
+
+        private async void OnSheetFileItemClick(object sender, ItemClickEventArgs e)
+        {
+            WorkspaceFileEntry entry = e.ClickedItem as WorkspaceFileEntry;
+            if (entry == null || entry.IsDirectory) return;
+            await OpenFileInEditorAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, entry.RelativePath, true);
+        }
+
+        private async void OnSheetTerminalKeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            if (e.Key == VirtualKey.Enter)
+            {
+                e.Handled = true;
+                await RunSheetTerminalAsync();
+            }
+        }
+
+        private async void OnSheetTerminalRunClick(object sender, RoutedEventArgs e)
+        {
+            await RunSheetTerminalAsync();
+        }
+
+        private async Task RunSheetTerminalAsync()
+        {
+            string cmd = SheetTerminalInput.Text;
+            if (string.IsNullOrWhiteSpace(cmd)) return;
+            SheetTerminalInput.Text = string.Empty;
+
+            List<TaskViewModel> tasks = XenonCoreBridge.ListTasks();
+            string stateJson = await WorkspaceService.BuildTerminalStateJsonAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, _terminalCwd, tasks);
+            TerminalExecResult res = XenonCoreBridge.ExecuteTerminalWithState(cmd, stateJson);
+
+            if (res.Action == "clear")
+            {
+                SheetTerminalOutput.Text = string.Empty;
+                return;
+            }
+            string formatted = "$ " + cmd + "\n" + (string.IsNullOrEmpty(res.Output) ? "OK" : res.Output);
+            SheetTerminalOutput.Text = string.IsNullOrEmpty(SheetTerminalOutput.Text) || SheetTerminalOutput.Text.StartsWith("ls, pwd", StringComparison.Ordinal)
+                ? formatted
+                : SheetTerminalOutput.Text + "\n\n" + formatted;
+        }
+
         private void OnAiCompareDiffClick(object sender, RoutedEventArgs e)
         {
             if (string.IsNullOrEmpty(_lastProposedCode)) return;
@@ -1621,11 +1334,7 @@ namespace XenonStudio.Xbox
             DiffComputeResult diff = XenonCoreBridge.ComputeDiff(_activeTab.Content ?? string.Empty, _lastProposedCode, 3);
             if (diff.Ok)
             {
-                AiDiffTitleText.Text = string.Format(
-                    "{0}  (+{1} -{2})",
-                    _activeTab.RelativePath,
-                    diff.Added,
-                    diff.Removed);
+                AiDiffTitleText.Text = string.Format("{0}  (+{1} -{2})", _activeTab.RelativePath, diff.Added, diff.Removed);
                 DiffCodeExtractor.RenderColorizedUnifiedDiff(AiDiffRichOutput, diff.Unified);
                 AiDiffWell.Visibility = Visibility.Visible;
                 AiApplyProposalBtn.Visibility = Visibility.Visible;
@@ -1668,47 +1377,415 @@ namespace XenonStudio.Xbox
             _lastProposedCode = null;
         }
 
-        private async Task RefreshQuickAccessListsAsync()
-        {
-            HeroQuickRefsPanel.Children.Clear();
-            List<WorkspaceFileRef> favs = await WorkspaceService.ListFavoritesAsync();
-            List<WorkspaceFileRef> recents = await WorkspaceService.ListRecentFilesAsync();
-            List<WorkspaceFileRef> merged = favs.Concat(recents)
-                .GroupBy(x => x.WorkspaceId + "/" + x.ProjectName + "/" + x.RelativePath)
-                .Select(g => g.First())
-                .Take(3)
-                .ToList();
+        // ---- Pro Mode Navigation ----
 
-            for (int i = 0; i < merged.Count; i++)
+        private void OnNavClick(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            if (btn != null && btn.Tag is string)
             {
-                WorkspaceFileRef fref = merged[i];
-                Button chip = new Button
-                {
-                    Content = "↗ " + fref.ProjectName + " / " + fref.RelativePath,
-                    Style = (Style)Application.Current.Resources["XenonComposerChipStyle"],
-                    FontSize = 12,
-                    Tag = fref
-                };
-                chip.Click += async (s, args) =>
-                {
-                    WorkspaceFileRef target = ((Button)s).Tag as WorkspaceFileRef;
-                    if (target != null)
-                    {
-                        await OpenFileInEditorAsync(target.WorkspaceId, target.ProjectName, target.RelativePath, true);
-                    }
-                };
-                HeroQuickRefsPanel.Children.Add(chip);
+                NavigateToSection((string)btn.Tag, true);
             }
         }
 
-        // ---- 02. WORKSPACES & CHECKPOINTS / DIFF ----
+        private FrameworkElement GetProViewElement(string section)
+        {
+            switch (section)
+            {
+                case "projects": return ProjectsView;
+                case "code": return CodeView;
+                case "terminal": return TerminalView;
+                case "agents": return AgentsView;
+                case "github": return GitHubView;
+                case "ai": return AIView;
+                case "console": return ConsoleView;
+                case "settings": return SettingsView;
+                default: return ProjectsView;
+            }
+        }
+
+        private Button GetNavButton(string section)
+        {
+            switch (section)
+            {
+                case "projects": return NavProjectsBtn;
+                case "code": return NavCodeBtn;
+                case "terminal": return NavTerminalBtn;
+                case "agents": return NavAgentsBtn;
+                case "github": return NavGitHubBtn;
+                case "ai": return NavAIBtn;
+                case "console": return NavConsoleBtn;
+                case "settings": return NavSettingsBtn;
+                default: return NavProjectsBtn;
+            }
+        }
+
+        private void NavigateToSection(string section, bool moveFocus)
+        {
+            if (!ProSectionOrder.Contains(section)) section = "projects";
+            _activeSection = section;
+            _settings.ActiveSection = section;
+
+            for (int i = 0; i < ProSectionOrder.Length; i++)
+            {
+                FrameworkElement view = GetProViewElement(ProSectionOrder[i]);
+                if (view != null)
+                {
+                    view.Visibility = ProSectionOrder[i] == section ? Visibility.Visible : Visibility.Collapsed;
+                }
+            }
+
+            CompositionEffects.AnimateEntrance(GetProViewElement(section), _settings.ReducedMotion, 8f, 150);
+
+            Brush volt = GetResourceBrush("RaVoltBrush");
+            Brush voltTint = GetResourceBrush("RaVoltTintBrush");
+            Brush primary = GetResourceBrush("RaTextPrimaryBrush");
+            Brush secondary = GetResourceBrush("RaTextSecondaryBrush");
+            Brush transparent = new SolidColorBrush(Colors.Transparent);
+
+            for (int i = 0; i < ProSectionOrder.Length; i++)
+            {
+                Button b = GetNavButton(ProSectionOrder[i]);
+                bool active = ProSectionOrder[i] == section;
+                b.Background = active ? voltTint : transparent;
+                b.BorderBrush = active ? volt : transparent;
+                b.Foreground = active ? primary : secondary;
+            }
+
+            if (moveFocus)
+            {
+                Button target = GetNavButton(section);
+                if (target != null) target.Focus(FocusState.Programmatic);
+            }
+        }
+
+        // ---- Command Palette, Radial & Xbox Controller ----
+
+        private async void OnOpenPaletteClick(object sender, RoutedEventArgs e)
+        {
+            await OpenPaletteAsync();
+        }
+
+        private void OnOpenRadialClick(object sender, RoutedEventArgs e)
+        {
+            OpenOverlay(RadialOverlay, RadialTopBtn, RadialCard);
+        }
+
+        private async Task OpenPaletteAsync()
+        {
+            _overlayReturnFocus = FocusManager.GetFocusedElement() as Control;
+            RadialOverlay.Visibility = Visibility.Collapsed;
+            PaletteOverlay.Visibility = Visibility.Visible;
+            await RebuildPaletteIndexAsync();
+            PaletteSearchBox.Text = string.Empty;
+            PaletteResultsList.ItemsSource = _paletteIndex;
+            CompositionEffects.AnimateEntrance(PaletteCard, _settings.ReducedMotion, 12f, 150);
+            PaletteSearchBox.Focus(FocusState.Programmatic);
+        }
+
+        private async Task RebuildPaletteIndexAsync()
+        {
+            List<PaletteCommandItem> items = new List<PaletteCommandItem>
+            {
+                new PaletteCommandItem { Id = "mode-chat", Category = "Mode", Title = Loc("Passer en Mode Chat", "Switch to Chat Mode"), Shortcut = "", Tag = "mode:chat" },
+                new PaletteCommandItem { Id = "mode-pro", Category = "Mode", Title = Loc("Passer en Mode Pro", "Switch to Pro Mode"), Shortcut = "", Tag = "mode:pro" },
+                new PaletteCommandItem { Id = "nav-proj", Category = "Pro", Title = Loc("Projets & Fichiers", "Projects & Files"), Shortcut = "", Tag = "nav:projects" },
+                new PaletteCommandItem { Id = "nav-code", Category = "Pro", Title = "Code Studio", Shortcut = "", Tag = "nav:code" },
+                new PaletteCommandItem { Id = "nav-term", Category = "Pro", Title = "Terminal", Shortcut = "", Tag = "nav:terminal" },
+                new PaletteCommandItem { Id = "nav-agents", Category = "Pro", Title = Loc("Agents & Graphe DAG", "Agents & DAG Graph"), Shortcut = "", Tag = "nav:agents" },
+                new PaletteCommandItem { Id = "nav-gh", Category = "Pro", Title = "GitHub & CI/CD", Shortcut = "", Tag = "nav:github" },
+                new PaletteCommandItem { Id = "nav-ai", Category = "Pro", Title = Loc("Fournisseurs IA (Gemini)", "AI Providers (Gemini)"), Shortcut = "", Tag = "nav:ai" },
+                new PaletteCommandItem { Id = "nav-con", Category = "Pro", Title = Loc("Console, Device Portal & Diagnostics", "Console, Device Portal & Diagnostics"), Shortcut = "", Tag = "nav:console" },
+                new PaletteCommandItem { Id = "nav-set", Category = "Pro", Title = Loc("Paramètres & Guide", "Settings & Guide"), Shortcut = "", Tag = "nav:settings" },
+                new PaletteCommandItem { Id = "act-new", Category = "Session", Title = Loc("Nouvelle conversation RA", "New RA conversation"), Shortcut = "", Tag = "action:newchat" },
+                new PaletteCommandItem { Id = "act-zen", Category = "Action", Title = Loc("Basculer mode Zen", "Toggle Zen mode"), Shortcut = "LT+RT", Tag = "action:zen" },
+                new PaletteCommandItem { Id = "act-save", Category = "Action", Title = Loc("Enregistrer le fichier actif", "Save active file"), Shortcut = "Ctrl+S", Tag = "action:save" },
+                new PaletteCommandItem { Id = "act-fmt", Category = "Action", Title = Loc("Formater le code actif", "Format active code"), Shortcut = "", Tag = "action:format" },
+                new PaletteCommandItem { Id = "act-zip", Category = "Action", Title = Loc("Exporter projet en ZIP", "Export project as ZIP"), Shortcut = "", Tag = "action:export" },
+                new PaletteCommandItem { Id = "act-diag", Category = "Action", Title = Loc("Relancer les diagnostics Rust", "Run Rust diagnostics"), Shortcut = "", Tag = "action:diag" },
+                new PaletteCommandItem { Id = "cmd-neo", Category = "Terminal", Title = "neofetch (RA · Ultraviolet Voltage)", Shortcut = "", Tag = "cmd:neofetch" }
+            };
+
+            List<WorkspaceFileEntry> files = await WorkspaceService.ListProjectFilesAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName);
+            for (int i = 0; i < files.Count; i++)
+            {
+                if (files[i].IsDirectory) continue;
+                items.Add(new PaletteCommandItem
+                {
+                    Id = "file-" + i,
+                    Category = Loc("Fichier", "File"),
+                    Title = files[i].RelativePath,
+                    Shortcut = files[i].IsFavorite ? "★" : string.Empty,
+                    Tag = "file:" + files[i].RelativePath
+                });
+            }
+            _paletteIndex = items;
+        }
+
+        private void OnPaletteSearchChanged(object sender, TextChangedEventArgs e)
+        {
+            string q = (PaletteSearchBox.Text ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(q))
+            {
+                PaletteResultsList.ItemsSource = _paletteIndex;
+                return;
+            }
+            PaletteResultsList.ItemsSource = _paletteIndex
+                .Where(item =>
+                    item.Title.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    item.Category.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
+                .ToList();
+        }
+
+        private async void OnPaletteSearchKeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            if (e.Key == VirtualKey.Enter)
+            {
+                e.Handled = true;
+                List<PaletteCommandItem> list = PaletteResultsList.ItemsSource as List<PaletteCommandItem>;
+                PaletteCommandItem pick = (PaletteResultsList.SelectedItem as PaletteCommandItem) ?? (list != null ? list.FirstOrDefault() : null);
+                if (pick != null) await ExecutePaletteTagAsync(pick.Tag);
+            }
+        }
+
+        private async void OnPaletteItemClick(object sender, ItemClickEventArgs e)
+        {
+            PaletteCommandItem item = e.ClickedItem as PaletteCommandItem;
+            if (item != null) await ExecutePaletteTagAsync(item.Tag);
+        }
+
+        private void OpenOverlay(Grid overlay, Control firstFocus, UIElement animatedCard)
+        {
+            _overlayReturnFocus = FocusManager.GetFocusedElement() as Control;
+            PaletteOverlay.Visibility = Visibility.Collapsed;
+            RadialOverlay.Visibility = Visibility.Collapsed;
+            overlay.Visibility = Visibility.Visible;
+            if (animatedCard != null) CompositionEffects.AnimateEntrance(animatedCard, _settings.ReducedMotion, 12f, 150);
+            if (firstFocus != null) firstFocus.Focus(FocusState.Programmatic);
+        }
+
+        private void CloseOverlays()
+        {
+            bool wasOpen = PaletteOverlay.Visibility == Visibility.Visible || RadialOverlay.Visibility == Visibility.Visible;
+            PaletteOverlay.Visibility = Visibility.Collapsed;
+            RadialOverlay.Visibility = Visibility.Collapsed;
+            if (wasOpen && _overlayReturnFocus != null)
+            {
+                _overlayReturnFocus.Focus(FocusState.Programmatic);
+                _overlayReturnFocus = null;
+            }
+        }
+
+        private async void OnPaletteActionClick(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            await ExecutePaletteTagAsync(btn != null ? btn.Tag as string : "close");
+        }
+
+        private async Task ExecutePaletteTagAsync(string tag)
+        {
+            CloseOverlays();
+            if (string.IsNullOrEmpty(tag) || tag == "close") return;
+
+            if (tag.StartsWith("mode:", StringComparison.Ordinal))
+            {
+                SwitchMode(tag.Substring(5), true);
+            }
+            else if (tag.StartsWith("nav:", StringComparison.Ordinal))
+            {
+                SwitchMode("pro", false);
+                NavigateToSection(tag.Substring(4), true);
+            }
+            else if (tag.StartsWith("file:", StringComparison.Ordinal))
+            {
+                await OpenFileInEditorAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, tag.Substring(5), true);
+            }
+            else if (tag == "cmd:neofetch")
+            {
+                SwitchMode("pro", false);
+                NavigateToSection("terminal", true);
+                await ExecuteTerminalLineAsync("neofetch");
+            }
+            else if (tag == "action:newchat")
+            {
+                SwitchMode("chat", false);
+                OnNewConversationClick(null, null);
+            }
+            else if (tag == "action:zen")
+            {
+                _zenActive = !_zenActive;
+                ApplyChatChromeLayout();
+            }
+            else if (tag == "action:save")
+            {
+                await SaveActiveTabAsync();
+            }
+            else if (tag == "action:format")
+            {
+                SwitchMode("pro", false);
+                NavigateToSection("code", false);
+                OnFormatCodeClick(null, null);
+            }
+            else if (tag == "action:export")
+            {
+                OnExportZipClick(null, null);
+            }
+            else if (tag == "action:diag")
+            {
+                SwitchMode("pro", false);
+                NavigateToSection("console", true);
+                await RunDiagnosticsAsync();
+            }
+        }
+
+        private async void OnPageKeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            bool ctrl = (Window.Current.CoreWindow.GetKeyState(VirtualKey.Control) & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
+            bool shift = (Window.Current.CoreWindow.GetKeyState(VirtualKey.Shift) & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
+            bool alt = (Window.Current.CoreWindow.GetKeyState(VirtualKey.Menu) & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
+
+            bool lt = (Window.Current.CoreWindow.GetKeyState(VirtualKey.GamepadLeftTrigger) & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
+            bool rt = (Window.Current.CoreWindow.GetKeyState(VirtualKey.GamepadRightTrigger) & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
+            if (lt && rt && !_zenChordLatched)
+            {
+                _zenChordLatched = true;
+                _zenActive = !_zenActive;
+                ApplyChatChromeLayout();
+                e.Handled = true;
+                return;
+            }
+
+            if (e.Key == VirtualKey.GamepadB || e.Key == VirtualKey.Escape)
+            {
+                if (PaletteOverlay.Visibility == Visibility.Visible || RadialOverlay.Visibility == Visibility.Visible)
+                {
+                    CloseOverlays();
+                    e.Handled = true;
+                    return;
+                }
+                if (_composerPlusOpen)
+                {
+                    _composerPlusOpen = false;
+                    ComposerPlusDrawer.Visibility = Visibility.Collapsed;
+                    ComposerPlusBtn.Content = "+";
+                    e.Handled = true;
+                    return;
+                }
+                if (FindReplaceBar.Visibility == Visibility.Visible)
+                {
+                    FindReplaceBar.Visibility = Visibility.Collapsed;
+                    e.Handled = true;
+                    return;
+                }
+                if (_zenActive)
+                {
+                    _zenActive = false;
+                    ApplyChatChromeLayout();
+                    e.Handled = true;
+                    return;
+                }
+            }
+
+            bool inTextInput = FocusManager.GetFocusedElement() is TextBox ||
+                               FocusManager.GetFocusedElement() is PasswordBox ||
+                               FocusManager.GetFocusedElement() is RichEditBox;
+
+            if ((e.Key == VirtualKey.GamepadY && !inTextInput) || (ctrl && e.Key == VirtualKey.K))
+            {
+                e.Handled = true;
+                await OpenPaletteAsync();
+                return;
+            }
+            if ((e.Key == VirtualKey.GamepadMenu && !inTextInput) || (alt && e.Key == VirtualKey.R))
+            {
+                OpenOverlay(RadialOverlay, RadialTopBtn, RadialCard);
+                e.Handled = true;
+                return;
+            }
+            if (ctrl && shift && e.Key == VirtualKey.Z)
+            {
+                _zenActive = !_zenActive;
+                ApplyChatChromeLayout();
+                e.Handled = true;
+                return;
+            }
+            if ((ctrl && e.Key == VirtualKey.B) || (e.Key == VirtualKey.GamepadView && !inTextInput))
+            {
+                OnToggleSessionsClick(null, null);
+                e.Handled = true;
+                return;
+            }
+            if (ctrl && e.Key == VirtualKey.S)
+            {
+                e.Handled = true;
+                await SaveActiveTabAsync();
+                return;
+            }
+            if (e.Key == VirtualKey.GamepadLeftShoulder || e.Key == VirtualKey.GamepadRightShoulder)
+            {
+                if (_activeMode == "chat")
+                {
+                    SwitchMode("pro", true);
+                }
+                else
+                {
+                    int idx = Array.IndexOf(ProSectionOrder, _activeSection);
+                    if (idx < 0) idx = 0;
+                    int next = e.Key == VirtualKey.GamepadRightShoulder
+                        ? (idx + 1) % ProSectionOrder.Length
+                        : (idx - 1 + ProSectionOrder.Length) % ProSectionOrder.Length;
+                    NavigateToSection(ProSectionOrder[next], true);
+                }
+                e.Handled = true;
+            }
+        }
+
+        private void OnPageKeyUp(object sender, KeyRoutedEventArgs e)
+        {
+            if (e.Key == VirtualKey.GamepadLeftTrigger || e.Key == VirtualKey.GamepadRightTrigger)
+            {
+                _zenChordLatched = false;
+            }
+        }
+
+        private void OnActivityBadgeClick(object sender, RoutedEventArgs e)
+        {
+            SwitchMode("pro", false);
+            NavigateToSection("console", true);
+        }
+
+        // ---- Telemetry & Projects ----
+
+        private async Task RefreshTelemetryStripAsync()
+        {
+            int ckCount = await WorkspaceService.CountCheckpointsAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName);
+            MeterCheckpointsLabel.Text = ckCount + " / 50";
+            MeterCheckpointsBar.Value = Math.Min(50, ckCount);
+            SheetCheckpointsText.Text = Loc("Checkpoints : ", "Checkpoints: ") + ckCount + " / 50";
+
+            List<TaskViewModel> tasks = XenonCoreBridge.ListTasks();
+            SheetTasksList.ItemsSource = tasks;
+            UpdateAgentBeacon(tasks);
+            int readyCount = tasks.Count(t => t.IsReady);
+            int blockedCount = tasks.Count(t => t.IsBlocked);
+
+            List<GeminiHistoryEntry> hist = await GeminiChatService.LoadHistoryAsync();
+            long totalTok = hist.Sum(x => x.TotalTokenCount);
+            MeterGeminiLabel.Text = totalTok + " tok · " + hist.Count + " req";
+            MeterGeminiBar.Value = Math.Min(100000, totalTok);
+
+            string rustLabel = _lastRustTotal > 0 ? (_lastRustPassed + "/" + _lastRustTotal) : _lastRustSummary;
+            string netLabel = _lastNetworkOk ? Loc("En ligne", "Online") : Loc("Hors ligne", "Offline");
+            SheetMetaText.Text = string.Format("Rust : {0} · DAG : {1} prêt/{2} blq · {3}", rustLabel, readyCount, blockedCount, netLabel);
+            UpdateComposerSummary();
+        }
 
         private void ApplyActiveWorkspaceHeader()
         {
             ActiveProjectHeader.Text = _settings.ActiveWorkspaceId + " / " + _settings.ActiveProjectName;
             _terminalCwd = "/workspaces/" + _settings.ActiveWorkspaceId + "/" + _settings.ActiveProjectName;
             TerminalCwdText.Text = _terminalCwd;
-            UpdateContextualInspector();
+            UpdateComposerSummary();
         }
 
         private async Task RefreshWorkspaceListsAsync()
@@ -1756,7 +1833,7 @@ namespace XenonStudio.Xbox
         {
             List<WorkspaceFileEntry> files = await WorkspaceService.ListProjectFilesAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName);
             FileExplorerList.ItemsSource = files;
-            DrawerFilesList.ItemsSource = files;
+            SheetFilesList.ItemsSource = files;
         }
 
         private async Task RefreshCheckpointsListAsync()
@@ -1764,18 +1841,9 @@ namespace XenonStudio.Xbox
             CheckpointListView.ItemsSource = await WorkspaceService.ListCheckpointsAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName);
         }
 
-        private void OnFileExplorerSelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (_activeSection == "workspace")
-            {
-                UpdateContextualInspector();
-            }
-        }
-
         private async void OnRefreshWorkspaceClick(object sender, RoutedEventArgs e)
         {
             await RefreshWorkspaceListsAsync();
-            await RefreshQuickAccessListsAsync();
             await RefreshTelemetryStripAsync();
         }
 
@@ -1830,7 +1898,7 @@ namespace XenonStudio.Xbox
                 NewProjectNameBox.Text = string.Empty;
                 await RefreshWorkspaceListsAsync();
                 ApplyActiveWorkspaceHeader();
-                await ActivityService.RecordAsync("workspace", "ok", "Projet créé", _settings.ActiveProjectName, "workspace");
+                await ActivityService.RecordAsync("workspace", "ok", "Projet créé", _settings.ActiveProjectName, "projects");
                 await RefreshTelemetryStripAsync();
                 WorkspaceStatusText.Text = Loc("Projet créé : ", "Project created: ") + _settings.ActiveProjectName;
             }
@@ -1897,7 +1965,6 @@ namespace XenonStudio.Xbox
             if (entry == null) return;
             bool fav = await WorkspaceService.ToggleFavoriteAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, entry.RelativePath);
             await RefreshFilesListAsync();
-            await RefreshQuickAccessListsAsync();
             WorkspaceStatusText.Text = fav ? "★ Favori ajouté" : "Favori retiré";
         }
 
@@ -1917,7 +1984,6 @@ namespace XenonStudio.Xbox
                 NewEntryPathBox.Text = string.Empty;
                 await RefreshFilesListAsync();
                 await RefreshCheckpointsListAsync();
-                await RefreshQuickAccessListsAsync();
             }
         }
 
@@ -1952,12 +2018,12 @@ namespace XenonStudio.Xbox
 
         private async void OnExportZipClick(object sender, RoutedEventArgs e)
         {
-            BeginBusy("Export ZIP...");
+            BeginBusy("Export ZIP…");
             try
             {
                 string msg = await PortabilityService.ExportProjectAsZipAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName);
                 WorkspaceStatusText.Text = msg;
-                await ActivityService.RecordAsync("backup", "ok", "Export ZIP", msg, "workspace");
+                await ActivityService.RecordAsync("backup", "ok", "Export ZIP", msg, "projects");
             }
             finally
             {
@@ -1967,14 +2033,14 @@ namespace XenonStudio.Xbox
 
         private async void OnImportZipClick(object sender, RoutedEventArgs e)
         {
-            BeginBusy("Import ZIP...");
+            BeginBusy("Import ZIP…");
             try
             {
                 string msg = await PortabilityService.ImportLatestExportOrUsbZipAsync(_settings.ActiveWorkspaceId);
                 WorkspaceStatusText.Text = msg;
                 await RefreshWorkspaceListsAsync();
                 await RefreshTelemetryStripAsync();
-                await ActivityService.RecordAsync("backup", "info", "Import ZIP", msg, "workspace");
+                await ActivityService.RecordAsync("backup", "info", "Import ZIP", msg, "projects");
             }
             finally
             {
@@ -2011,7 +2077,7 @@ namespace XenonStudio.Xbox
             {
                 await RefreshCheckpointsListAsync();
                 await RefreshTelemetryStripAsync();
-                await ActivityService.RecordAsync("backup", "ok", "Checkpoint restauré", res.Message, "workspace");
+                await ActivityService.RecordAsync("backup", "ok", "Checkpoint restauré", res.Message, "projects");
                 if (_activeTab != null && string.Equals(_activeTab.RelativePath, ck.RelativePath, StringComparison.OrdinalIgnoreCase))
                 {
                     await OpenFileInEditorAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, ck.RelativePath, false);
@@ -2019,7 +2085,7 @@ namespace XenonStudio.Xbox
             }
         }
 
-        // ---- 03. CODE STUDIO ----
+        // ---- Code Studio ----
 
         private async Task OpenFileInEditorAsync(string wsId, string projName, string relPath, bool switchView)
         {
@@ -2058,9 +2124,12 @@ namespace XenonStudio.Xbox
 
             LoadActiveTabIntoEditor();
             RebuildEditorTabsStrip();
-            await RefreshQuickAccessListsAsync();
-            UpdateContextualInspector();
-            if (switchView) NavigateToSection("code", true);
+            UpdateComposerSummary();
+            if (switchView)
+            {
+                SwitchMode("pro", false);
+                NavigateToSection("code", true);
+            }
         }
 
         private void LoadActiveTabIntoEditor()
@@ -2083,10 +2152,10 @@ namespace XenonStudio.Xbox
         private void RebuildEditorTabsStrip()
         {
             EditorTabsPanel.Children.Clear();
-            Brush accent = (Brush)Application.Current.Resources["XenonAccentBlueBrush"];
-            Brush subtle = (Brush)Application.Current.Resources["XenonBorderSubtleBrush"];
-            Brush primary = (Brush)Application.Current.Resources["XenonTextPrimaryBrush"];
-            Brush secondary = (Brush)Application.Current.Resources["XenonTextSecondaryBrush"];
+            Brush volt = GetResourceBrush("RaVoltBrush");
+            Brush subtle = GetResourceBrush("RaBorderSubtleBrush");
+            Brush primary = GetResourceBrush("RaTextPrimaryBrush");
+            Brush secondary = GetResourceBrush("RaTextSecondaryBrush");
 
             for (int i = 0; i < _tabs.Count; i++)
             {
@@ -2096,8 +2165,8 @@ namespace XenonStudio.Xbox
                 Button selectBtn = new Button
                 {
                     Content = (tab.IsDirty ? "● " : string.Empty) + tab.DisplayName,
-                    Style = (Style)Application.Current.Resources["XenonTabButtonStyle"],
-                    BorderBrush = isActive ? accent : subtle,
+                    Style = (Style)Application.Current.Resources["RaTabButtonStyle"],
+                    BorderBrush = isActive ? volt : subtle,
                     Foreground = isActive ? primary : secondary,
                     Tag = tab
                 };
@@ -2106,16 +2175,16 @@ namespace XenonStudio.Xbox
                     _activeTab = (EditorTabState)((Button)s).Tag;
                     LoadActiveTabIntoEditor();
                     RebuildEditorTabsStrip();
-                    UpdateContextualInspector();
+                    UpdateComposerSummary();
                 };
 
                 Button closeBtn = new Button
                 {
                     Content = "×",
-                    Style = (Style)Application.Current.Resources["XenonTabButtonStyle"],
-                    Padding = new Thickness(8, 8, 8, 8),
-                    MinWidth = 36,
-                    BorderBrush = isActive ? accent : subtle,
+                    Style = (Style)Application.Current.Resources["RaTabButtonStyle"],
+                    Padding = new Thickness(8, 7, 8, 7),
+                    MinWidth = 34,
+                    BorderBrush = isActive ? volt : subtle,
                     Foreground = secondary,
                     Tag = tab
                 };
@@ -2152,7 +2221,7 @@ namespace XenonStudio.Xbox
             _activeTab = _tabs.LastOrDefault();
             LoadActiveTabIntoEditor();
             RebuildEditorTabsStrip();
-            UpdateContextualInspector();
+            UpdateComposerSummary();
         }
 
         private void OnCodeEditorTextChanged(object sender, RoutedEventArgs e)
@@ -2165,7 +2234,6 @@ namespace XenonStudio.Xbox
             UpdateLineNumbers(current);
             UpdateEditorStatus();
             RebuildEditorTabsStrip();
-            if (_activeSection == "code") UpdateContextualInspector();
         }
 
         private void UpdateLineNumbers(string text)
@@ -2209,7 +2277,7 @@ namespace XenonStudio.Xbox
             if (string.IsNullOrEmpty(text) || text.Length > 40000) return;
 
             ITextRange all = CodeEditorBox.Document.GetRange(0, text.Length);
-            all.CharacterFormat.ForegroundColor = (Color)Application.Current.Resources["XenonTextPrimaryColor"];
+            all.CharacterFormat.ForegroundColor = GetResourceColor("RaTextPrimaryBrush", Colors.White);
 
             List<SyntaxTokenInfo> tokens = XenonCoreBridge.TokenizeSource(_activeTab.Language, text);
             for (int i = 0; i < tokens.Count; i++)
@@ -2225,13 +2293,13 @@ namespace XenonStudio.Xbox
         {
             switch (kind)
             {
-                case "keyword": return (Color)Application.Current.Resources["SyntaxKeywordColor"];
-                case "type": return (Color)Application.Current.Resources["SyntaxTypeColor"];
-                case "string_literal": return (Color)Application.Current.Resources["SyntaxStringColor"];
-                case "comment": return (Color)Application.Current.Resources["SyntaxCommentColor"];
-                case "number": return (Color)Application.Current.Resources["SyntaxNumberColor"];
-                case "punctuation": return (Color)Application.Current.Resources["SyntaxPunctuationColor"];
-                default: return (Color)Application.Current.Resources["XenonTextPrimaryColor"];
+                case "keyword": return GetResourceColor("RaSyntaxKeywordBrush", Color.FromArgb(255, 181, 255, 0));
+                case "type": return GetResourceColor("RaSyntaxTypeBrush", Color.FromArgb(255, 142, 197, 255));
+                case "string_literal": return GetResourceColor("RaSyntaxStringBrush", Color.FromArgb(255, 232, 226, 184));
+                case "comment": return GetResourceColor("RaSyntaxCommentBrush", Color.FromArgb(255, 109, 115, 145));
+                case "number": return GetResourceColor("RaSyntaxNumberBrush", Colors.White);
+                case "punctuation": return GetResourceColor("RaSyntaxPunctBrush", Color.FromArgb(255, 168, 174, 196));
+                default: return GetResourceColor("RaTextPrimaryBrush", Color.FromArgb(255, 242, 244, 248));
             }
         }
 
@@ -2260,7 +2328,6 @@ namespace XenonStudio.Xbox
                 RebuildEditorTabsStrip();
                 await RefreshCheckpointsListAsync();
                 await RefreshTelemetryStripAsync();
-                UpdateContextualInspector();
                 SetHorizonState("ok", Loc("Enregistré (checkpoint SHA-256)", "Saved (SHA-256 checkpoint)"));
             }
         }
@@ -2403,13 +2470,12 @@ namespace XenonStudio.Xbox
             _pendingRecovery = null;
         }
 
-        // ---- 04. AGENTS & VISUAL TASK DAG CANVAS (Blender Node Editor pattern) ----
+        // ---- Agents & Panoramic DAG Canvas ----
 
         private async Task RefreshAgentsViewAsync()
         {
             List<AgentProfileView> agents = XenonCoreBridge.ListAgents();
             AgentsListView.ItemsSource = agents;
-            RebuildAgentPills(agents);
 
             _suppressComposerAgentChanged = true;
             try
@@ -2422,11 +2488,12 @@ namespace XenonStudio.Xbox
             {
                 _suppressComposerAgentChanged = false;
             }
-            UpdateComposerChips();
+            UpdateComposerSummary();
 
             List<TaskViewModel> tasks = XenonCoreBridge.ListTasks();
             TasksListView.ItemsSource = tasks;
             RebuildTaskGraphCanvas(tasks);
+            UpdateAgentBeacon(tasks);
 
             CoreCallResult graph = XenonCoreBridge.GetTaskGraph();
             TaskGraphText.Text = graph.Ok ? graph.RawJson : string.Empty;
@@ -2434,14 +2501,6 @@ namespace XenonStudio.Xbox
             CommsListView.ItemsSource = XenonCoreBridge.GetCommsSummary(null, 25);
             await PersistOrchestrationAsync();
             await RefreshTelemetryStripAsync();
-        }
-
-        private void OnTaskSelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (_activeSection == "agents")
-            {
-                UpdateContextualInspector();
-            }
         }
 
         private void RebuildTaskGraphCanvas(List<TaskViewModel> tasks)
@@ -2452,10 +2511,10 @@ namespace XenonStudio.Xbox
                 TaskGraphMetaText.Text = Loc("0 nœud — créez une tâche pour voir le graphe", "0 nodes — create a task to render the DAG");
                 TextBlock empty = new TextBlock
                 {
-                    Text = Loc("Aucune tâche dans le graphe. Utilisez « Ajouter la tâche » ci-dessous.", "No tasks in the graph yet. Use 'Add task' below."),
-                    FontFamily = (FontFamily)Application.Current.Resources["XenonMonoFont"],
+                    Text = Loc("Aucune tâche dans le graphe. Utilisez « Ajouter » ci-dessous.", "No tasks in the graph yet. Use 'Add' below."),
+                    FontFamily = (FontFamily)Application.Current.Resources["RaMonoFont"],
                     FontSize = 12,
-                    Foreground = (Brush)Application.Current.Resources["XenonTextMutedBrush"]
+                    Foreground = GetResourceBrush("RaTextMutedBrush")
                 };
                 Canvas.SetLeft(empty, 20);
                 Canvas.SetTop(empty, 72);
@@ -2466,10 +2525,7 @@ namespace XenonStudio.Xbox
             }
 
             Dictionary<string, TaskViewModel> byId = new Dictionary<string, TaskViewModel>(StringComparer.OrdinalIgnoreCase);
-            for (int i = 0; i < tasks.Count; i++)
-            {
-                byId[tasks[i].Id] = tasks[i];
-            }
+            for (int i = 0; i < tasks.Count; i++) byId[tasks[i].Id] = tasks[i];
 
             Dictionary<string, int> layerMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < tasks.Count; i++)
@@ -2477,9 +2533,9 @@ namespace XenonStudio.Xbox
                 ComputeTaskLayer(tasks[i].Id, byId, layerMap, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
             }
 
-            const double nodeW = 192;
+            const double nodeW = 196;
             const double nodeH = 60;
-            const double colStep = 236;
+            const double colStep = 240;
             const double rowStep = 76;
 
             Dictionary<int, int> rowCounts = new Dictionary<int, int>();
@@ -2501,17 +2557,16 @@ namespace XenonStudio.Xbox
             TaskGraphCanvas.Width = Math.Max(700, 60 + (maxLayer + 1) * colStep);
             TaskGraphCanvas.Height = Math.Max(184, 36 + (maxRow + 1) * rowStep);
 
-            Brush blue = (Brush)Application.Current.Resources["XenonAccentBlueBrush"];
-            Brush green = (Brush)Application.Current.Resources["XenonSuccessBrush"];
-            Brush amber = (Brush)Application.Current.Resources["XenonWarningBrush"];
-            Brush red = (Brush)Application.Current.Resources["XenonDangerBrush"];
-            Brush muted = (Brush)Application.Current.Resources["XenonTextMutedBrush"];
-            Brush panelBg = (Brush)Application.Current.Resources["XenonAnodizedPanelBrush"];
-            Brush rimBrush = (Brush)Application.Current.Resources["XenonSpecularBorderBrush"];
-            Brush textPrimary = (Brush)Application.Current.Resources["XenonTextPrimaryBrush"];
-            Brush textSecondary = (Brush)Application.Current.Resources["XenonTextSecondaryBrush"];
+            Brush volt = GetResourceBrush("RaVoltBrush");
+            Brush green = GetResourceBrush("RaSuccessBrush");
+            Brush amber = GetResourceBrush("RaWarningBrush");
+            Brush red = GetResourceBrush("RaDangerBrush");
+            Brush indigo = GetResourceBrush("RaMutedIndigoBrush");
+            Brush panelBg = GetResourceBrush("RaAnodizedSurfaceBrush");
+            Brush rimBrush = GetResourceBrush("RaBorderStrongBrush");
+            Brush textPrimary = GetResourceBrush("RaTextPrimaryBrush");
+            Brush textSecondary = GetResourceBrush("RaTextSecondaryBrush");
 
-            // Draw stepped orthogonal signal wires first so nodes sit above wires.
             for (int i = 0; i < tasks.Count; i++)
             {
                 TaskViewModel dst = tasks[i];
@@ -2530,16 +2585,18 @@ namespace XenonStudio.Xbox
                     double y2 = dstPos.Y + nodeH / 2;
                     double midX = (x1 + x2) / 2;
 
-                    Brush wireColor = muted;
-                    if (string.Equals(src.Status, "completed", StringComparison.OrdinalIgnoreCase)) wireColor = blue;
-                    else if (dst.IsBlocked) wireColor = amber;
-
-                    Polyline wire = new Polyline
+                    Brush wireColor = indigo;
+                    if (string.Equals(src.Status, "completed", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(dst.Status, "running", StringComparison.OrdinalIgnoreCase))
                     {
-                        Stroke = wireColor,
-                        StrokeThickness = 2,
-                        Opacity = 0.85
-                    };
+                        wireColor = volt;
+                    }
+                    else if (dst.IsBlocked)
+                    {
+                        wireColor = amber;
+                    }
+
+                    Polyline wire = new Polyline { Stroke = wireColor, StrokeThickness = 2, Opacity = 0.9 };
                     wire.Points.Add(new Windows.Foundation.Point(x1, y1));
                     wire.Points.Add(new Windows.Foundation.Point(midX, y1));
                     wire.Points.Add(new Windows.Foundation.Point(midX, y2));
@@ -2558,15 +2615,14 @@ namespace XenonStudio.Xbox
                 }
             }
 
-            // Draw focusable hardware task node tiles.
             for (int i = 0; i < tasks.Count; i++)
             {
                 TaskViewModel t = tasks[i];
                 Windows.Foundation.Point pos = nodePositions[t.Id];
 
-                Brush led = muted;
+                Brush led = indigo;
                 if (string.Equals(t.Status, "completed", StringComparison.OrdinalIgnoreCase)) led = green;
-                else if (string.Equals(t.Status, "running", StringComparison.OrdinalIgnoreCase)) led = blue;
+                else if (string.Equals(t.Status, "running", StringComparison.OrdinalIgnoreCase)) led = volt;
                 else if (string.Equals(t.Status, "failed", StringComparison.OrdinalIgnoreCase)) led = red;
                 else if (t.IsBlocked) led = amber;
 
@@ -2576,7 +2632,7 @@ namespace XenonStudio.Xbox
                 topRow.Children.Add(new TextBlock
                 {
                     Text = t.Id + " · " + t.AssignedAgent,
-                    FontFamily = (FontFamily)Application.Current.Resources["XenonMonoFont"],
+                    FontFamily = (FontFamily)Application.Current.Resources["RaMonoFont"],
                     FontSize = 11,
                     Foreground = textSecondary
                 });
@@ -2596,20 +2652,16 @@ namespace XenonStudio.Xbox
                     Padding = new Thickness(10, 6, 10, 6),
                     HorizontalContentAlignment = HorizontalAlignment.Left,
                     Background = panelBg,
-                    BorderBrush = t.IsBlocked ? amber : (string.Equals(t.Status, "running", StringComparison.OrdinalIgnoreCase) ? blue : rimBrush),
+                    BorderBrush = t.IsBlocked ? amber : (string.Equals(t.Status, "running", StringComparison.OrdinalIgnoreCase) ? volt : rimBrush),
                     BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(6),
+                    CornerRadius = new CornerRadius(4),
                     Content = content,
                     Tag = t
                 };
                 nodeBtn.Click += (s, args) =>
                 {
                     TaskViewModel clicked = ((Button)s).Tag as TaskViewModel;
-                    if (clicked != null)
-                    {
-                        TasksListView.SelectedItem = clicked;
-                        UpdateContextualInspector();
-                    }
+                    if (clicked != null) TasksListView.SelectedItem = clicked;
                 };
                 Canvas.SetLeft(nodeBtn, pos.X);
                 Canvas.SetTop(nodeBtn, pos.Y);
@@ -2631,7 +2683,7 @@ namespace XenonStudio.Xbox
         {
             int cached;
             if (memo.TryGetValue(id, out cached)) return cached;
-            if (!visiting.Add(id)) return 0; // Cycle safeguard
+            if (!visiting.Add(id)) return 0;
 
             TaskViewModel t;
             int maxDep = -1;
@@ -2647,33 +2699,6 @@ namespace XenonStudio.Xbox
             int layer = maxDep + 1;
             memo[id] = layer;
             return layer;
-        }
-
-        private void RebuildAgentPills(List<AgentProfileView> agents)
-        {
-            AgentPillsPanel.Children.Clear();
-            Brush accent = (Brush)Application.Current.Resources["XenonAccentBlueBrush"];
-            Brush muted = (Brush)Application.Current.Resources["XenonTextMutedBrush"];
-            Brush secondary = (Brush)Application.Current.Resources["XenonTextSecondaryBrush"];
-
-            for (int i = 0; i < Math.Min(agents.Count, 8); i++)
-            {
-                AgentProfileView a = agents[i];
-                bool working = string.Equals(a.Status, "working", StringComparison.OrdinalIgnoreCase);
-                Border pill = new Border
-                {
-                    Style = (Style)Application.Current.Resources["XenonAgentPillStyle"],
-                    BorderBrush = working ? accent : (Brush)Application.Current.Resources["XenonBorderSubtleBrush"]
-                };
-                TextBlock txt = new TextBlock
-                {
-                    Text = (working ? "● " : string.Empty) + a.PillLabel,
-                    FontSize = 11,
-                    Foreground = working ? accent : (i == 0 ? secondary : muted)
-                };
-                pill.Child = txt;
-                AgentPillsPanel.Children.Add(pill);
-            }
         }
 
         private async void OnCreateCustomAgentClick(object sender, RoutedEventArgs e)
@@ -2767,7 +2792,16 @@ namespace XenonStudio.Xbox
             await PersistOrchestrationAsync();
         }
 
-        // ---- 05. TERMINAL ----
+        // ---- Terminal ----
+
+        private async void OnQuickTerminalCmdClick(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            if (btn != null && btn.Tag is string)
+            {
+                await ExecuteTerminalLineAsync((string)btn.Tag);
+            }
+        }
 
         private async void OnTerminalRunClick(object sender, RoutedEventArgs e)
         {
@@ -2825,10 +2859,7 @@ namespace XenonStudio.Xbox
                 Button chip = new Button
                 {
                     Content = sg.Display,
-                    Style = (Style)Application.Current.Resources["XenonGhostButtonStyle"],
-                    Padding = new Thickness(10, 4, 10, 4),
-                    MinHeight = 36,
-                    FontSize = 12,
+                    Style = (Style)Application.Current.Resources["RaSubtleChipButtonStyle"],
                     Tag = sg.Text
                 };
                 chip.Click += (s, args) =>
@@ -2857,7 +2888,7 @@ namespace XenonStudio.Xbox
                 return;
             }
 
-            AppendTerminalPlainLine("xenon:" + _terminalCwd + "$ " + line, "accent");
+            AppendTerminalPlainLine("ra:" + _terminalCwd + "$ " + line, "volt");
 
             if (res.Action == "mkdir" && !string.IsNullOrEmpty(res.TargetPath))
             {
@@ -2889,14 +2920,12 @@ namespace XenonStudio.Xbox
 
             TerminalScroll.UpdateLayout();
             TerminalScroll.ChangeView(null, TerminalScroll.ScrollableHeight, null);
-            if (_activeSection == "terminal") UpdateContextualInspector();
         }
 
         private void AppendTerminalPlainLine(string text, string tone)
         {
             Paragraph p = new Paragraph();
-            Run r = new Run { Text = text, Foreground = ResolveTerminalToneBrush(tone) };
-            p.Inlines.Add(r);
+            p.Inlines.Add(new Run { Text = text, Foreground = ResolveTerminalToneBrush(tone) });
             TerminalOutputRich.Blocks.Add(p);
             _terminalPlainText.AppendLine(text);
         }
@@ -2919,13 +2948,16 @@ namespace XenonStudio.Xbox
         {
             switch (tone)
             {
-                case "accent": return (Brush)Application.Current.Resources["XenonAccentBlueBrush"];
-                case "muted": return (Brush)Application.Current.Resources["XenonTextMutedBrush"];
-                case "secondary": return (Brush)Application.Current.Resources["XenonTextSecondaryBrush"];
-                case "danger": return (Brush)Application.Current.Resources["XenonDangerBrush"];
-                case "warning": return (Brush)Application.Current.Resources["XenonWarningBrush"];
-                case "success": return (Brush)Application.Current.Resources["XenonSuccessBrush"];
-                default: return (Brush)Application.Current.Resources["XenonTextPrimaryBrush"];
+                case "volt":
+                case "accent":
+                case "blue": return GetResourceBrush("RaVoltBrush");
+                case "indigo": return GetResourceBrush("RaIndigoTextBrush");
+                case "muted": return GetResourceBrush("RaTextMutedBrush");
+                case "secondary": return GetResourceBrush("RaTextSecondaryBrush");
+                case "danger": return GetResourceBrush("RaDangerBrush");
+                case "warning": return GetResourceBrush("RaWarningBrush");
+                case "success": return GetResourceBrush("RaSuccessBrush");
+                default: return GetResourceBrush("RaTextPrimaryBrush");
             }
         }
 
@@ -2953,7 +2985,7 @@ namespace XenonStudio.Xbox
             TerminalScroll.ChangeView(null, Math.Min(TerminalScroll.ScrollableHeight, TerminalScroll.VerticalOffset + 160), null);
         }
 
-        // ---- 06. FOURNISSEURS IA ----
+        // ---- AI Providers (Gemini) ----
 
         private async Task RefreshGeminiStatusBadgeAsync()
         {
@@ -2984,7 +3016,7 @@ namespace XenonStudio.Xbox
         private async void OnDiscoverGeminiModelsClick(object sender, RoutedEventArgs e)
         {
             DiscoverModelsBtn.IsEnabled = false;
-            BeginBusy("Découverte modèles Gemini...");
+            BeginBusy("Découverte modèles Gemini…");
             try
             {
                 GeminiDiscoveryResult res = await GeminiDiscoveryService.FetchAvailableModelsAsync();
@@ -2995,7 +3027,7 @@ namespace XenonStudio.Xbox
                 {
                     GeminiModelsList.SelectedIndex = 0;
                 }
-                UpdateComposerChips();
+                UpdateComposerSummary();
             }
             finally
             {
@@ -3011,7 +3043,7 @@ namespace XenonStudio.Xbox
             _settings.SelectedGeminiModel = info.Name;
             await SettingsService.SaveAsync(_settings);
             await RefreshGeminiStatusBadgeAsync();
-            UpdateContextualInspector();
+            UpdateComposerSummary();
         }
 
         private async void OnSaveGeminiConfigClick(object sender, RoutedEventArgs e)
@@ -3030,7 +3062,6 @@ namespace XenonStudio.Xbox
             _settings.GeminiStreamingEnabled = GeminiStreamingCheck.IsChecked == true;
             await SettingsService.SaveAsync(_settings);
             GeminiDiscoveryStatus.Text = Loc("Paramètres Gemini enregistrés.", "Gemini settings saved.");
-            UpdateContextualInspector();
         }
 
         private async Task RefreshGeminiHistoryAsync()
@@ -3054,7 +3085,7 @@ namespace XenonStudio.Xbox
             await RefreshTelemetryStripAsync();
         }
 
-        // ---- 07. GITHUB ----
+        // ---- GitHub ----
 
         private void OnSaveGitHubTokenClick(object sender, RoutedEventArgs e)
         {
@@ -3073,7 +3104,7 @@ namespace XenonStudio.Xbox
 
         private async void OnVerifyGitHubClick(object sender, RoutedEventArgs e)
         {
-            BeginBusy("GitHub auth...");
+            BeginBusy("GitHub auth…");
             try
             {
                 CancellationToken ct = _githubCts != null ? _githubCts.Token : CancellationToken.None;
@@ -3117,7 +3148,7 @@ namespace XenonStudio.Xbox
             _settings.GitHubRepo = repo;
             await SettingsService.SaveAsync(_settings);
 
-            BeginBusy("Chargement GitHub...");
+            BeginBusy("Chargement GitHub…");
             try
             {
                 GitHubApiResult<List<GitHubWorkflowRunInfo>> runs = await GitHubService.ListWorkflowRunsAsync(owner, repo, CancellationToken.None);
@@ -3157,7 +3188,7 @@ namespace XenonStudio.Xbox
             }
         }
 
-        // ---- 08. DEVICE PORTAL ----
+        // ---- Console & Build (Device Portal + Diagnostics + boot_log.txt) ----
 
         private async void OnSavePortalConfigClick(object sender, RoutedEventArgs e)
         {
@@ -3174,7 +3205,7 @@ namespace XenonStudio.Xbox
 
         private async void OnTestPortalClick(object sender, RoutedEventArgs e)
         {
-            BeginBusy("Device Portal...");
+            BeginBusy("Device Portal…");
             try
             {
                 DevicePortalOpResult<string> res = await DevicePortalService.GetMachineNameAsync(
@@ -3192,7 +3223,7 @@ namespace XenonStudio.Xbox
 
         private async void OnListPortalAppsClick(object sender, RoutedEventArgs e)
         {
-            BeginBusy("Liste apps...");
+            BeginBusy("Liste apps…");
             try
             {
                 DevicePortalOpResult<List<DevicePortalPackageInfo>> res = await DevicePortalService.ListPackagesAsync(
@@ -3236,8 +3267,6 @@ namespace XenonStudio.Xbox
             PortalHistoryList.ItemsSource = hist;
         }
 
-        // ---- 09. DIAGNOSTICS & OBSERVABILITÉ ----
-
         private async void OnRunDiagnosticsClick(object sender, RoutedEventArgs e)
         {
             await RunDiagnosticsAsync();
@@ -3269,10 +3298,30 @@ namespace XenonStudio.Xbox
             MeterRustBar.Value = _lastRustPassed;
 
             string logText = await LocalDiagnosticsService.ReadDiagnosticsLogAsync();
-            DiagnosticsLogOutput.Text = "--- xenon_core.dll ---\n" + rust.RawJson + "\n\n--- diagnostics.log ---\n" + logText;
+            string bootTail = ReadBootLogTail();
+            DiagnosticsLogOutput.Text =
+                "--- xenon_core.dll ---\n" + rust.RawJson +
+                "\n\n--- boot_log.txt ---\n" + bootTail +
+                "\n\n--- diagnostics.log ---\n" + logText;
 
             SetHorizonState(rust.Ok && snap.LocalStorageOk ? "ok" : "warn", rust.Summary);
             await RefreshTelemetryStripAsync();
+        }
+
+        private string ReadBootLogTail()
+        {
+            try
+            {
+                string logPath = System.IO.Path.Combine(ApplicationData.Current.LocalFolder.Path, "boot_log.txt");
+                if (!File.Exists(logPath)) return "(absent)";
+                string[] lines = File.ReadAllLines(logPath);
+                int start = Math.Max(0, lines.Length - 24);
+                return string.Join("\n", lines.Skip(start));
+            }
+            catch (Exception ex)
+            {
+                return "(lecture impossible: " + ex.Message + ")";
+            }
         }
 
         private void ParseRustPassTotal(string summary)
@@ -3346,57 +3395,68 @@ namespace XenonStudio.Xbox
             await RunDiagnosticsAsync();
         }
 
-        // ---- 10. PARAMÈTRES ----
+        // ---- Settings ----
 
         private void ApplySettingsVisuals()
         {
-            Brush accent = (Brush)Application.Current.Resources["XenonAccentBlueBrush"];
-            Brush subtle = (Brush)Application.Current.Resources["XenonBorderSubtleBrush"];
+            Brush volt = GetResourceBrush("RaVoltBrush");
+            Brush subtle = GetResourceBrush("RaBorderSubtleBrush");
             bool en = IsEn;
-            LangFrBtn.BorderBrush = !en ? accent : subtle;
-            LangEnBtn.BorderBrush = en ? accent : subtle;
+            LangFrBtn.BorderBrush = !en ? volt : subtle;
+            LangEnBtn.BorderBrush = en ? volt : subtle;
 
             string density = _settings.Density ?? "TV";
-            DensityTvBtn.BorderBrush = string.Equals(density, "TV", StringComparison.OrdinalIgnoreCase) ? accent : subtle;
-            DensityStudioBtn.BorderBrush = string.Equals(density, "Studio", StringComparison.OrdinalIgnoreCase) ? accent : subtle;
-            DensityCompactBtn.BorderBrush = string.Equals(density, "Compact", StringComparison.OrdinalIgnoreCase) ? accent : subtle;
+            DensityTvBtn.BorderBrush = string.Equals(density, "TV", StringComparison.OrdinalIgnoreCase) ? volt : subtle;
+            DensityStudioBtn.BorderBrush = string.Equals(density, "Studio", StringComparison.OrdinalIgnoreCase) ? volt : subtle;
+            DensityCompactBtn.BorderBrush = string.Equals(density, "Compact", StringComparison.OrdinalIgnoreCase) ? volt : subtle;
+
+            // Genuine density adjustment on editor/terminal readability & rail width
+            double monoSize = 14;
+            if (string.Equals(density, "Studio", StringComparison.OrdinalIgnoreCase)) monoSize = 13;
+            else if (string.Equals(density, "Compact", StringComparison.OrdinalIgnoreCase)) monoSize = 12;
+            CodeEditorBox.FontSize = monoSize;
+            LineNumbersBlock.FontSize = monoSize;
+            TerminalOutputRich.FontSize = monoSize;
 
             AcrylicToggle.IsChecked = _settings.AcrylicEnabled;
             ReducedMotionToggle.IsChecked = _settings.ReducedMotion;
+
+            Brush railBg = _settings.AcrylicEnabled ? GetResourceBrush("RaRailAcrylicBrush") : GetResourceBrush("RaVoidBrush");
+            TopBar.Background = railBg;
+            ProNavRail.Background = railBg;
+            SessionsSidebar.Background = railBg;
+            ArtifactSheet.Background = railBg;
+
             ApplyLocalizedLabels();
-            UpdateLayoutColumns(_activeSection == "code" || _activeSection == "terminal" ? false : _contextVisible);
+            ApplyChatChromeLayout();
         }
 
         private void ApplyLocalizedLabels()
         {
-            NavHomeBtn.Content = Loc("Centre IA", "AI Center");
-            NavWorkspaceBtn.Content = Loc("Workspaces", "Workspaces");
-            NavCodeBtn.Content = Loc("Code Studio", "Code Studio");
-            NavAgentsBtn.Content = Loc("Agents", "Agents");
+            ModeChatBtn.Content = Loc("Chat", "Chat");
+            ModeProBtn.Content = Loc("Pro", "Pro");
+            NavProjectsBtn.Content = Loc("Projets", "Projects");
+            NavCodeBtn.Content = Loc("Code", "Code");
             NavTerminalBtn.Content = Loc("Terminal", "Terminal");
-            NavAIBtn.Content = Loc("Fournisseurs IA", "AI Providers");
+            NavAgentsBtn.Content = Loc("Agents", "Agents");
             NavGitHubBtn.Content = Loc("GitHub", "GitHub");
-            NavPortalBtn.Content = Loc("Device Portal", "Device Portal");
-            NavDiagnosticsBtn.Content = Loc("Diagnostics", "Diagnostics");
+            NavAIBtn.Content = Loc("Fournisseurs IA", "AI Providers");
+            NavConsoleBtn.Content = Loc("Console & Build", "Console & Build");
             NavSettingsBtn.Content = Loc("Paramètres", "Settings");
-            NavHelpBtn.Content = Loc("Aide", "Help");
 
-            HomeTitleText.Text = Loc("Que voulez-vous construire ?", "What would you like to build?");
-            HomeSubtitleText.Text = Loc(
-                "Décrivez une idée, donnez une instruction ou déléguez à un agent spécialisé.",
-                "Describe an idea, give instructions, or delegate to a specialized agent.");
+            HomeTitleText.Text = Loc("Que construisons-nous ?", "What are we building?");
+            HomePromptBox.PlaceholderText = Loc(
+                "Décrivez une idée, posez une question ou déléguez une tâche…",
+                "Describe an idea, ask a question, or delegate a task…");
             StarterExploreBtn.Content = Loc("Explorer le projet", "Explore project");
-            StarterReviewBtn.Content = Loc("Analyser le fichier actif", "Review active file");
-            StarterCodeBtn.Content = Loc("Ouvrir Code Studio", "Open Code Studio");
-            StarterTermBtn.Content = Loc("Ouvrir Terminal", "Open Terminal");
+            StarterReviewBtn.Content = Loc("Inspecter le code actif", "Inspect active code");
+            StarterDiagBtn.Content = Loc("Diagnostic & Console", "Diagnostics & Console");
             HomeSendBtn.Content = Loc("Lancer ↵", "Run ↵");
             HomeCancelBtn.Content = Loc("Annuler", "Cancel");
-            UpdateComposerChips();
-            WorkspaceTitleText.Text = Loc("Workspaces & Projets", "Workspaces & Projects");
+            SidebarNewSessionBtn.Content = Loc("+ Nouvelle session", "+ New session");
             ZenToggleBtn.Content = Loc("Zen", "Zen");
-            ToggleContextBtn.Content = Loc("Inspecteur", "Inspector");
             ZenExitPill.Content = Loc("Quitter Zen [B]", "Exit Zen [B]");
-            SandboxDisclosureBtn.Content = (_sandboxNoteExpanded ? "▾ " : "▸ ") + Loc("Limites sandbox Xbox", "Xbox sandbox limits");
+            UpdateComposerSummary();
         }
 
         private async void OnSetFrenchClick(object sender, RoutedEventArgs e)
@@ -3405,7 +3465,6 @@ namespace XenonStudio.Xbox
             SettingsService.ApplyLanguage("fr-FR");
             await SettingsService.SaveAsync(_settings);
             ApplySettingsVisuals();
-            UpdateContextualInspector();
             SettingsStatusText.Text = "Langue enregistrée : Français (fr-FR).";
         }
 
@@ -3415,7 +3474,6 @@ namespace XenonStudio.Xbox
             SettingsService.ApplyLanguage("en-US");
             await SettingsService.SaveAsync(_settings);
             ApplySettingsVisuals();
-            UpdateContextualInspector();
             SettingsStatusText.Text = "Language saved: English (en-US).";
         }
 
@@ -3445,9 +3503,7 @@ namespace XenonStudio.Xbox
             if (!_isLoaded) return;
             _settings.AcrylicEnabled = AcrylicToggle.IsChecked == true;
             await SettingsService.SaveAsync(_settings);
-            NavRail.Background = _settings.AcrylicEnabled
-                ? (Brush)Application.Current.Resources["XenonPanelAcrylicBrush"]
-                : (Brush)Application.Current.Resources["XenonBgPanelBrush"];
+            ApplySettingsVisuals();
         }
 
         private async void OnReducedMotionToggleChanged(object sender, RoutedEventArgs e)
@@ -3458,6 +3514,25 @@ namespace XenonStudio.Xbox
             SettingsStatusText.Text = _settings.ReducedMotion
                 ? Loc("Animations GPU réduites.", "GPU animations reduced.")
                 : Loc("Animations GPU actives.", "GPU animations enabled.");
+        }
+
+        // ---- Helpers ----
+
+        private static Brush GetResourceBrush(string key)
+        {
+            object val;
+            if (Application.Current != null && Application.Current.Resources.TryGetValue(key, out val))
+            {
+                Brush b = val as Brush;
+                if (b != null) return b;
+            }
+            return new SolidColorBrush(Colors.White);
+        }
+
+        private static Color GetResourceColor(string brushKey, Color fallback)
+        {
+            SolidColorBrush b = GetResourceBrush(brushKey) as SolidColorBrush;
+            return b != null ? b.Color : fallback;
         }
     }
 }

@@ -1,33 +1,39 @@
-# XENON Studio
+# RA
 
 > Autonomous, AI-first, standalone development environment designed natively for **Xbox Series S / X** (Developer Mode).
 
-XENON Studio combines a native **UWP XAML + WinUI 2.8** shell (**XENON Architectural Instrument**) with a fast, UWP-safe **Rust core engine** (`xenon_core` `v0.3.0`), orchestrated multi-agent AI powered by the official **Google Gemini API**, **GitHub / GitHub Actions** cloud compilation, and **Xbox Device Portal** deployment — engineered from an Android smartphone running **Termux** with **no mandatory physical PC**.
+**RA** (formerly *XENON Studio*) brings a commercial-grade, **ULTRAVIOLET VOLTAGE** development environment directly to Xbox — combining a minimal **Chat Mode** entry inspired by modern AI coding studios with a full 8-domain **Professional Mode** IDE, backed by the native UWP-safe **Rust core engine** (`xenon_core` `v0.4.0`), **Google Gemini** streaming AI, **GitHub / GitHub Actions** cloud compilation, and **Xbox Device Portal** deployment.
+
+---
+
+## Brand & Visual Identity — ULTRAVIOLET VOLTAGE
+
+| Role | Token | Hex | Purpose |
+| :--- | :--- | :--- | :--- |
+| **Primary Quiet (70%)** | Ink Navy | `#171C2C` *(void `#0E121E`)* | Backgrounds, structural canvas, recessed wells |
+| **Secondary Quiet (20%)** | Muted Indigo | `#45465F` | Bezels, architectural layering, borders, inactive states |
+| **Dominant Signature (10%)** | Toxic Chartreuse | `#B5FF00` | Primary actions, active mode/tab bars, focus laser, live agent beacon, Solar Aperture logo |
 
 ---
 
 ## Core Architecture
 
-- **UI Layer (`src/UI/XenonStudio.Xbox/`)**: Native C# UWP + WinUI 2.8 (`x64`), 4-layer **Architectural Instrument** visual language (Atmospheric Horizon Wash, Machined Recessed Wells, Beveled Anodized Panels, Frosted Acrylic Overlays), `Windows.UI.Composition` entrance transitions (`ReducedMotion` toggle), 4 adaptive workspace presets (`Mission` / `Code` / `Orchestrate` / `Terminal`), 3 densities (`TV` / `Studio` / `Compact`), universal searchable palette (`Y` / `Ctrl+K`), contextual inspector, visual Task DAG canvas, `XYFocus` gamepad navigation, and live FR/EN localization. **No WebView2 and no 1903-only `ThemeShadow`**.
-- **Core Engine (`src/Core/xenon_core/` `v0.3.0`)**: Pure UWP-safe Rust library (`cdylib` + `rlib`, targeting `x86_64-uwp-windows-msvc` with `panic = "abort"` and `catch_unwind` FFI guards). Exposes **10/10** self-tested subsystems:
-  - Flat-buffer LCS diff engine (`diff.rs`)
-  - Multi-language UTF-16 syntax lexer (`syntax.rs`)
-  - Symbol outline extractor, bracket matching & formatter (`symbols.rs`)
-  - 5 project starter templates (`templates.rs`)
-  - Permission policy snapshots & capped audit log (`permissions.rs`)
-  - Stateful `OrchestrationEngine`: custom agents, Task DAG with cycle detection & Kahn sort, inter-agent comms, prompt templates, plugins (`agents.rs`)
-  - Token-budgeted AI context selector (`context.rs`)
-  - Quote-aware internal terminal with `terminal.suggest`, `diff`, `checkpoints`, `tasks`, and decorative `neofetch` (`terminal.rs`)
+- **Two Unified Modes (`src/UI/XenonStudio.Xbox/`)**:
+  - **Chat Mode (default launch)**: Calm, minimal centered composer over atmospheric `RaSolarWashBrush` with a **single `+` expandable menu** (file attachment toggle, Agent selector, Permission posture cycle, Rust prompt templates, quick jumps), collapsible **Sessions** sidebar backed by atomic `ConversationService`, clean editorial message stream with recessed code wells (`Copier` & `Diff`), and collapsible right **Artifact & Tool Sheet** (`Diff IA` / `Fichiers` / `Terminal` / `Tâche`).
+  - **Professional Mode**: 8 art-directed domains sharing identical projects, sessions, agents, and settings (`Projets`, `Code`, `Terminal`, `Agents`, `GitHub`, `Fournisseurs IA`, `Console & Build`, `Paramètres`).
+- **Native UI Stack**: C# **UWP XAML + WinUI 2.8** (`x64`), custom **RA Solar Aperture** vector & PNG brand assets, `Windows.UI.Composition` entrance transitions (`ReducedMotion` aware), controller-first `XYFocus` (with Toxic Chartreuse focus laser), **no `WebView2`**, **no 1903-only `ThemeShadow`**.
+- **Core Engine (`src/Core/xenon_core/` `v0.4.0`)**: UWP-safe Rust library (`cdylib` + `rlib`, `x86_64-uwp-windows-msvc`, `panic = "abort"`, `catch_unwind` FFI guards) with **10/10** self-tested subsystems (diff, syntax lexer, symbols/brackets/formatter, templates, permissions, stateful `OrchestrationEngine` DAG, context selector, quote-aware internal terminal & RA `neofetch`).
+- **Technical Compatibility Note**: Package Identity (`Name="XENONStudio.Xbox"`, `Publisher="CN=XENON-Studio-Dev"`), C# namespace (`XenonStudio.Xbox`), and native DLL (`xenon_core.dll`) are preserved intentionally so CI signing, existing deployments, and Xbox tooling remain compatible. Visible branding, tiles, splash screen, `DisplayName`, and `ShortName` are all **`RA`** (`v0.4.0.0`).
 - **Cloud Build (`/.github/workflows/`)**:
   - `ci-core-rust.yml` (`ubuntu-latest`): `cargo fmt`, `clippy`, and `cargo test`.
-  - `build-xbox-uwp.yml` (`windows-2022`): compiles `xenon_core.dll` for `x86_64-uwp-windows-msvc`, packages Release `x64` UWP MSIX, signs with an ephemeral CI cert (never uploaded), and publishes `XenonStudio-Xbox-x64`.
+  - `build-xbox-uwp.yml` (`windows-2022`): compiles `xenon_core.dll` for `x86_64-uwp-windows-msvc`, packages Release `x64` UWP MSIX, signs with an ephemeral CI cert, and publishes `XenonStudio-Xbox-x64`.
 - **Mobile Deployment (`./xbox` / `scripts/xbox_deploy.py`)**: Pure Python 3 stdlib CLI for Termux communicating with local Xbox Device Portal (`https://<ip>:11443`).
 
 ---
 
 ## Honest Xbox UWP Sandbox Limitations
 
-| Capability | Xbox UWP Reality | XENON Studio Approach |
+| Capability | Xbox UWP Reality | RA Approach |
 | :--- | :--- | :--- |
 | Full OS filesystem (`broadFileSystemAccess`) | **Not supported on Xbox** | `ApplicationData.LocalFolder` workspaces + optional `removableStorage` USB mirror |
 | Local compilers (`rustc`, `git`, `python`) | **Blocked inside AppContainer** | Cloud compilation & tests via GitHub Actions |
@@ -37,7 +43,7 @@ XENON Studio combines a native **UWP XAML + WinUI 2.8** shell (**XENON Architect
 
 ---
 
-## Mobile Development Workflow (Xiaomi 15T / Termux)
+## Mobile Development Workflow (Termux)
 
 ```bash
 python3 scripts/verify_repo.py
@@ -48,23 +54,22 @@ git push origin main
 
 ---
 
-## Implementation Status (`v0.3.0-alpha.1`)
+## Implementation Status (`v0.4.0-alpha.1`)
 
 | Area | Status |
 | :--- | :--- |
 | Phase 1 Xbox Series S validation | **OPEN** — initial 4-card OK launch reported; final physical confirmation pending |
-| Rust `xenon_core` v0.3.0 (10/10 self-tests) | Implemented (CI verified on `ubuntu-latest` + `windows-2022`) |
-| Architectural Instrument theme, AI-first conversational entry & Progressive Tool Drawer | Implemented — Awaiting Xbox validation (no FPS guarantee before benchmark) |
-| Inline Agent Mode / Model / Permission Posture / Context composer + 4 starter intents | Implemented — Awaiting Xbox validation |
-| 4 presets, 3 densities, Composition motion, Contextual Inspector, Universal Palette | Implemented — Awaiting Xbox validation |
+| `v0.3.1.0` Xbox startup fix & live `boot_log.txt` proof | **Verified live** (`PID 6172`, `[BOOT 1..10]` in ~2.06 s) |
+| Brand & product reinvention to **RA** (`Solar Aperture` + **ULTRAVIOLET VOLTAGE**) | Implemented — Awaiting Xbox validation |
+| Rust `xenon_core` v0.4.0 (10/10 self-tests + RA `neofetch`) | Implemented — CI pending |
+| Chat Mode (minimal `+` composer, `ConversationService`, editorial code wells, Artifact Sheet) | Implemented — Awaiting Xbox validation |
+| Professional Mode (8 unified domains) | Implemented — Awaiting Xbox validation |
 | Workspaces CRUD, move/rename, favorites/recents, SHA-256 checkpoints & diff | Implemented — Awaiting Xbox validation |
 | Native Code Studio (tabs, syntax, format, symbols, bracket match, recovery) | Implemented — Awaiting Xbox validation |
 | Gemini REST/SSE streaming + disclosure + Interactive AI Change Review | Implemented — Awaiting Xbox validation |
 | Stateful Agents, Visual Task DAG Canvas, comms, permissions, plugins | Implemented — Awaiting Xbox validation |
-| Terminal (history, suggestions, copy, decorative `neofetch`) | Implemented — Awaiting Xbox validation |
-| GitHub REST + OAuth Device Flow (repos/commits/issues/PRs/Actions) | Partially implemented (no in-app artifact download / git push) — Awaiting Xbox validation |
+| GitHub REST + OAuth Device Flow | Partially implemented (no in-app artifact download / git push) — Awaiting Xbox validation |
 | In-app Xbox Device Portal LAN client | Implemented — Awaiting Xbox validation |
-| Parallel multi-conversation thread tabs | Planned |
 
 ## Security
 

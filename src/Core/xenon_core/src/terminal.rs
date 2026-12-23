@@ -54,14 +54,14 @@ impl TerminalState {
     /// Sample state used for diagnostics when no live workspace is passed.
     pub fn sample_phase1() -> Self {
         Self {
-            cwd: "/workspace/XENON-Studio".to_string(),
-            project_name: "XENON-Studio".to_string(),
+            cwd: "/workspace/RA".to_string(),
+            project_name: "RA".to_string(),
             branch: "main".to_string(),
             entries: vec![
                 VirtualEntry {
                     path: "README.md".to_string(),
                     is_dir: false,
-                    content: "XENON Studio — Xbox Series S/X AI-first IDE".to_string(),
+                    content: "RA — Xbox Series S/X AI-first IDE".to_string(),
                 },
                 VirtualEntry {
                     path: "src/Core/xenon_core/Cargo.toml".to_string(),
@@ -122,7 +122,7 @@ const COMMAND_SPECS: &[CommandSpec] = &[
     CommandSpec {
         name: "neofetch",
         usage: "neofetch",
-        description: "Bannière décorative XENON Studio (sans sonde OS)",
+        description: "Bannière décorative RA (sans sonde OS)",
     },
     CommandSpec {
         name: "clear",
@@ -309,54 +309,68 @@ fn is_safe_rel_path(path: &str) -> bool {
 }
 
 fn build_neofetch() -> TerminalOutput {
-    // Purely decorative, TV-readable (<= 66 columns). Strict 2-Quiet + 1-Loud palette.
+    // Purely decorative, TV-readable (<= 66 columns). Ultraviolet Voltage palette.
     let ver_line = format!("{} (UWP-safe)", CORE_VERSION);
     let rows: Vec<Vec<StyledSpan>> = vec![
         vec![
-            span("   ╲╲      ╱╱     ", "blue"),
-            span("XENON Studio", "primary"),
+            span("     ╭─────╮      ", "indigo"),
+            span("RA", "primary"),
+            span(" · Ultraviolet Voltage", "volt"),
         ],
         vec![
-            span("    ╲╲    ╱╱      ", "blue"),
+            span("   ╱  ", "indigo"),
+            span("▀▀▀", "volt"),
+            span("   ╲    ", "indigo"),
             span("──────────────────────────────", "muted"),
         ],
         vec![
-            span("     ╲╲  ╱╱       ", "secondary"),
-            span("Version   · ", "blue"),
+            span("  │  ", "indigo"),
+            span("╱", "volt"),
+            span("   ", "muted"),
+            span("●", "volt"),
+            span("    ", "muted"),
+            span("    ", "indigo"),
+            span("Version   · ", "volt"),
             span(&ver_line, "primary"),
         ],
         vec![
-            span("      ╲╲╱╱        ", "blue"),
-            span("Platform  · ", "blue"),
+            span("  │ ", "indigo"),
+            span("╱", "volt"),
+            span("         │   ", "indigo"),
+            span("Platform  · ", "volt"),
             span("Xbox Series S/X (UWP x64)", "primary"),
         ],
         vec![
-            span("      ╱╱╲╲        ", "blue"),
-            span("Core      · ", "blue"),
+            span("  │", "indigo"),
+            span("╱", "volt"),
+            span("          │   ", "indigo"),
+            span("Core      · ", "volt"),
             span("Rust (xenon_core · native)", "primary"),
         ],
         vec![
-            span("     ╱╱  ╲╲       ", "secondary"),
-            span("UI        · ", "blue"),
-            span("WinUI 2.8 · Xenon Cockpit", "primary"),
+            span("  ", "muted"),
+            span("╱", "volt"),
+            span("   ╲____╱    ", "indigo"),
+            span("UI        · ", "volt"),
+            span("WinUI 2.8 · Ultraviolet Voltage", "primary"),
         ],
         vec![
-            span("    ╱╱    ╲╲      ", "blue"),
-            span("AI        · ", "blue"),
+            span("                  ", "muted"),
+            span("AI        · ", "volt"),
             span("Google Gemini (Dynamic API)", "primary"),
         ],
         vec![
-            span("   ╱╱      ╲╲     ", "blue"),
-            span("Input     · ", "blue"),
+            span("                  ", "muted"),
+            span("Input     · ", "volt"),
             span("Gamepad · Mouse · Keyboard", "secondary"),
         ],
         vec![
             span("                  ", "muted"),
-            span("Palette   · ", "blue"),
+            span("Palette   · ", "volt"),
             span("██ ", "muted"),
-            span("██ ", "secondary"),
-            span("██", "blue"),
-            span("  (2 Quiet + 1 Loud)", "muted"),
+            span("██ ", "indigo"),
+            span("██", "volt"),
+            span("  (Ink Navy · Indigo · Volt)", "muted"),
         ],
     ];
 
@@ -886,7 +900,7 @@ mod tests {
         assert!(rustc.output.contains("[os-blocked]"));
 
         let cat = execute_command("cat README.md", &state);
-        assert!(cat.ok && cat.output.contains("XENON Studio"));
+        assert!(cat.ok && cat.output.contains("RA"));
 
         let mk = execute_command("mkdir src/utils", &state);
         assert!(mk.ok && mk.action == "mkdir" && mk.target_path == "src/utils");
@@ -913,8 +927,8 @@ mod tests {
         assert!(neo.ok && neo.internal);
         assert_eq!(neo.action, "none");
         assert_eq!(neo.styled_lines.len(), 9);
-        assert!(neo.output.contains("XENON Studio"));
+        assert!(neo.output.contains("RA"));
         assert!(neo.output.contains(CORE_VERSION));
-        assert!(neo.styled_lines[8].iter().any(|s| s.tone == "blue"));
+        assert!(neo.styled_lines[8].iter().any(|s| s.tone == "volt"));
     }
 }

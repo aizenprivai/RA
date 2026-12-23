@@ -60,16 +60,16 @@ namespace XenonStudio.Xbox
             {
                 Grid root = new Grid
                 {
-                    Background = new SolidColorBrush(Color.FromArgb(255, 11, 13, 18)),
+                    Background = new SolidColorBrush(Color.FromArgb(255, 23, 28, 44)),
                     Padding = new Thickness(40, 32, 40, 32)
                 };
                 ScrollViewer scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
                 StackPanel stack = new StackPanel { Spacing = 14 };
                 stack.Children.Add(new TextBlock
                 {
-                    Text = title ?? "XENON Startup Error",
+                    Text = title ?? "RA Startup Error",
                     FontSize = 26,
-                    Foreground = new SolidColorBrush(Color.FromArgb(255, 224, 90, 102))
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 255, 84, 112))
                 });
                 stack.Children.Add(new TextBlock
                 {
@@ -77,7 +77,7 @@ namespace XenonStudio.Xbox
                     FontSize = 18,
                     TextWrapping = TextWrapping.Wrap,
                     IsTextSelectionEnabled = true,
-                    Foreground = new SolidColorBrush(Color.FromArgb(255, 230, 234, 242))
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 242, 244, 248))
                 });
                 scroll.Content = stack;
                 root.Children.Add(scroll);
@@ -121,7 +121,7 @@ namespace XenonStudio.Xbox
                     catch (Exception ex)
                     {
                         WriteBootLog("[CRASH Navigate(MainPage)] " + ex);
-                        ShowFatalFallback("XENON Startup Error", ex.ToString());
+                        ShowFatalFallback("RA Startup Error", ex.ToString());
                     }
                 }
                 Window.Current.Activate();
@@ -153,7 +153,7 @@ namespace XenonStudio.Xbox
         {
             string msg = "Failed to load Page " + e.SourcePageType.FullName;
             WriteBootLog("[CRASH OnNavigationFailed] " + msg);
-            ShowFatalFallback("XENON Navigation Error", msg);
+            ShowFatalFallback("RA Navigation Error", msg);
         }
 
         private async void OnSuspending(object sender, SuspendingEventArgs e)

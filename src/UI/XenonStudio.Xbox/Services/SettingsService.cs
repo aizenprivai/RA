@@ -74,6 +74,8 @@ namespace XenonStudio.Xbox.Services
                 settings.ActiveProjectName = JsonHelpers.GetString(obj, "active_project_name", settings.ActiveProjectName);
                 settings.ActiveFilePath = JsonHelpers.GetString(obj, "active_file_path", string.Empty);
                 settings.ActiveSection = JsonHelpers.GetString(obj, "active_section", settings.ActiveSection);
+                settings.ActiveMode = JsonHelpers.GetString(obj, "active_mode", settings.ActiveMode);
+                settings.ActiveConversationId = JsonHelpers.GetString(obj, "active_conversation_id", string.Empty);
                 settings.SelectedGeminiModel = JsonHelpers.GetString(obj, "selected_gemini_model", string.Empty);
                 settings.SelectedAgentId = JsonHelpers.GetString(obj, "selected_agent_id", "main");
                 settings.PermissionPosture = JsonHelpers.GetString(obj, "permission_posture", "ask");
@@ -139,7 +141,9 @@ namespace XenonStudio.Xbox.Services
                 JsonHelpers.SetSafeString(obj, "active_workspace_id", settings.ActiveWorkspaceId ?? "default");
                 JsonHelpers.SetSafeString(obj, "active_project_name", settings.ActiveProjectName ?? string.Empty);
                 JsonHelpers.SetSafeString(obj, "active_file_path", settings.ActiveFilePath ?? string.Empty);
-                JsonHelpers.SetSafeString(obj, "active_section", settings.ActiveSection ?? "home");
+                JsonHelpers.SetSafeString(obj, "active_section", settings.ActiveSection ?? "projects");
+                JsonHelpers.SetSafeString(obj, "active_mode", settings.ActiveMode ?? "chat");
+                JsonHelpers.SetSafeString(obj, "active_conversation_id", settings.ActiveConversationId ?? string.Empty);
                 JsonHelpers.SetSafeString(obj, "selected_gemini_model", settings.SelectedGeminiModel ?? string.Empty);
                 JsonHelpers.SetSafeString(obj, "selected_agent_id", settings.SelectedAgentId ?? "main");
                 JsonHelpers.SetSafeString(obj, "permission_posture", settings.PermissionPosture ?? "ask");

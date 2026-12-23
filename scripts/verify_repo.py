@@ -187,7 +187,7 @@ def main() -> int:
     n_cs = check_csproj_compiles_all_cs(errors)
     n_py = check_python_scripts(errors)
 
-    print("XENON Studio Static Verification Report")
+    print("RA Static Verification Report")
     print(f"  XML/XAML/manifest files parsed : {n_xml}")
     print(f"  FR/EN localized keys (parity)  : {n_resw}")
     print(f"  PNG assets verified            : {n_assets}")
