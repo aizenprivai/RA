@@ -128,6 +128,88 @@ namespace XenonStudio.Xbox
             await RefreshTelemetryStripAsync();
         }
 
+        // ---- Local AI / RA-X Observatory ----
+
+        private async void OnRunRaxProbeClick(object sender, RoutedEventArgs e)
+        {
+            BeginBusy(Loc("Sonde D3D12 RA-X…", "Running RA-X D3D12 probe…"));
+            try
+            {
+                RaxProbeReport p = await Task.Run(() => RaxEngineBridge.RunHardwareProbe());
+                if (p.Ok)
+                {
+                    RaxHardwareSummaryText.Text = string.Format(
+                        "{0} · SM {1} · DP4A={2} · UMA={3} (CC={4}) · Budget GPU {5} Mo · RT {6:0.1} µs",
+                        p.AdapterName,
+                        p.ShaderModel,
+                        p.SupportsDp4a ? "OK" : "NO",
+                        p.IsUma ? "1" : "0",
+                        p.IsCacheCoherentUma ? "1" : "0",
+                        p.GpuBudgetMb,
+                        p.RoundTripMedianUs);
+                    RaxKernelMetricsText.Text = string.Format(
+                        "DEFAULT {0:0.1} GB/s · Q4_0 {1:0.1} GB/s ({2}) · Q4_K {3:0.1} GB/s ({4}) · RMSNorm {5:0.1} GB/s ({6}) · SwiGLU {7:0.1} GB/s ({8})",
+                        p.DefaultHeapBandwidthGbs,
+                        p.Q4GemvGbs, p.Q4ParityOk ? "OK" : "ERR",
+                        p.Q4KGemvGbs, p.Q4KParityOk ? "OK" : "ERR",
+                        p.RmsNormMulGbs, p.RmsNormMulParityOk ? "OK" : "ERR",
+                        p.SwiGluGbs, p.SwiGluParityOk ? "OK" : "ERR");
+                    await ActivityService.RecordAsync("ai", "ok", "RA-X D3D12 Probe OK", p.AdapterName + " SM " + p.ShaderModel, "ai");
+                }
+                else
+                {
+                    RaxHardwareSummaryText.Text = Loc("Sonde RA-X indisponible : ", "RA-X probe unavailable: ") + (p.Error ?? "rax_probe.dll absent");
+                }
+            }
+            finally
+            {
+                EndBusy();
+            }
+        }
+
+        private async void OnScanRaxModelsClick(object sender, RoutedEventArgs e)
+        {
+            BeginBusy(Loc("Scan LocalState/models…", "Scanning LocalState/models…"));
+            try
+            {
+                _localRaxModels = await AiRouterService.ResolveProvider(AiProviderIds.LocalRax).ListModelsAsync(CancellationToken.None);
+                _suppressRaxModelChanged = true;
+                try
+                {
+                    RaxModelsList.ItemsSource = null;
+                    RaxModelsList.ItemsSource = _localRaxModels;
+                    if (!string.IsNullOrEmpty(_settings.SelectedLocalModel))
+                    {
+                        RaxModelsList.SelectedItem = _localRaxModels.FirstOrDefault(
+                            m => string.Equals(m.ModelId, _settings.SelectedLocalModel, StringComparison.OrdinalIgnoreCase));
+                    }
+                }
+                finally
+                {
+                    _suppressRaxModelChanged = false;
+                }
+                RaxHardwareSummaryText.Text = _localRaxModels.Count == 0
+                    ? Loc("Aucun fichier .gguf trouvé dans LocalState/models/. Copiez un modèle via Device Portal ou USB.",
+                          "No .gguf files found in LocalState/models/. Copy a model via Device Portal or USB.")
+                    : string.Format(Loc("{0} modèle(s) GGUF inspecté(s) via Rust.", "{0} GGUF model(s) inspected via Rust."), _localRaxModels.Count);
+                UpdateComposerSummary();
+            }
+            finally
+            {
+                EndBusy();
+            }
+        }
+
+        private async void OnRaxModelSelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressRaxModelChanged) return;
+            AiModelDescriptor picked = RaxModelsList.SelectedItem as AiModelDescriptor;
+            if (picked == null) return;
+            _settings.SelectedLocalModel = picked.ModelId;
+            await SettingsService.SaveAsync(_settings);
+            UpdateComposerSummary();
+        }
+
         // ---- GitHub ----
 
         private void OnSaveGitHubTokenClick(object sender, RoutedEventArgs e)
@@ -196,6 +278,12 @@ namespace XenonStudio.Xbox
             }
         }
 
+        private string GetSelectedGitHubBranch()
+        {
+            GitHubBranchInfo br = GitHubBranchCombo.SelectedItem as GitHubBranchInfo;
+            return br != null && !string.IsNullOrWhiteSpace(br.Name) ? br.Name : "main";
+        }
+
         private async void OnLoadGitHubRepoDataClick(object sender, RoutedEventArgs e)
         {
             string owner = GitHubOwnerBox.Text;
@@ -207,8 +295,28 @@ namespace XenonStudio.Xbox
             BeginBusy("Chargement GitHub…");
             try
             {
+                GitHubApiResult<List<GitHubBranchInfo>> branches = await GitHubService.ListBranchesAsync(owner, repo, CancellationToken.None);
+                string activeBranch = GetSelectedGitHubBranch();
+                if (branches.Ok && branches.Data != null && branches.Data.Count > 0)
+                {
+                    _suppressGitHubBranchChanged = true;
+                    try
+                    {
+                        GitHubBranchCombo.ItemsSource = branches.Data;
+                        GitHubBranchInfo match = branches.Data.FirstOrDefault(b => string.Equals(b.Name, activeBranch, StringComparison.OrdinalIgnoreCase))
+                            ?? branches.Data.FirstOrDefault(b => string.Equals(b.Name, "main", StringComparison.OrdinalIgnoreCase))
+                            ?? branches.Data[0];
+                        GitHubBranchCombo.SelectedItem = match;
+                        activeBranch = match.Name;
+                    }
+                    finally
+                    {
+                        _suppressGitHubBranchChanged = false;
+                    }
+                }
+
                 GitHubApiResult<List<GitHubWorkflowRunInfo>> runs = await GitHubService.ListWorkflowRunsAsync(owner, repo, CancellationToken.None);
-                GitHubApiResult<List<GitHubCommitInfo>> commits = await GitHubService.ListCommitsAsync(owner, repo, "main", CancellationToken.None);
+                GitHubApiResult<List<GitHubCommitInfo>> commits = await GitHubService.ListCommitsAsync(owner, repo, activeBranch, CancellationToken.None);
                 GitHubApiResult<List<GitHubIssueInfo>> issues = await GitHubService.ListIssuesAsync(owner, repo, CancellationToken.None);
                 GitHubApiResult<List<GitHubPullRequestInfo>> prs = await GitHubService.ListPullRequestsAsync(owner, repo, CancellationToken.None);
 
@@ -217,8 +325,123 @@ namespace XenonStudio.Xbox
                 GitHubIssuesList.ItemsSource = issues.Data;
                 GitHubPrsList.ItemsSource = prs.Data;
                 GitHubStatusText.Text = runs.Ok
-                    ? Loc("Données chargées pour ", "Loaded data for ") + owner + "/" + repo
+                    ? Loc("Données chargées pour ", "Loaded data for ") + owner + "/" + repo + " (" + activeBranch + ")"
                     : (runs.ErrorMessage ?? commits.ErrorMessage);
+            }
+            finally
+            {
+                EndBusy();
+            }
+        }
+
+        private async void OnGitHubBranchSelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_suppressGitHubBranchChanged) return;
+            string branch = GetSelectedGitHubBranch();
+            BeginBusy("Commits " + branch + "…");
+            try
+            {
+                GitHubApiResult<List<GitHubCommitInfo>> commits = await GitHubService.ListCommitsAsync(
+                    GitHubOwnerBox.Text, GitHubRepoBox.Text, branch, CancellationToken.None);
+                GitHubCommitsList.ItemsSource = commits.Data;
+                GitHubStatusText.Text = commits.Ok
+                    ? Loc("Branche active : ", "Active branch: ") + branch
+                    : commits.ErrorMessage;
+            }
+            finally
+            {
+                EndBusy();
+            }
+        }
+
+        private async void OnCommitActiveFileToGitHubClick(object sender, RoutedEventArgs e)
+        {
+            if (_activeTab == null)
+            {
+                GitHubStatusText.Text = Loc("Ouvrez d'abord un fichier dans Code Studio pour le pousser.", "Open a file in Code Studio first to commit & push.");
+                return;
+            }
+            string owner = GitHubOwnerBox.Text;
+            string repo = GitHubRepoBox.Text;
+            string branch = GetSelectedGitHubBranch();
+            string remotePath = string.IsNullOrWhiteSpace(GitHubCommitPathBox.Text) ? _activeTab.RelativePath : GitHubCommitPathBox.Text.Trim();
+            string msg = GitHubCommitMsgBox.Text;
+
+            if (!await EnsurePermissionAsync(
+                "git_operation",
+                owner + "/" + repo + ":" + branch + " -> " + remotePath,
+                "Pousser le fichier actif sur GitHub via l'API Contents REST ?",
+                "Commit & push the active file to GitHub via REST Contents API?"))
+            {
+                return;
+            }
+
+            BeginBusy("GitHub Commit & Push…");
+            try
+            {
+                GitHubApiResult<string> res = await GitHubService.CommitFileAsync(
+                    owner, repo, branch, remotePath, _activeTab.Content ?? string.Empty, msg, CancellationToken.None);
+                GitHubStatusText.Text = res.Ok
+                    ? Loc("Commit poussé : ", "Commit pushed: ") + res.Data + " (" + branch + ")"
+                    : res.ErrorMessage;
+                if (res.Ok)
+                {
+                    GitHubCommitMsgBox.Text = string.Empty;
+                    await ActivityService.RecordAsync("git", "ok", "GitHub Push OK", remotePath + " @ " + res.Data, "github");
+                    GitHubApiResult<List<GitHubCommitInfo>> commits = await GitHubService.ListCommitsAsync(owner, repo, branch, CancellationToken.None);
+                    GitHubCommitsList.ItemsSource = commits.Data;
+                }
+            }
+            finally
+            {
+                EndBusy();
+            }
+        }
+
+        private async void OnLoadRunArtifactsClick(object sender, RoutedEventArgs e)
+        {
+            GitHubWorkflowRunInfo run = GitHubRunsList.SelectedItem as GitHubWorkflowRunInfo;
+            if (run == null)
+            {
+                GitHubStatusText.Text = Loc("Sélectionnez d'abord un workflow Actions.", "Select an Actions workflow run first.");
+                return;
+            }
+            BeginBusy("Artefacts Actions…");
+            try
+            {
+                GitHubApiResult<List<GitHubArtifactInfo>> res = await GitHubService.ListWorkflowArtifactsAsync(
+                    GitHubOwnerBox.Text, GitHubRepoBox.Text, run.Id, CancellationToken.None);
+                GitHubArtifactsList.ItemsSource = res.Data;
+                GitHubStatusText.Text = res.Ok
+                    ? string.Format(Loc("{0} artefact(s) pour le run #{1}.", "{0} artifact(s) for run #{1}."), res.Data.Count, run.Id)
+                    : res.ErrorMessage;
+            }
+            finally
+            {
+                EndBusy();
+            }
+        }
+
+        private async void OnDownloadGitHubArtifactClick(object sender, RoutedEventArgs e)
+        {
+            GitHubArtifactInfo art = GitHubArtifactsList.SelectedItem as GitHubArtifactInfo;
+            if (art == null)
+            {
+                GitHubStatusText.Text = Loc("Sélectionnez d'abord un artefact CI.", "Select a CI artifact first.");
+                return;
+            }
+            BeginBusy("Téléchargement artefact…");
+            try
+            {
+                GitHubApiResult<string> res = await GitHubService.DownloadArtifactZipAsync(
+                    GitHubOwnerBox.Text, GitHubRepoBox.Text, art.Id, art.Name, CancellationToken.None);
+                GitHubStatusText.Text = res.Ok
+                    ? Loc("Artefact enregistré : ", "Artifact saved: ") + res.Data
+                    : res.ErrorMessage;
+                if (res.Ok)
+                {
+                    await ActivityService.RecordAsync("git", "ok", "Artefact CI téléchargé", res.Data, "github");
+                }
             }
             finally
             {

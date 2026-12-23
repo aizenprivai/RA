@@ -54,22 +54,23 @@ git push origin main
 
 ---
 
-## Implementation Status (`v0.4.0-alpha.1`)
+## Implementation Status (`v0.4.0-alpha.1+`)
 
 | Area | Status |
 | :--- | :--- |
 | Phase 1 Xbox Series S validation | **OPEN** — initial 4-card OK launch reported; final physical confirmation pending |
 | `v0.3.1.0` Xbox startup fix & live `boot_log.txt` proof | **Verified live** (`PID 6172`, `[BOOT 1..10]` in ~2.06 s) |
-| Brand & product reinvention to **RA** (`Solar Aperture` + **ULTRAVIOLET VOLTAGE**) | Implemented — Awaiting Xbox validation |
-| Rust `xenon_core` v0.4.0 (10/10 self-tests + RA `neofetch`) | Implemented — CI pending |
-| Chat Mode (minimal `+` composer, `ConversationService`, editorial code wells, Artifact Sheet) | Implemented — Awaiting Xbox validation |
-| Professional Mode (8 unified domains) | Implemented — Awaiting Xbox validation |
-| Workspaces CRUD, move/rename, favorites/recents, SHA-256 checkpoints & diff | Implemented — Awaiting Xbox validation |
-| Native Code Studio (tabs, syntax, format, symbols, bracket match, recovery) | Implemented — Awaiting Xbox validation |
-| Gemini REST/SSE streaming + disclosure + Interactive AI Change Review | Implemented — Awaiting Xbox validation |
-| Stateful Agents, Visual Task DAG Canvas, comms, permissions, plugins | Implemented — Awaiting Xbox validation |
-| GitHub REST + OAuth Device Flow | Partially implemented (no in-app artifact download / git push) — Awaiting Xbox validation |
-| In-app Xbox Device Portal LAN client | Implemented — Awaiting Xbox validation |
+| **Smoked Glass Observatory** design system (`#171C2C` / `#45465F` / `#B5FF00`) | Compiled locally — Awaiting Xbox validation |
+| Rust `xenon_core` v0.4.0 (11/11 self-tests, Release FFI `panic = "unwind"`, enforceable postures, GGUF v2/v3 admission inspector) | Compiled & Tested (30 unit + 7 integration) — CI pending |
+| **RA-X-1.0** native UWP AppContainer D3D12 probe & fused kernels (`Q4_0`/`Q4_K` DP4A, `RMSNorm+Mul`, `SwiGLU`) | Prototype compiled & bench-verified on Desktop — Awaiting Xbox validation |
+| Unified AI Provider Router (`IAiProvider`, multi-turn Gemini + Local RA-X Observatory) | Compiled locally — Awaiting Xbox validation |
+| Chat Mode (minimal `+` composer, retry, failure-safe persistence, Cloud/Local switch, Artifact Sheet) | Compiled locally — Awaiting Xbox validation |
+| Modular Professional Mode (8 domains across 8 `MainPage.*.cs` partials) | Compiled locally — Awaiting Xbox validation |
+| Enforceable `PermissionGuardService` across workspace, terminal, AI diffs, agents, GitHub & Device Portal | Compiled locally — Awaiting Xbox validation |
+| Native Code Studio (tabs, 280 ms debounced syntax highlighting, format, symbols, bracket match, recovery) | Compiled locally — Awaiting Xbox validation |
+| Autonomous multi-step Agent Execution Loop (`AgentExecutionService`, 8 sandboxed tools + DAG execution) | Compiled locally — Awaiting Xbox validation |
+| GitHub REST + OAuth Device Flow + Branch picker + REST Commit/Push + Actions Artifact ZIP download | Compiled locally — Awaiting Xbox validation |
+| In-app Xbox Device Portal LAN client (zero hardcoded IP) | Compiled locally — Awaiting Xbox validation |
 
 ## Security
 

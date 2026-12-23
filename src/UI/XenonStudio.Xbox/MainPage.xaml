@@ -1253,14 +1253,25 @@
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*" />
                                                     <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBox x:Name="GitHubOwnerBox" Grid.Column="0" Style="{StaticResource RaInputBoxStyle}" Text="aizenprivai" />
                                                 <TextBox x:Name="GitHubRepoBox" Grid.Column="1" Style="{StaticResource RaInputBoxStyle}" Text="XENON-Studio" />
+                                                <ComboBox x:Name="GitHubBranchCombo" Grid.Column="2" DisplayMemberPath="Name" PlaceholderText="main" HorizontalAlignment="Stretch" SelectionChanged="OnGitHubBranchSelectionChanged" />
                                             </Grid>
-                                            <Button Content="Charger Actions / Commits / Issues / PRs" Style="{StaticResource RaPrimaryVoltButtonStyle}" Click="OnLoadGitHubRepoDataClick" />
+                                            <Button Content="Charger Branches / Actions / Commits / Issues / PRs" Style="{StaticResource RaPrimaryVoltButtonStyle}" Click="OnLoadGitHubRepoDataClick" />
+                                            <TextBox x:Name="GitHubCommitPathBox" Style="{StaticResource RaInputBoxStyle}" PlaceholderText="Chemin distant du fichier actif (ex: docs/NOTES.md)…" />
+                                            <Grid ColumnSpacing="6">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox x:Name="GitHubCommitMsgBox" Grid.Column="0" Style="{StaticResource RaInputBoxStyle}" PlaceholderText="Message de commit REST…" />
+                                                <Button x:Name="GitHubCommitBtn" Grid.Column="1" Content="Commit &amp; Push" Style="{StaticResource RaIndigoGhostButtonStyle}" Click="OnCommitActiveFileToGitHubClick" />
+                                            </Grid>
                                             <TextBox x:Name="GitHubIssueTitleBox" Style="{StaticResource RaInputBoxStyle}" PlaceholderText="Titre d'une nouvelle issue…" />
                                             <TextBox x:Name="GitHubIssueBodyBox" Style="{StaticResource RaInputBoxStyle}" PlaceholderText="Description…" />
-                                            <Button Content="Créer l'issue" Style="{StaticResource RaIndigoGhostButtonStyle}" Click="OnCreateGitHubIssueClick" />
+                                            <Button Content="Créer l'issue" Style="{StaticResource RaSubtleChipButtonStyle}" Click="OnCreateGitHubIssueClick" />
                                         </StackPanel>
                                     </Border>
                                 </Grid>
@@ -1272,8 +1283,19 @@
                                     </Grid.ColumnDefinitions>
                                     <Border Grid.Column="0" Style="{StaticResource RaSurfacePanelStyle}">
                                         <StackPanel Spacing="6">
-                                            <TextBlock Text="GITHUB ACTIONS" FontFamily="{StaticResource RaMonoFont}" FontSize="11" Foreground="{StaticResource RaVoltBrush}" />
-                                            <ListView x:Name="GitHubRunsList" DisplayMemberPath="DisplayLine" MaxHeight="160" Background="{StaticResource RaVoidBrush}" />
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="GITHUB ACTIONS &amp; ARTEFACTS" FontFamily="{StaticResource RaMonoFont}" FontSize="11" Foreground="{StaticResource RaVoltBrush}" VerticalAlignment="Center" />
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                                    <Button Content="Artefacts" Style="{StaticResource RaSubtleChipButtonStyle}" Padding="8,3" Click="OnLoadRunArtifactsClick" />
+                                                    <Button Content="Télécharger ZIP" Style="{StaticResource RaIndigoGhostButtonStyle}" Padding="8,3" FontSize="12" Click="OnDownloadGitHubArtifactClick" />
+                                                </StackPanel>
+                                            </Grid>
+                                            <ListView x:Name="GitHubRunsList" DisplayMemberPath="DisplayLine" MaxHeight="110" Background="{StaticResource RaVoidBrush}" />
+                                            <ListView x:Name="GitHubArtifactsList" DisplayMemberPath="DisplayLine" MaxHeight="76" Background="{StaticResource RaVoidBrush}" />
                                         </StackPanel>
                                     </Border>
                                     <Border Grid.Column="1" Style="{StaticResource RaSurfacePanelStyle}">
@@ -1305,13 +1327,44 @@
                             </StackPanel>
                         </ScrollViewer>
 
-                        <!-- DOMAIN 6: FOURNISSEURS IA -->
+                        <!-- DOMAIN 6: FOURNISSEURS IA (Cloud Gemini + Local RA-X Observatory) -->
                         <ScrollViewer x:Name="AIView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                             <StackPanel Padding="26,22" Spacing="18">
                                 <StackPanel Spacing="3">
-                                    <TextBlock Text="Fournisseurs IA · Google Gemini" FontFamily="{StaticResource RaDisplayFont}" FontSize="26" FontWeight="SemiBold" Foreground="{StaticResource RaTextPrimaryBrush}" />
-                                    <TextBlock x:Name="GeminiDiscoveryStatus" Text="Clé stockée dans PasswordVault. Découverte dynamique des modèles disponibles." FontFamily="{StaticResource RaMonoFont}" FontSize="12" Foreground="{StaticResource RaTextMutedBrush}" />
+                                    <TextBlock Text="Fournisseurs IA · Cloud Gemini &amp; Local RA-X" FontFamily="{StaticResource RaDisplayFont}" FontSize="26" FontWeight="SemiBold" Foreground="{StaticResource RaTextPrimaryBrush}" />
+                                    <TextBlock x:Name="GeminiDiscoveryStatus" Text="Routeur unifié : Google Gemini (Cloud) + moteur Xbox-natif RA-X (D3D12 / GGUF)." FontFamily="{StaticResource RaMonoFont}" FontSize="12" Foreground="{StaticResource RaTextMutedBrush}" />
                                 </StackPanel>
+
+                                <!-- RA-X Local AI & D3D12 Compute Observatory Hero Pane -->
+                                <Border Style="{StaticResource RaComposerChassisStyle}">
+                                    <StackPanel Spacing="12">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Spacing="3">
+                                                <TextBlock Text="RA-X · MOTEUR D'INFÉRENCE LOCAL XBOX (D3D12 COMPUTE + GGUF)" FontFamily="{StaticResource RaMonoFont}" FontSize="11" CharacterSpacing="80" Foreground="{StaticResource RaVoltBrush}" />
+                                                <TextBlock x:Name="RaxHardwareSummaryText" Text="Sonde D3D12 RA-X-1.0 prête — lancez une sonde matérielle ou scannez LocalState/models/." FontFamily="{StaticResource RaBodyFont}" FontSize="14" Foreground="{StaticResource RaTextPrimaryBrush}" TextWrapping="Wrap" />
+                                                <TextBlock x:Name="RaxKernelMetricsText" Text="Noyaux : Q4_0 DP4A · Q4_K DP4A · RMSNorm+Mul · SwiGLU (App Mode ~1 Go / Game Mode ~5 Go, budget GPU 3,8 Go)" FontFamily="{StaticResource RaMonoFont}" FontSize="11.5" Foreground="{StaticResource RaTextMutedBrush}" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                <Button Content="Sonder D3D12" Style="{StaticResource RaPrimaryVoltButtonStyle}" Padding="14,7" Click="OnRunRaxProbeClick" />
+                                                <Button Content="Scanner GGUF" Style="{StaticResource RaIndigoGhostButtonStyle}" Click="OnScanRaxModelsClick" />
+                                                <Button Content="Basculer Cloud/Local" Style="{StaticResource RaSubtleChipButtonStyle}" Click="OnToggleAiProviderClick" />
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <ListView x:Name="RaxModelsList"
+                                                  DisplayMemberPath="Description"
+                                                  MinHeight="64" MaxHeight="140"
+                                                  SelectionChanged="OnRaxModelSelectionChanged"
+                                                  Background="{StaticResource RaVoidBrush}"
+                                                  BorderBrush="{StaticResource RaBorderSubtleBrush}"
+                                                  BorderThickness="1"
+                                                  CornerRadius="4" />
+                                    </StackPanel>
+                                </Border>
 
                                 <Grid ColumnSpacing="16">
                                     <Grid.ColumnDefinitions>

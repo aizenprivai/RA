@@ -49,6 +49,8 @@ namespace XenonStudio.Xbox
         private bool _suppressComposerAgentChanged;
         private bool _suppressTemplateChanged;
         private bool _suppressGeminiModelChanged;
+        private bool _suppressGitHubBranchChanged;
+        private bool _suppressRaxModelChanged;
         private bool _isLoaded;
         private bool _isUnloaded;
 

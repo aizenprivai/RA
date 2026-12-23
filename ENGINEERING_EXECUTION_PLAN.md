@@ -157,13 +157,14 @@ P1 (Core Correctness, Lifecycle, FFI Panic Safety, Enforceable Permissions)
 - [x] Added 280 ms debounced syntax highlighting + auto-refreshing Symbols Outline (`_highlightDebounceTimer` cleanly torn down on unload/suspend), cached line-number generation, zero-churn dirty-tab tracking, and `_suppressEditorChanged` guard in `ApplySyntaxHighlighting`.
 - [ ] Viewport-windowed highlighting for very large files (>40 KB) & expanded workspace console commands.
 
-### Phase P7 — GitHub & Device Portal Completions *(Planned)*
-- GitHub branch selector, repository file browser, Git Data / Contents REST commit & push (AppContainer-native, permission-gated), and Actions artifact download to `LocalFolder/downloads/`.
-- Multi-console Device Portal profiles, package upload/install/uninstall & Game-Mode check, live console telemetry.
+### Phase P7 — GitHub & Device Portal Completions *(Partially implemented / Compiled — Milestone 5)*
+- [x] Added GitHub branch selector (`GitHubBranchCombo`), AppContainer-native REST Commit & Push (`GitHubService.CommitFileAsync`, strictly gated by P1 `PermissionGuardService`), and GitHub Actions artifact listing & secure redirect-safe ZIP download (`LocalState/downloads/`).
+- [ ] Multi-console Device Portal profiles & Game-Mode status check.
 
-### Phase P8 — "Smoked Glass Observatory" Bold Premium Glassmorphism Redesign *(In Progress — Material Foundation Compiled)*
+### Phase P8 — "Smoked Glass Observatory" Bold Premium Glassmorphism Redesign *(In Progress — Materials & Local AI Observatory Compiled)*
 - [x] Upgraded `Themes/RaDesignSystem.xaml` to **Smoked Glass Observatory** layered acrylic materials (`RaPanelAcrylicBrush`, `RaSmokedComposerAcrylicBrush`, `RaSmokedIndigoAcrylicBrush`, `RaRailAcrylicBrush`, `RaOverlayAcrylicBrush`), optical top-lit specular rims (`RaSpecularRimBrush`, `RaGlassVoltRimBrush`), deeper multi-stop atmospheric Horizon Synchrone washes, and `AcrylicEnabled` dynamic fallback toggles while strictly preserving **70% Ink Navy (`#171C2C`) / 20% Muted Indigo (`#45465F`) / ≤10% Toxic Chartreuse (`#B5FF00`)**.
-- [ ] Full spatial workspace layout redesign (including dedicated Local AI / RA-X workspace) and visual review on Xbox Series S.
+- [x] Upgraded `AIView` into a unified **Cloud Gemini & Local RA-X Observatory** workspace with live RA-X-1 D3D12 probe telemetry, GGUF library scanner (`gguf.inspect_header` Series S admission status), and one-click Cloud/Local provider toggle.
+- [ ] Full visual & controller layout review on physical Xbox Series S.
 
 ### Phase P9 — Performance, Controller UX & Physical Xbox Series S Validation *(Planned)*
 - Full offline verification, Xbox Series S memory & frame-pacing profiling, gamepad `XYFocus` trap audit, RA-X Xbox hardware benchmark receipts, and signed V1 MSIX release pipeline.

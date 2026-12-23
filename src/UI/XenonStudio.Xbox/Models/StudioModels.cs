@@ -457,6 +457,10 @@ namespace XenonStudio.Xbox.Models
         public long Id { get; set; }
         public string Name { get; set; }
         public long SizeBytes { get; set; }
+        public string DisplayLine
+        {
+            get { return Name + " · " + (SizeBytes / 1024) + " Ko (#" + Id + ")"; }
+        }
     }
 
     public sealed class DevicePortalPackageInfo
