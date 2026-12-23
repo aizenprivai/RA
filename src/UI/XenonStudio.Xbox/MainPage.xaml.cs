@@ -83,6 +83,7 @@ namespace XenonStudio.Xbox
         private Control _overlayReturnFocus;
         private CancellationTokenSource _geminiCts;
         private CancellationTokenSource _githubCts;
+        private CancellationTokenSource _agentCts;
         private DispatcherTimer _autoSaveTimer;
         private DispatcherTimer _highlightDebounceTimer;
         private int _lastLineNumberCount = -1;
@@ -140,6 +141,7 @@ namespace XenonStudio.Xbox
             }
             CancelAndDisposeCts(ref _geminiCts);
             CancelAndDisposeCts(ref _githubCts);
+            CancelAndDisposeCts(ref _agentCts);
         }
 
         private static void CancelAndDisposeCts(ref CancellationTokenSource cts)
@@ -361,6 +363,7 @@ namespace XenonStudio.Xbox
             await SettingsService.SaveAsync(_settings);
             CancelAndDisposeCts(ref _geminiCts);
             CancelAndDisposeCts(ref _githubCts);
+            CancelAndDisposeCts(ref _agentCts);
         }
 
         private async Task<bool> EnsurePermissionAsync(string kind, string target, string actionFr, string actionEn)

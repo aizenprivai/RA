@@ -315,7 +315,110 @@ namespace XenonStudio.Xbox
         private async void OnTaskStartClick(object sender, RoutedEventArgs e) { await TransitionSelectedTaskAsync("running"); }
         private async void OnTaskCompleteClick(object sender, RoutedEventArgs e) { await TransitionSelectedTaskAsync("completed"); }
         private async void OnTaskFailClick(object sender, RoutedEventArgs e) { await TransitionSelectedTaskAsync("failed"); }
-        private async void OnTaskCancelClick(object sender, RoutedEventArgs e) { await TransitionSelectedTaskAsync("cancelled"); }
+        private async void OnTaskCancelClick(object sender, RoutedEventArgs e)
+        {
+            if (_agentCts != null && !_agentCts.IsCancellationRequested)
+            {
+                _agentCts.Cancel();
+            }
+            await TransitionSelectedTaskAsync("cancelled");
+        }
+
+        private async void OnRunAgentTaskClick(object sender, RoutedEventArgs e)
+        {
+            TaskViewModel selected = TasksListView.SelectedItem as TaskViewModel;
+            if (selected == null)
+            {
+                AgentsStatusText.Text = Loc("Sélectionnez d'abord une tâche dans le DAG.", "Select a task in the DAG first.");
+                return;
+            }
+            await ExecuteAgentTaskInternalAsync(selected);
+        }
+
+        private async void OnRunReadyDagClick(object sender, RoutedEventArgs e)
+        {
+            List<TaskViewModel> ready = XenonCoreBridge.ListTasks().Where(t => t.IsReady).ToList();
+            if (ready.Count == 0)
+            {
+                AgentsStatusText.Text = Loc("Aucune tâche prête dans le DAG.", "No ready tasks in the DAG.");
+                return;
+            }
+
+            int succeeded = 0;
+            for (int i = 0; i < ready.Count; i++)
+            {
+                if (_isUnloaded) break;
+                AgentRunResult run = await ExecuteAgentTaskInternalAsync(ready[i]);
+                if (run != null && run.Ok)
+                {
+                    succeeded++;
+                }
+                else if (run != null && run.Cancelled)
+                {
+                    break;
+                }
+            }
+            AgentsStatusText.Text = string.Format(
+                Loc("Exécution DAG terminée : {0}/{1} tâche(s) réussie(s).", "DAG execution finished: {0}/{1} task(s) succeeded."),
+                succeeded,
+                ready.Count);
+        }
+
+        private async Task<AgentRunResult> ExecuteAgentTaskInternalAsync(TaskViewModel task)
+        {
+            if (task == null) return null;
+            List<AgentProfileView> agents = XenonCoreBridge.ListAgents();
+            AgentProfileView profile = agents.FirstOrDefault(
+                a => string.Equals(a.Id, task.AssignedAgent, StringComparison.OrdinalIgnoreCase));
+
+            CancelAndDisposeCts(ref _agentCts);
+            CancellationTokenSource runCts = new CancellationTokenSource();
+            _agentCts = runCts;
+            RunAgentTaskBtn.IsEnabled = false;
+            RunReadyDagBtn.IsEnabled = false;
+            BeginBusy(Loc("Agent IA en cours…", "AI Agent running…"));
+
+            try
+            {
+                AgentRunResult res = await AgentExecutionService.ExecuteTaskAsync(
+                    task,
+                    profile,
+                    _settings,
+                    IsEn,
+                    EnsurePermissionAsync,
+                    RefreshAgentsViewAsync,
+                    msg =>
+                    {
+                        if (!_isUnloaded && Dispatcher != null)
+                        {
+                            var _ = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                            {
+                                AgentsStatusText.Text = msg;
+                                SetHorizonState("busy", msg);
+                            });
+                        }
+                    },
+                    runCts.Token);
+
+                AgentsStatusText.Text = res.Ok
+                    ? string.Format(Loc("OK · {0} étape(s), {1} outil(s), {2} tok", "OK · {0} step(s), {1} tool(s), {2} tok"), res.StepsExecuted, res.ToolsCalled, res.TotalTokens)
+                    : (res.ErrorMessage ?? Loc("Échec agent.", "Agent failed."));
+                await RefreshFilesListAsync();
+                await RefreshAgentsViewAsync();
+                return res;
+            }
+            finally
+            {
+                RunAgentTaskBtn.IsEnabled = true;
+                RunReadyDagBtn.IsEnabled = true;
+                EndBusy();
+                if (ReferenceEquals(_agentCts, runCts))
+                {
+                    _agentCts = null;
+                }
+                runCts.Dispose();
+            }
+        }
 
         private string SelectedPermKind()
         {

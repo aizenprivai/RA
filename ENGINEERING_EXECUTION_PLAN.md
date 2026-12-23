@@ -141,14 +141,17 @@ P1 (Core Correctness, Lifecycle, FFI Panic Safety, Enforceable Permissions)
   - [x] Wired `RaxEngineBridge.RunHardwareProbe()` into `RaxLocalProvider` and `Console & Build → Diagnostics`, and added CI staging in `.github/workflows/build-xbox-uwp.yml`.
   - [x] Recorded reproducible Desktop baseline (`docs/RA_X_BENCHMARKS.md`: `14.796 GB/s` / `47.346 GFLOP/s` Q4_0 DP4A GEMV on Intel UHD, `q4_parity_ok = true`, `max_abs_err = 0.000011`).
   - [ ] Physical Xbox Series S `rax_probe.dll` run (`Awaiting Xbox validation`).
-- **Stage P4.2 (`RA-X-1` Kernel Benchmark)**: HLSL `cs_6_4` `Q4_0` / `Q4_K` GEMV with `dot4add_i8packed` + deterministic CPU reference + CSV benchmark output (explicitly tagged Desktop vs Xbox Series S).
+- **Stage P4.2 (`RA-X-1` Kernel Benchmark & GGUF Inspector)** *(Prototype — Compiled & Desktop-benchmarked; Xbox validation pending)*:
+  - [x] Built pure Rust GGUF v2/v3 binary header & tensor-table inspector (`src/Core/xenon_core/src/gguf.rs`, `gguf.inspect_header` FFI command, health check #11) with Series S App Mode vs Game Mode admission analysis, integrated into `RaxLocalProvider.ListModelsAsync()`.
+  - [x] Expanded `src/Core/rax_probe/` (`RA-X-1.0`) with verified `cs_6_4` Q4_K asymmetric super-block DP4A GEMV (`16.682 GB/s`), fused RMSNorm+Mul (`14.575 GB/s`), and fused SwiGLU (`17.640 GB/s`) — all 4 GPU kernels passing exact CPU numerical parity (`docs/RA_X_BENCHMARKS.md`).
 - **Stage P4.3 (`RA-X-2` Inference Engine PoC)**: Minimal GGUF parser + transformer forward pass / hybrid CPU-GPU scheduler + baseline comparison against `llama.cpp` / `xllama` metrics; evaluate fused RMSNorm/SwiGLU/Q8-act/Flash-Decode/KV-cache quantization/SSD MoE streaming only when backed by benchmarks.
 - **Stage P4.4 (`RA-X-3` Local AI in RA)**: Model Library (`LocalFolder/models/`), resumable downloader with SHA-256 verification, memory admission gate (Game Mode ~5 GB / 3.8 GB GPU vs App Mode ~1 GB warning), load/unload lifecycle, streaming `RaxAiProvider`, offline chat & agent execution, live tok/s & memory monitor.
 - *Manifest note*: Adding `<rescap:Capability Name="expandedResources" />` for Xbox Game Mode memory unlocking will be tested carefully in CI and on Xbox Series S before making it default.
 
-### Phase P5 — Real Autonomous Agent Execution & Tool Loop *(Planned)*
-- Build `AgentExecutionService` driving Rust `OrchestrationEngine` DAG tasks through real P2 `IAiProvider` turns (Cloud Gemini or Local RA-X) with structured tool proposals (`read_file`, `list_files`, `search_project`, `propose_diff`, `create_file`, `delete_file`, `terminal_exec`, `github_status`, `diagnostics`).
-- Every tool call passes through P1 `PermissionGuardService` with `WaitingApproval` pause/resume and full audit trail.
+### Phase P5 — Real Autonomous Agent Execution & Tool Loop *(Compiled — Milestone 4 complete, CI & Xbox validation pending)*
+- [x] Built `Services/AgentExecutionService.cs` driving Rust `OrchestrationEngine` DAG tasks through real P2 `AiRouterService` multi-step turns (Cloud Gemini or Local RA-X) with 8 sandboxed tools (`list_files`, `read_file`, `search_project`, `extract_symbols`, `write_file`, `delete_file`, `terminal_exec`, `run_diagnostics`).
+- [x] Enforced P1 `PermissionGuardService` with `WaitingApproval` pause/resume transitions and inter-agent comms audit logs for every mutating/destructive tool call.
+- [x] Wired **`Exécuter IA`** (`RunAgentTaskBtn`) and **`Exécuter DAG prêt`** (`RunReadyDagBtn`) into the Agents & DAG workspace with clean cancellation (`_agentCts`) on unload/suspend.
 
 ### Phase P6 — Code Studio & Workspace Console Upgrades *(Partially implemented / Compiled — Milestone 3)*
 - [x] Added 280 ms debounced syntax highlighting + auto-refreshing Symbols Outline (`_highlightDebounceTimer` cleanly torn down on unload/suspend), cached line-number generation, zero-churn dirty-tab tracking, and `_suppressEditorChanged` guard in `ApplySyntaxHighlighting`.

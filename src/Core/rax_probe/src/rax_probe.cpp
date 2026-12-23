@@ -24,6 +24,9 @@
 #include "../generated/rax_probe_stream_dxil.h"
 #include "../generated/rax_probe_q4_gemv_sm60_dxil.h"
 #include "../generated/rax_probe_q4_gemv_sm64_dxil.h"
+#include "../generated/rax_probe_q4k_gemv_sm64_dxil.h"
+#include "../generated/rax_probe_rmsnorm_mul_dxil.h"
+#include "../generated/rax_probe_swiglu_dxil.h"
 
 using Microsoft::WRL::ComPtr;
 
@@ -283,6 +286,11 @@ struct Q4Block {
     float scale;
     uint8_t qs[16];
 };
+struct Q4KSubBlock {
+    float scale;
+    float minVal;
+    uint8_t qs[16];
+};
 struct Q8Block {
     float scale;
     int8_t qs[32];
@@ -290,6 +298,7 @@ struct Q8Block {
 #pragma pack(pop)
 
 static_assert(sizeof(Q4Block) == 20, "Q4Block must be 20 bytes");
+static_assert(sizeof(Q4KSubBlock) == 24, "Q4KSubBlock must be 24 bytes");
 static_assert(sizeof(Q8Block) == 36, "Q8Block must be 36 bytes");
 
 static std::string RunProbeJsonInternal() {
@@ -664,11 +673,296 @@ static std::string RunProbeJsonInternal() {
         }
     }
 
+    // 4. Q4_K Asymmetric Super-Block DP4A GEMV (4096x4096, SM 6.4+)
+    double q4kBwGbs = 0.0;
+    double q4kGflops = 0.0;
+    double q4kMaxErr = 0.0;
+    bool q4kParityOk = false;
+    if (supportsDp4a) {
+        const uint32_t superBlocksPerRow = K / 256;
+        const uint32_t subBlocksPerRow = K / 32;
+        const uint32_t rowBytesK = subBlocksPerRow * sizeof(Q4KSubBlock);
+        const uint64_t weightBytesK = static_cast<uint64_t>(M) * rowBytesK;
+
+        std::vector<Q4KSubBlock> wK(static_cast<size_t>(M) * subBlocksPerRow);
+        for (size_t i = 0; i < wK.size(); ++i) {
+            wK[i].scale = 0.015f + 0.005f * static_cast<float>(nextRand() & 7u);
+            wK[i].minVal = 0.08f + 0.01f * static_cast<float>(nextRand() & 3u);
+            for (int j = 0; j < 16; ++j) wK[i].qs[j] = static_cast<uint8_t>(nextRand() & 0xFFu);
+        }
+
+        std::vector<float> cpuRefK(M, 0.0f);
+        for (uint32_t row = 0; row < M; ++row) {
+            float sum = 0.0f;
+            const Q4KSubBlock* rp = &wK[static_cast<size_t>(row) * subBlocksPerRow];
+            for (uint32_t sb = 0; sb < subBlocksPerRow; ++sb) {
+                int dotQ = 0;
+                int sumX = 0;
+                for (uint32_t j = 0; j < 16; ++j) {
+                    int q0 = static_cast<int>(rp[sb].qs[j] & 0x0Fu);
+                    int q1 = static_cast<int>((rp[sb].qs[j] >> 4) & 0x0Fu);
+                    int x0 = static_cast<int>(inputQ8[sb].qs[j * 2]);
+                    int x1 = static_cast<int>(inputQ8[sb].qs[j * 2 + 1]);
+                    dotQ += q0 * x0 + q1 * x1;
+                    sumX += x0 + x1;
+                }
+                sum += inputQ8[sb].scale * (rp[sb].scale * static_cast<float>(dotQ) - rp[sb].minVal * static_cast<float>(sumX));
+            }
+            cpuRefK[row] = sum;
+        }
+
+        D3D12_ROOT_PARAMETER params[4]{};
+        params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+        params[0].Constants.ShaderRegister = 0;
+        params[0].Constants.Num32BitValues = 4;
+        params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+        params[1].Descriptor.ShaderRegister = 0;
+        params[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+        params[2].Descriptor.ShaderRegister = 1;
+        params[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
+        params[3].Descriptor.ShaderRegister = 0;
+
+        ComPtr<ID3D12RootSignature> sig;
+        ComPtr<ID3D12PipelineState> pso;
+        if (CreateComputePipeline(ctx.device.Get(), params, 4, g_rax_probe_q4k_gemv_sm64_dxil, sizeof(g_rax_probe_q4k_gemv_sm64_dxil), sig, pso, err)) {
+            const uint64_t xBytes = subBlocksPerRow * sizeof(Q8Block);
+            const uint64_t yBytes = M * sizeof(float);
+            ComPtr<ID3D12Resource> wBuf, xBuf, yBuf, yRb;
+            if (CreateBuffer(ctx.device.Get(), D3D12_HEAP_TYPE_DEFAULT, weightBytesK, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, wBuf)
+                && CreateBuffer(ctx.device.Get(), D3D12_HEAP_TYPE_DEFAULT, xBytes, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, xBuf)
+                && CreateBuffer(ctx.device.Get(), D3D12_HEAP_TYPE_DEFAULT, yBytes, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, yBuf)
+                && CreateBuffer(ctx.device.Get(), D3D12_HEAP_TYPE_READBACK, yBytes, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, yRb)
+                && UploadToDefaultBuffer(ctx, wBuf.Get(), wK.data(), weightBytesK, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, err)
+                && UploadToDefaultBuffer(ctx, xBuf.Get(), inputQ8.data(), xBytes, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, err)) {
+                const uint32_t consts[4] = { M, K, superBlocksPerRow, rowBytesK };
+                double bestSec = 1e9;
+                for (int it = 0; it < 12; ++it) {
+                    if (!ctx.ResetList(err)) break;
+                    ctx.cmdList->SetComputeRootSignature(sig.Get());
+                    ctx.cmdList->SetPipelineState(pso.Get());
+                    ctx.cmdList->SetComputeRoot32BitConstants(0, 4, consts, 0);
+                    ctx.cmdList->SetComputeRootShaderResourceView(1, wBuf->GetGPUVirtualAddress());
+                    ctx.cmdList->SetComputeRootShaderResourceView(2, xBuf->GetGPUVirtualAddress());
+                    ctx.cmdList->SetComputeRootUnorderedAccessView(3, yBuf->GetGPUVirtualAddress());
+                    ctx.cmdList->Dispatch(M, 1, 1);
+                    double t0 = NowSeconds();
+                    if (!ctx.SubmitAndWait(err)) break;
+                    double dt = NowSeconds() - t0;
+                    if (it >= 2 && dt < bestSec) bestSec = dt;
+                }
+                if (ctx.ResetList(err)) {
+                    D3D12_RESOURCE_BARRIER b{};
+                    b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+                    b.Transition.pResource = yBuf.Get();
+                    b.Transition.StateBefore = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+                    b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
+                    b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+                    ctx.cmdList->ResourceBarrier(1, &b);
+                    ctx.cmdList->CopyBufferRegion(yRb.Get(), 0, yBuf.Get(), 0, yBytes);
+                    if (ctx.SubmitAndWait(err)) {
+                        void* mapped = nullptr;
+                        D3D12_RANGE rr{ 0, static_cast<SIZE_T>(yBytes) };
+                        if (SUCCEEDED(yRb->Map(0, &rr, &mapped))) {
+                            const float* out = static_cast<const float*>(mapped);
+                            double mx = 0.0;
+                            for (uint32_t i = 0; i < M; ++i) {
+                                mx = std::max(mx, std::fabs(static_cast<double>(out[i]) - static_cast<double>(cpuRefK[i])));
+                            }
+                            yRb->Unmap(0, nullptr);
+                            q4kMaxErr = mx;
+                            q4kParityOk = (mx < 1e-3);
+                        }
+                    }
+                }
+                if (bestSec < 1e8 && bestSec > 0.0) {
+                    q4kBwGbs = static_cast<double>(weightBytesK) / (bestSec * 1e9);
+                    q4kGflops = (2.0 * static_cast<double>(M) * static_cast<double>(K)) / (bestSec * 1e9);
+                }
+            }
+        }
+    }
+
+    // 5. Fused RMSNorm + Mul parity & bandwidth (Rows=512, Dim=4096)
+    double rmsBwGbs = 0.0;
+    bool rmsParityOk = false;
+    {
+        const uint32_t rows = 512;
+        const uint32_t dim = 4096;
+        const float eps = 1e-5f;
+        std::vector<float> x(static_cast<size_t>(rows) * dim);
+        std::vector<float> w(dim);
+        for (size_t i = 0; i < x.size(); ++i) x[i] = (static_cast<float>(nextRand() & 0xFF) / 127.5f) - 1.0f;
+        for (size_t i = 0; i < w.size(); ++i) w[i] = 0.5f + (static_cast<float>(nextRand() & 0xFF) / 255.0f);
+
+        std::vector<float> ref(x.size());
+        for (uint32_t r = 0; r < rows; ++r) {
+            double sq = 0.0;
+            for (uint32_t i = 0; i < dim; ++i) {
+                double v = x[static_cast<size_t>(r) * dim + i];
+                sq += v * v;
+            }
+            float inv = 1.0f / std::sqrt(static_cast<float>(sq / dim) + eps);
+            for (uint32_t i = 0; i < dim; ++i) {
+                ref[static_cast<size_t>(r) * dim + i] = x[static_cast<size_t>(r) * dim + i] * inv * w[i];
+            }
+        }
+
+        D3D12_ROOT_PARAMETER params[4]{};
+        params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+        params[0].Constants.ShaderRegister = 0;
+        params[0].Constants.Num32BitValues = 4;
+        params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+        params[1].Descriptor.ShaderRegister = 0;
+        params[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+        params[2].Descriptor.ShaderRegister = 1;
+        params[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
+        params[3].Descriptor.ShaderRegister = 0;
+
+        ComPtr<ID3D12RootSignature> sig;
+        ComPtr<ID3D12PipelineState> pso;
+        if (CreateComputePipeline(ctx.device.Get(), params, 4, g_rax_probe_rmsnorm_mul_dxil, sizeof(g_rax_probe_rmsnorm_mul_dxil), sig, pso, err)) {
+            uint64_t xBytes = x.size() * sizeof(float);
+            uint64_t wBytes = w.size() * sizeof(float);
+            ComPtr<ID3D12Resource> xBuf, wBuf, yBuf, yRb;
+            if (CreateBuffer(ctx.device.Get(), D3D12_HEAP_TYPE_DEFAULT, xBytes, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, xBuf)
+                && CreateBuffer(ctx.device.Get(), D3D12_HEAP_TYPE_DEFAULT, wBytes, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, wBuf)
+                && CreateBuffer(ctx.device.Get(), D3D12_HEAP_TYPE_DEFAULT, xBytes, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, yBuf)
+                && CreateBuffer(ctx.device.Get(), D3D12_HEAP_TYPE_READBACK, xBytes, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, yRb)
+                && UploadToDefaultBuffer(ctx, xBuf.Get(), x.data(), xBytes, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, err)
+                && UploadToDefaultBuffer(ctx, wBuf.Get(), w.data(), wBytes, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, err)) {
+                uint32_t epsBits = 0;
+                std::memcpy(&epsBits, &eps, sizeof(eps));
+                const uint32_t consts[4] = { rows, dim, epsBits, 0 };
+                double bestSec = 1e9;
+                for (int it = 0; it < 10; ++it) {
+                    if (!ctx.ResetList(err)) break;
+                    ctx.cmdList->SetComputeRootSignature(sig.Get());
+                    ctx.cmdList->SetPipelineState(pso.Get());
+                    ctx.cmdList->SetComputeRoot32BitConstants(0, 4, consts, 0);
+                    ctx.cmdList->SetComputeRootShaderResourceView(1, xBuf->GetGPUVirtualAddress());
+                    ctx.cmdList->SetComputeRootShaderResourceView(2, wBuf->GetGPUVirtualAddress());
+                    ctx.cmdList->SetComputeRootUnorderedAccessView(3, yBuf->GetGPUVirtualAddress());
+                    ctx.cmdList->Dispatch(rows, 1, 1);
+                    double t0 = NowSeconds();
+                    if (!ctx.SubmitAndWait(err)) break;
+                    double dt = NowSeconds() - t0;
+                    if (it >= 2 && dt < bestSec) bestSec = dt;
+                }
+                if (ctx.ResetList(err)) {
+                    D3D12_RESOURCE_BARRIER b{};
+                    b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+                    b.Transition.pResource = yBuf.Get();
+                    b.Transition.StateBefore = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+                    b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
+                    b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+                    ctx.cmdList->ResourceBarrier(1, &b);
+                    ctx.cmdList->CopyBufferRegion(yRb.Get(), 0, yBuf.Get(), 0, xBytes);
+                    if (ctx.SubmitAndWait(err)) {
+                        void* mapped = nullptr;
+                        D3D12_RANGE rr{ 0, static_cast<SIZE_T>(xBytes) };
+                        if (SUCCEEDED(yRb->Map(0, &rr, &mapped))) {
+                            const float* out = static_cast<const float*>(mapped);
+                            double mx = 0.0;
+                            for (size_t i = 0; i < ref.size(); ++i) {
+                                mx = std::max(mx, std::fabs(static_cast<double>(out[i]) - static_cast<double>(ref[i])));
+                            }
+                            yRb->Unmap(0, nullptr);
+                            rmsParityOk = (mx < 1e-4);
+                        }
+                    }
+                }
+                if (bestSec < 1e8 && bestSec > 0.0) {
+                    rmsBwGbs = static_cast<double>(xBytes * 2ull + wBytes) / (bestSec * 1e9);
+                }
+            }
+        }
+    }
+
+    // 6. Fused SwiGLU parity & bandwidth (2M elements)
+    double swigluBwGbs = 0.0;
+    bool swigluParityOk = false;
+    {
+        const uint32_t count = 2u * 1024u * 1024u;
+        std::vector<float> gate(count), up(count), ref(count);
+        for (uint32_t i = 0; i < count; ++i) {
+            gate[i] = (static_cast<float>(nextRand() & 0xFF) / 64.0f) - 2.0f;
+            up[i] = (static_cast<float>(nextRand() & 0xFF) / 127.5f) - 1.0f;
+            ref[i] = (gate[i] / (1.0f + std::exp(-gate[i]))) * up[i];
+        }
+
+        D3D12_ROOT_PARAMETER params[4]{};
+        params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+        params[0].Constants.ShaderRegister = 0;
+        params[0].Constants.Num32BitValues = 4;
+        params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+        params[1].Descriptor.ShaderRegister = 0;
+        params[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+        params[2].Descriptor.ShaderRegister = 1;
+        params[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
+        params[3].Descriptor.ShaderRegister = 0;
+
+        ComPtr<ID3D12RootSignature> sig;
+        ComPtr<ID3D12PipelineState> pso;
+        if (CreateComputePipeline(ctx.device.Get(), params, 4, g_rax_probe_swiglu_dxil, sizeof(g_rax_probe_swiglu_dxil), sig, pso, err)) {
+            uint64_t bytes = static_cast<uint64_t>(count) * sizeof(float);
+            ComPtr<ID3D12Resource> gBuf, uBuf, oBuf, oRb;
+            if (CreateBuffer(ctx.device.Get(), D3D12_HEAP_TYPE_DEFAULT, bytes, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, gBuf)
+                && CreateBuffer(ctx.device.Get(), D3D12_HEAP_TYPE_DEFAULT, bytes, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, uBuf)
+                && CreateBuffer(ctx.device.Get(), D3D12_HEAP_TYPE_DEFAULT, bytes, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, oBuf)
+                && CreateBuffer(ctx.device.Get(), D3D12_HEAP_TYPE_READBACK, bytes, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, oRb)
+                && UploadToDefaultBuffer(ctx, gBuf.Get(), gate.data(), bytes, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, err)
+                && UploadToDefaultBuffer(ctx, uBuf.Get(), up.data(), bytes, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, err)) {
+                const uint32_t consts[4] = { count, 0, 0, 0 };
+                double bestSec = 1e9;
+                for (int it = 0; it < 10; ++it) {
+                    if (!ctx.ResetList(err)) break;
+                    ctx.cmdList->SetComputeRootSignature(sig.Get());
+                    ctx.cmdList->SetPipelineState(pso.Get());
+                    ctx.cmdList->SetComputeRoot32BitConstants(0, 4, consts, 0);
+                    ctx.cmdList->SetComputeRootShaderResourceView(1, gBuf->GetGPUVirtualAddress());
+                    ctx.cmdList->SetComputeRootShaderResourceView(2, uBuf->GetGPUVirtualAddress());
+                    ctx.cmdList->SetComputeRootUnorderedAccessView(3, oBuf->GetGPUVirtualAddress());
+                    ctx.cmdList->Dispatch((count + 255u) / 256u, 1, 1);
+                    double t0 = NowSeconds();
+                    if (!ctx.SubmitAndWait(err)) break;
+                    double dt = NowSeconds() - t0;
+                    if (it >= 2 && dt < bestSec) bestSec = dt;
+                }
+                if (ctx.ResetList(err)) {
+                    D3D12_RESOURCE_BARRIER b{};
+                    b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+                    b.Transition.pResource = oBuf.Get();
+                    b.Transition.StateBefore = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+                    b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
+                    b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+                    ctx.cmdList->ResourceBarrier(1, &b);
+                    ctx.cmdList->CopyBufferRegion(oRb.Get(), 0, oBuf.Get(), 0, bytes);
+                    if (ctx.SubmitAndWait(err)) {
+                        void* mapped = nullptr;
+                        D3D12_RANGE rr{ 0, static_cast<SIZE_T>(bytes) };
+                        if (SUCCEEDED(oRb->Map(0, &rr, &mapped))) {
+                            const float* out = static_cast<const float*>(mapped);
+                            double mx = 0.0;
+                            for (uint32_t i = 0; i < count; ++i) {
+                                mx = std::max(mx, std::fabs(static_cast<double>(out[i]) - static_cast<double>(ref[i])));
+                            }
+                            oRb->Unmap(0, nullptr);
+                            swigluParityOk = (mx < 1e-4);
+                        }
+                    }
+                }
+                if (bestSec < 1e8 && bestSec > 0.0) {
+                    swigluBwGbs = static_cast<double>(bytes * 3ull) / (bestSec * 1e9);
+                }
+            }
+        }
+    }
+
     std::ostringstream oss;
     oss << std::fixed << std::setprecision(3);
     oss << "{"
         << "\"ok\":true,"
-        << "\"probe_version\":\"RA-X-0.1\","
+        << "\"probe_version\":\"RA-X-1.0\","
         << "\"adapter_name\":\"" << EscapeJson(WideToUtf8(chosenDesc.Description)) << "\","
         << "\"vendor_id\":" << chosenDesc.VendorId << ","
         << "\"device_id\":" << chosenDesc.DeviceId << ","
@@ -695,7 +989,17 @@ static std::string RunProbeJsonInternal() {
         << "\"q4_gemv_gflops\":" << gpuQ4Gflops << ","
         << "\"cpu_q4_gemv_bw_gbs\":" << cpuQ4BwGbs << ","
         << "\"q4_parity_ok\":" << (gpuQ4ParityOk ? "true" : "false") << ","
-        << "\"q4_max_abs_err\":" << std::setprecision(6) << gpuQ4MaxErr
+        << "\"q4_max_abs_err\":" << std::setprecision(6) << gpuQ4MaxErr << ","
+        << std::setprecision(3)
+        << "\"q4k_gemv_bw_gbs\":" << q4kBwGbs << ","
+        << "\"q4k_gemv_gflops\":" << q4kGflops << ","
+        << "\"q4k_parity_ok\":" << (q4kParityOk ? "true" : "false") << ","
+        << "\"q4k_max_abs_err\":" << std::setprecision(6) << q4kMaxErr << ","
+        << std::setprecision(3)
+        << "\"rmsnorm_mul_bw_gbs\":" << rmsBwGbs << ","
+        << "\"rmsnorm_mul_parity_ok\":" << (rmsParityOk ? "true" : "false") << ","
+        << "\"swiglu_bw_gbs\":" << swigluBwGbs << ","
+        << "\"swiglu_parity_ok\":" << (swigluParityOk ? "true" : "false")
         << "}";
     return oss.str();
 }

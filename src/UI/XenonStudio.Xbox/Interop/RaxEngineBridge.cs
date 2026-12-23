@@ -23,6 +23,12 @@ namespace XenonStudio.Xbox.Interop
         public double RoundTripMedianUs { get; set; }
         public double Q4GemvGbs { get; set; }
         public bool Q4ParityOk { get; set; }
+        public double Q4KGemvGbs { get; set; }
+        public bool Q4KParityOk { get; set; }
+        public double RmsNormMulGbs { get; set; }
+        public bool RmsNormMulParityOk { get; set; }
+        public double SwiGluGbs { get; set; }
+        public bool SwiGluParityOk { get; set; }
         public string RawJson { get; set; } = string.Empty;
         public string Error { get; set; } = string.Empty;
     }
@@ -97,6 +103,12 @@ namespace XenonStudio.Xbox.Interop
                 report.RoundTripMedianUs = JsonHelpers.GetDouble(obj, "rt_median_us", 0.0);
                 report.Q4GemvGbs = JsonHelpers.GetDouble(obj, "q4_gemv_bw_gbs", 0.0);
                 report.Q4ParityOk = JsonHelpers.GetBool(obj, "q4_parity_ok", false);
+                report.Q4KGemvGbs = JsonHelpers.GetDouble(obj, "q4k_gemv_bw_gbs", 0.0);
+                report.Q4KParityOk = JsonHelpers.GetBool(obj, "q4k_parity_ok", false);
+                report.RmsNormMulGbs = JsonHelpers.GetDouble(obj, "rmsnorm_mul_bw_gbs", 0.0);
+                report.RmsNormMulParityOk = JsonHelpers.GetBool(obj, "rmsnorm_mul_parity_ok", false);
+                report.SwiGluGbs = JsonHelpers.GetDouble(obj, "swiglu_bw_gbs", 0.0);
+                report.SwiGluParityOk = JsonHelpers.GetBool(obj, "swiglu_parity_ok", false);
                 report.Error = JsonHelpers.GetString(obj, "error", string.Empty);
             }
             catch (DllNotFoundException)

@@ -7,6 +7,7 @@ pub mod agents;
 pub mod context;
 pub mod diff;
 pub mod ffi;
+pub mod gguf;
 pub mod permissions;
 pub mod symbols;
 pub mod syntax;
@@ -187,6 +188,21 @@ pub fn run_health_check() -> Value {
         name: "templates",
         ok: tpls.len() == 5,
         detail: format!("{} templates ready", tpls.len()),
+    });
+
+    // 11. GGUF header & Xbox Series S admission inspector
+    let mut gguf_sample = Vec::new();
+    gguf_sample.extend_from_slice(b"GGUF");
+    gguf_sample.extend_from_slice(&3u32.to_le_bytes());
+    gguf_sample.extend_from_slice(&0u64.to_le_bytes());
+    gguf_sample.extend_from_slice(&0u64.to_le_bytes());
+    let gguf_ok = gguf::inspect_gguf_header(&gguf_sample, 512 * 1024 * 1024, 2048)
+        .map(|r| r.version == 3 && r.fits_xbox_game_mode)
+        .unwrap_or(false);
+    checks.push(HealthSubsystem {
+        name: "gguf_inspector",
+        ok: gguf_ok,
+        detail: "GGUF v2/v3 parser + Series S budget gate".to_string(),
     });
 
     let all_ok = checks.iter().all(|c| c.ok);
@@ -686,6 +702,30 @@ pub fn dispatch_command(json_input: &str) -> String {
                 .unwrap_or_else(terminal::TerminalState::sample_phase1);
             let exec_res = terminal::execute_command(cmd, &state);
             json!({ "ok": exec_res.ok, "result": exec_res })
+        }
+        "gguf.inspect_header" => {
+            let b64 = req
+                .payload
+                .get("header_base64")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let file_size = req
+                .payload
+                .get("file_size_bytes")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            let target_ctx = req
+                .payload
+                .get("target_ctx")
+                .and_then(Value::as_u64)
+                .unwrap_or(4096);
+            match gguf::decode_base64(b64) {
+                Ok(bytes) => match gguf::inspect_gguf_header(&bytes, file_size, target_ctx) {
+                    Ok(report) => json!({ "ok": true, "report": report }),
+                    Err(err) => json!({ "ok": false, "error": err }),
+                },
+                Err(err) => json!({ "ok": false, "error": err }),
+            }
         }
         other => json!({
             "ok": false,

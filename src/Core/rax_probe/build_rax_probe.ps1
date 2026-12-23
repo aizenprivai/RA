@@ -32,7 +32,10 @@ Write-Host "[RA-X-0] Using DXC: $dxc"
 $shaderSpecs = @(
     @{ File = "rax_probe_stream.hlsl"; Profile = "cs_6_0"; Var = "g_rax_probe_stream_dxil"; Out = "rax_probe_stream_dxil.h" },
     @{ File = "rax_probe_q4_gemv_sm60.hlsl"; Profile = "cs_6_0"; Var = "g_rax_probe_q4_gemv_sm60_dxil"; Out = "rax_probe_q4_gemv_sm60_dxil.h" },
-    @{ File = "rax_probe_q4_gemv_sm64.hlsl"; Profile = "cs_6_4"; Var = "g_rax_probe_q4_gemv_sm64_dxil"; Out = "rax_probe_q4_gemv_sm64_dxil.h" }
+    @{ File = "rax_probe_q4_gemv_sm64.hlsl"; Profile = "cs_6_4"; Var = "g_rax_probe_q4_gemv_sm64_dxil"; Out = "rax_probe_q4_gemv_sm64_dxil.h" },
+    @{ File = "rax_probe_q4k_gemv_sm64.hlsl"; Profile = "cs_6_4"; Var = "g_rax_probe_q4k_gemv_sm64_dxil"; Out = "rax_probe_q4k_gemv_sm64_dxil.h" },
+    @{ File = "rax_probe_rmsnorm_mul.hlsl"; Profile = "cs_6_0"; Var = "g_rax_probe_rmsnorm_mul_dxil"; Out = "rax_probe_rmsnorm_mul_dxil.h" },
+    @{ File = "rax_probe_swiglu.hlsl"; Profile = "cs_6_0"; Var = "g_rax_probe_swiglu_dxil"; Out = "rax_probe_swiglu_dxil.h" }
 )
 
 foreach ($s in $shaderSpecs) {

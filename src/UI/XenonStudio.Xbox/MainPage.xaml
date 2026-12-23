@@ -1129,9 +1129,11 @@
                                                       BorderThickness="1"
                                                       CornerRadius="3" />
                                             <StackPanel Orientation="Horizontal" Spacing="6">
-                                                <Button Content="Démarrer" Style="{StaticResource RaPrimaryVoltButtonStyle}" Padding="12,6" Click="OnTaskStartClick" />
-                                                <Button Content="Terminer" Style="{StaticResource RaIndigoGhostButtonStyle}" Click="OnTaskCompleteClick" />
-                                                <Button Content="Échec" Style="{StaticResource RaDangerButtonStyle}" Click="OnTaskFailClick" />
+                                                <Button x:Name="RunAgentTaskBtn" Content="Exécuter IA" Style="{StaticResource RaPrimaryVoltButtonStyle}" Padding="12,6" Click="OnRunAgentTaskClick" />
+                                                <Button x:Name="RunReadyDagBtn" Content="Exécuter DAG prêt" Style="{StaticResource RaIndigoGhostButtonStyle}" Click="OnRunReadyDagClick" />
+                                                <Button Content="Démarrer" Style="{StaticResource RaSubtleChipButtonStyle}" Click="OnTaskStartClick" />
+                                                <Button Content="Terminer" Style="{StaticResource RaSubtleChipButtonStyle}" Click="OnTaskCompleteClick" />
+                                                <Button Content="Échec" Style="{StaticResource RaDangerButtonStyle}" Padding="10,6" Click="OnTaskFailClick" />
                                                 <Button Content="Annuler" Style="{StaticResource RaSubtleChipButtonStyle}" Click="OnTaskCancelClick" />
                                             </StackPanel>
                                             <TextBox x:Name="NewTaskTitleBox" Style="{StaticResource RaInputBoxStyle}" PlaceholderText="Titre de la tâche…" />

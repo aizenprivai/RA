@@ -2,21 +2,25 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Windows.Data.Json;
 using Windows.Storage;
 using Windows.Storage.FileProperties;
+using Windows.Storage.Streams;
 using XenonStudio.Xbox.Interop;
 
 namespace XenonStudio.Xbox.Services.AI
 {
     /// <summary>
     /// Xbox-native RA-X Local AI provider.
-    /// Scans <c>LocalFolder/models</c> for GGUF files, queries hardware capabilities via
-    /// <see cref="RaxEngineBridge"/> (<c>rax_probe.dll</c>), and reports honest execution
-    /// status until the RA-X-2 transformer runtime is integrated and benchmarked.
+    /// Scans <c>LocalFolder/models</c> for GGUF files, inspects real GGUF v2/v3 headers
+    /// via Rust <c>gguf.inspect_header</c> for Series S App/Game Mode admission, queries
+    /// hardware capabilities via <see cref="RaxEngineBridge"/> (<c>rax_probe.dll</c>), and
+    /// reports honest execution status until the RA-X-2 transformer runtime is integrated.
     /// </summary>
     public sealed class RaxLocalProvider : IAiProvider
     {
         public const string ModelsFolderName = "models";
+        private const uint MaxHeaderReadBytes = 262144; // 256 KB leading GGUF header slice
 
         public string ProviderId
         {
@@ -85,6 +89,42 @@ namespace XenonStudio.Xbox.Services.AI
                     }
                     BasicProperties props = await f.GetBasicPropertiesAsync();
                     double sizeMb = props.Size / (1024.0 * 1024.0);
+                    string desc = string.Format("GGUF local · {0:0.1} Mo", sizeMb);
+                    long ctxLimit = 0;
+
+                    try
+                    {
+                        uint toRead = (uint)Math.Min(props.Size, (ulong)MaxHeaderReadBytes);
+                        if (toRead >= 24)
+                        {
+                            using (IRandomAccessStream stream = await f.OpenReadAsync())
+                            using (DataReader reader = new DataReader(stream))
+                            {
+                                uint loaded = await reader.LoadAsync(toRead);
+                                byte[] headerBytes = new byte[loaded];
+                                reader.ReadBytes(headerBytes);
+                                CoreCallResult inspect = XenonCoreBridge.InspectGgufHeader(headerBytes, props.Size, 4096);
+                                JsonObject root;
+                                JsonObject rep;
+                                if (inspect.Ok && JsonObject.TryParse(inspect.RawJson, out root) && JsonHelpers.TryGetObject(root, "report", out rep))
+                                {
+                                    string arch = JsonHelpers.GetString(rep, "architecture", "unknown");
+                                    long estMb = JsonHelpers.GetInt64(rep, "estimated_runtime_mb");
+                                    bool fitsGame = JsonHelpers.GetBool(rep, "fits_xbox_game_mode");
+                                    bool fitsApp = JsonHelpers.GetBool(rep, "fits_xbox_app_mode");
+                                    string backend = JsonHelpers.GetString(rep, "recommended_backend", "cpu_hybrid");
+                                    ctxLimit = JsonHelpers.GetInt64(rep, "context_length");
+                                    string fitLabel = fitsApp ? "App+Game OK" : (fitsGame ? "Game Mode (~5 GB) OK" : "Dépasse Series S");
+                                    desc = string.Format("{0} · {1:0.1} Mo · ~{2} Mo RAM · {3} · {4}", arch, sizeMb, estMb, fitLabel, backend);
+                                }
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        // Keep basic file size description if header read fails.
+                    }
+
                     models.Add(new AiModelDescriptor
                     {
                         ProviderId = ProviderId,
@@ -93,7 +133,8 @@ namespace XenonStudio.Xbox.Services.AI
                         IsLocal = true,
                         IsLoaded = false,
                         SizeBytes = props.Size,
-                        Description = string.Format("GGUF local · {0:0.1} Mo (RA-X runtime P4.3 en cours)", sizeMb)
+                        InputTokenLimit = ctxLimit,
+                        Description = desc
                     });
                 }
             }

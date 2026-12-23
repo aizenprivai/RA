@@ -5,7 +5,7 @@ fn dispatch_health_check_succeeds() {
     let raw = dispatch_command(r#"{"command":"health_check","payload":{}}"#);
     let parsed: serde_json::Value = serde_json::from_str(&raw).expect("valid json");
     assert_eq!(parsed["ok"], true, "health check failed: {}", parsed);
-    assert_eq!(parsed["checks"].as_array().unwrap().len(), 10);
+    assert_eq!(parsed["checks"].as_array().unwrap().len(), 11);
 }
 
 #[test]
@@ -129,4 +129,17 @@ fn dispatch_permission_postures_and_reset() {
     );
     let chk_rst_val: serde_json::Value = serde_json::from_str(&chk_rst).expect("valid json");
     assert_eq!(chk_rst_val["decision"], "require_approval");
+}
+
+#[test]
+fn dispatch_gguf_inspect_header() {
+    // Minimal valid GGUF v3 header (magic="GGUF", version=3, tensors=0, kvs=0) -> 24 bytes base64:
+    // 47 47 55 46 03 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+    let req = r#"{"command":"gguf.inspect_header","payload":{"header_base64":"R0dVRgMAAAAAAAAAAAAAAAAAAAAAAAAA","file_size_bytes":1073741824,"target_ctx":4096}}"#;
+    let raw = dispatch_command(req);
+    let parsed: serde_json::Value = serde_json::from_str(&raw).expect("valid json");
+    assert_eq!(parsed["ok"], true, "gguf inspect failed: {}", parsed);
+    assert_eq!(parsed["report"]["version"], 3);
+    assert_eq!(parsed["report"]["fits_xbox_game_mode"], true);
+    assert_eq!(parsed["report"]["fits_xbox_app_mode"], false);
 }

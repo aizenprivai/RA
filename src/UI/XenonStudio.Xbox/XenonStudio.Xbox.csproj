@@ -82,6 +82,7 @@
     <Compile Include="Models\StudioModels.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Services\ActivityService.cs" />
+    <Compile Include="Services\AgentExecutionService.cs" />
     <Compile Include="Services\AI\AiProviderModels.cs" />
     <Compile Include="Services\AI\AiRouterService.cs" />
     <Compile Include="Services\AI\GeminiAiProvider.cs" />

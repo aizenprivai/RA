@@ -872,6 +872,18 @@ namespace XenonStudio.Xbox.Interop
             return DispatchJson(req.Stringify());
         }
 
+        public static CoreCallResult InspectGgufHeader(byte[] headerBytes, ulong fileSizeBytes, ulong targetCtx = 4096)
+        {
+            JsonObject req = new JsonObject();
+            JsonHelpers.SetSafeString(req, "command", "gguf.inspect_header");
+            JsonObject payload = new JsonObject();
+            JsonHelpers.SetSafeString(payload, "header_base64", headerBytes != null && headerBytes.Length > 0 ? Convert.ToBase64String(headerBytes) : string.Empty);
+            JsonHelpers.SetSafeNumber(payload, "file_size_bytes", (double)fileSizeBytes);
+            JsonHelpers.SetSafeNumber(payload, "target_ctx", (double)targetCtx);
+            req.SetNamedValue("payload", payload);
+            return DispatchJson(req.Stringify());
+        }
+
         public static CoreCallResult DispatchJson(string jsonRequest)
         {
             CoreCallResult result = new CoreCallResult();
