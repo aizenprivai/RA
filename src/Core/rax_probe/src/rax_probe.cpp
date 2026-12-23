@@ -67,6 +67,28 @@ static std::string WideToUtf8(const wchar_t* wide) {
     return res;
 }
 
+static std::string HrToHex(HRESULT hr) {
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "0x%08lX", static_cast<unsigned long>(hr));
+    return std::string(buf);
+}
+
+static std::string FeatureLevelToString(D3D_FEATURE_LEVEL fl) {
+    unsigned v = static_cast<unsigned>(fl);
+    if (v == 0) return "unknown";
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%u.%u", (v >> 12) & 0xFu, (v >> 8) & 0xFu);
+    return std::string(buf);
+}
+
+static const char* RootSigVersionToString(D3D_ROOT_SIGNATURE_VERSION v) {
+    switch (v) {
+        case D3D_ROOT_SIGNATURE_VERSION_1_1: return "1.1";
+        case D3D_ROOT_SIGNATURE_VERSION_1_0: return "1.0";
+        default: return "unknown";
+    }
+}
+
 static const char* ShaderModelToString(D3D_SHADER_MODEL sm) {
     switch (sm) {
         case D3D_SHADER_MODEL_6_9: return "6.9";
@@ -305,61 +327,177 @@ static std::string RunProbeJsonInternal() {
     std::string err;
     D3D12Context ctx;
 
-    HRESULT hr = CreateDXGIFactory1(IID_PPV_ARGS(&ctx.factory));
-    if (FAILED(hr)) {
-        return "{\"ok\":false,\"error\":\"CreateDXGIFactory1 failed\"}";
+    HRESULT factoryHr = CreateDXGIFactory1(IID_PPV_ARGS(&ctx.factory));
+    if (FAILED(factoryHr)) {
+        return "{\"ok\":false,\"dxgi_factory_hr\":\"" + HrToHex(factoryHr) +
+               "\",\"error\":\"CreateDXGIFactory1 failed (" + HrToHex(factoryHr) + ")\"}";
     }
+
+    struct AdapterDiag {
+        UINT index = 0;
+        std::string description;
+        UINT vendorId = 0;
+        UINT deviceId = 0;
+        UINT flags = 0;
+        bool isSoftware = false;
+        uint64_t dedicatedVideoMb = 0;
+        uint64_t sharedSystemMb = 0;
+        HRESULT fl12_0Hr = E_NOTIMPL;
+        HRESULT fl11_1Hr = E_NOTIMPL;
+        HRESULT fl11_0Hr = E_NOTIMPL;
+    };
+    std::vector<AdapterDiag> adapterDiags;
+
+    auto buildDiagJson = [&](HRESULT defaultFl11Hr, HRESULT devCreateHr, D3D_FEATURE_LEVEL createdFl) -> std::string {
+        std::ostringstream d;
+        d << "\"dxgi_factory_hr\":\"" << HrToHex(factoryHr) << "\","
+          << "\"adapter_count\":" << adapterDiags.size() << ","
+          << "\"adapters\":[";
+        for (size_t i = 0; i < adapterDiags.size(); ++i) {
+            const auto& a = adapterDiags[i];
+            if (i > 0) d << ",";
+            d << "{"
+              << "\"index\":" << a.index << ","
+              << "\"description\":\"" << EscapeJson(a.description) << "\","
+              << "\"vendor_id\":" << a.vendorId << ","
+              << "\"device_id\":" << a.deviceId << ","
+              << "\"flags\":" << a.flags << ","
+              << "\"is_software\":" << (a.isSoftware ? "true" : "false") << ","
+              << "\"dedicated_video_mb\":" << a.dedicatedVideoMb << ","
+              << "\"shared_system_mb\":" << a.sharedSystemMb << ","
+              << "\"fl12_0_hr\":\"" << HrToHex(a.fl12_0Hr) << "\","
+              << "\"fl11_1_hr\":\"" << HrToHex(a.fl11_1Hr) << "\","
+              << "\"fl11_0_hr\":\"" << HrToHex(a.fl11_0Hr) << "\""
+              << "}";
+        }
+        d << "],"
+          << "\"default_adapter_fl11_0_hr\":\"" << HrToHex(defaultFl11Hr) << "\","
+          << "\"device_create_hr\":\"" << HrToHex(devCreateHr) << "\","
+          << "\"created_feature_level\":\"" << FeatureLevelToString(createdFl) << "\"";
+        return d.str();
+    };
 
     ComPtr<IDXGIAdapter1> chosenAdapter;
     DXGI_ADAPTER_DESC1 chosenDesc{};
+    D3D_FEATURE_LEVEL createdFl = static_cast<D3D_FEATURE_LEVEL>(0);
+    HRESULT devCreateHr = E_FAIL;
+    HRESULT defaultFl11Hr = E_NOTIMPL;
+
     for (UINT i = 0; ; ++i) {
         ComPtr<IDXGIAdapter1> cand;
         if (ctx.factory->EnumAdapters1(i, &cand) == DXGI_ERROR_NOT_FOUND) break;
         DXGI_ADAPTER_DESC1 desc{};
         cand->GetDesc1(&desc);
-        if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
-        if (SUCCEEDED(D3D12CreateDevice(cand.Get(), D3D_FEATURE_LEVEL_12_0, _uuidof(ID3D12Device), nullptr))) {
-            chosenAdapter = cand;
-            chosenDesc = desc;
-            break;
+
+        AdapterDiag diag;
+        diag.index = i;
+        diag.description = WideToUtf8(desc.Description);
+        diag.vendorId = desc.VendorId;
+        diag.deviceId = desc.DeviceId;
+        diag.flags = desc.Flags;
+        diag.isSoftware = (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
+        diag.dedicatedVideoMb = desc.DedicatedVideoMemory / (1024ull * 1024ull);
+        diag.sharedSystemMb = desc.SharedSystemMemory / (1024ull * 1024ull);
+
+        if (!diag.isSoftware) {
+            diag.fl12_0Hr = D3D12CreateDevice(cand.Get(), D3D_FEATURE_LEVEL_12_0, _uuidof(ID3D12Device), nullptr);
+            diag.fl11_1Hr = D3D12CreateDevice(cand.Get(), D3D_FEATURE_LEVEL_11_1, _uuidof(ID3D12Device), nullptr);
+            diag.fl11_0Hr = D3D12CreateDevice(cand.Get(), D3D_FEATURE_LEVEL_11_0, _uuidof(ID3D12Device), nullptr);
+
+            if (!ctx.device) {
+                const D3D_FEATURE_LEVEL tryLevels[] = {
+                    D3D_FEATURE_LEVEL_12_0,
+                    D3D_FEATURE_LEVEL_11_1,
+                    D3D_FEATURE_LEVEL_11_0
+                };
+                for (D3D_FEATURE_LEVEL fl : tryLevels) {
+                    HRESULT tryHr = D3D12CreateDevice(cand.Get(), fl, IID_PPV_ARGS(&ctx.device));
+                    devCreateHr = tryHr;
+                    if (SUCCEEDED(tryHr)) {
+                        chosenAdapter = cand;
+                        chosenDesc = desc;
+                        createdFl = fl;
+                        break;
+                    }
+                    ctx.device.Reset();
+                }
+            }
+        }
+        adapterDiags.push_back(std::move(diag));
+    }
+
+    // Xbox UWP fallback: try default adapter (nullptr) with FL 11_0 if EnumAdapters1 loop did not yield a device
+    if (!ctx.device) {
+        defaultFl11Hr = D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&ctx.device));
+        devCreateHr = defaultFl11Hr;
+        if (SUCCEEDED(defaultFl11Hr) && ctx.device) {
+            createdFl = D3D_FEATURE_LEVEL_11_0;
+            LUID luid = ctx.device->GetAdapterLuid();
+            if (SUCCEEDED(ctx.factory->EnumAdapterByLuid(luid, IID_PPV_ARGS(&chosenAdapter))) && chosenAdapter) {
+                chosenAdapter->GetDesc1(&chosenDesc);
+            }
         }
     }
-    if (!chosenAdapter) {
-        return "{\"ok\":false,\"error\":\"No hardware D3D12 FL12_0 adapter found\"}";
-    }
-    chosenAdapter.As(&ctx.adapter);
 
-    hr = D3D12CreateDevice(chosenAdapter.Get(), D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&ctx.device));
-    if (FAILED(hr)) {
-        return "{\"ok\":false,\"error\":\"D3D12CreateDevice failed\"}";
+    if (!ctx.device) {
+        return "{\"ok\":false," + buildDiagJson(defaultFl11Hr, devCreateHr, createdFl) +
+               ",\"error\":\"No hardware D3D12 adapter created (hr=" + HrToHex(devCreateHr) + ")\"}";
+    }
+    if (chosenAdapter) {
+        chosenAdapter.As(&ctx.adapter);
     }
 
     D3D12_COMMAND_QUEUE_DESC qd{};
     qd.Type = D3D12_COMMAND_LIST_TYPE_COMPUTE;
-    hr = ctx.device->CreateCommandQueue(&qd, IID_PPV_ARGS(&ctx.queue));
+    HRESULT hr = ctx.device->CreateCommandQueue(&qd, IID_PPV_ARGS(&ctx.queue));
     if (FAILED(hr)) {
         qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
         hr = ctx.device->CreateCommandQueue(&qd, IID_PPV_ARGS(&ctx.queue));
         if (FAILED(hr)) {
-            return "{\"ok\":false,\"error\":\"CreateCommandQueue failed\"}";
+            return "{\"ok\":false," + buildDiagJson(defaultFl11Hr, devCreateHr, createdFl) +
+                   ",\"error\":\"CreateCommandQueue failed (" + HrToHex(hr) + ")\"}";
         }
     }
     const bool dedicatedComputeQueue = (qd.Type == D3D12_COMMAND_LIST_TYPE_COMPUTE);
 
     hr = ctx.device->CreateCommandAllocator(qd.Type, IID_PPV_ARGS(&ctx.allocator));
-    if (FAILED(hr)) return "{\"ok\":false,\"error\":\"CreateCommandAllocator failed\"}";
+    if (FAILED(hr)) return "{\"ok\":false," + buildDiagJson(defaultFl11Hr, devCreateHr, createdFl) + ",\"error\":\"CreateCommandAllocator failed (" + HrToHex(hr) + ")\"}";
 
     hr = ctx.device->CreateCommandList(0, qd.Type, ctx.allocator.Get(), nullptr, IID_PPV_ARGS(&ctx.cmdList));
-    if (FAILED(hr)) return "{\"ok\":false,\"error\":\"CreateCommandList failed\"}";
+    if (FAILED(hr)) return "{\"ok\":false," + buildDiagJson(defaultFl11Hr, devCreateHr, createdFl) + ",\"error\":\"CreateCommandList failed (" + HrToHex(hr) + ")\"}";
     ctx.cmdList->Close();
 
     hr = ctx.device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&ctx.fence));
-    if (FAILED(hr)) return "{\"ok\":false,\"error\":\"CreateFence failed\"}";
+    if (FAILED(hr)) return "{\"ok\":false," + buildDiagJson(defaultFl11Hr, devCreateHr, createdFl) + ",\"error\":\"CreateFence failed (" + HrToHex(hr) + ")\"}";
 
     ctx.fenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    if (!ctx.fenceEvent) return "{\"ok\":false,\"error\":\"CreateEventW failed\"}";
+    if (!ctx.fenceEvent) return "{\"ok\":false," + buildDiagJson(defaultFl11Hr, devCreateHr, createdFl) + ",\"error\":\"CreateEventW failed\"}";
 
     // Query capabilities
+    const D3D_FEATURE_LEVEL flCandidates[] = {
+        D3D_FEATURE_LEVEL_12_2,
+        D3D_FEATURE_LEVEL_12_1,
+        D3D_FEATURE_LEVEL_12_0,
+        D3D_FEATURE_LEVEL_11_1,
+        D3D_FEATURE_LEVEL_11_0
+    };
+    D3D12_FEATURE_DATA_FEATURE_LEVELS flData{};
+    flData.NumFeatureLevels = static_cast<UINT>(sizeof(flCandidates) / sizeof(flCandidates[0]));
+    flData.pFeatureLevelsRequested = flCandidates;
+    D3D_FEATURE_LEVEL maxFeatureLevel = createdFl;
+    if (SUCCEEDED(ctx.device->CheckFeatureSupport(D3D12_FEATURE_FEATURE_LEVELS, &flData, sizeof(flData)))) {
+        maxFeatureLevel = flData.MaxSupportedFeatureLevel;
+    }
+
+    D3D12_FEATURE_DATA_ROOT_SIGNATURE rsData{};
+    rsData.HighestVersion = D3D_ROOT_SIGNATURE_VERSION_1_1;
+    if (FAILED(ctx.device->CheckFeatureSupport(D3D12_FEATURE_ROOT_SIGNATURE, &rsData, sizeof(rsData)))) {
+        rsData.HighestVersion = D3D_ROOT_SIGNATURE_VERSION_1_0;
+    }
+
+    D3D12_FEATURE_DATA_D3D12_OPTIONS opts0{};
+    ctx.device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &opts0, sizeof(opts0));
+
     D3D_SHADER_MODEL highestSm = QueryHighestShaderModel(ctx.device.Get());
     bool supportsDp4a = (highestSm >= D3D_SHADER_MODEL_6_4);
 
@@ -962,7 +1100,12 @@ static std::string RunProbeJsonInternal() {
     oss << std::fixed << std::setprecision(3);
     oss << "{"
         << "\"ok\":true,"
-        << "\"probe_version\":\"RA-X-1.0\","
+        << "\"probe_version\":\"RA-X-1.1\","
+        << buildDiagJson(defaultFl11Hr, devCreateHr, createdFl) << ","
+        << "\"max_feature_level\":\"" << FeatureLevelToString(maxFeatureLevel) << "\","
+        << "\"root_signature_version\":\"" << RootSigVersionToString(rsData.HighestVersion) << "\","
+        << "\"resource_binding_tier\":" << static_cast<int>(opts0.ResourceBindingTier) << ","
+        << "\"resource_heap_tier\":" << static_cast<int>(opts0.ResourceHeapTier) << ","
         << "\"adapter_name\":\"" << EscapeJson(WideToUtf8(chosenDesc.Description)) << "\","
         << "\"vendor_id\":" << chosenDesc.VendorId << ","
         << "\"device_id\":" << chosenDesc.DeviceId << ","

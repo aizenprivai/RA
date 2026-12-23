@@ -47,7 +47,11 @@ namespace XenonStudio.Xbox.Interop
         public int MaxCtx { get; set; }
         public bool GpuEnabled { get; set; }
         public string GpuAdapter { get; set; } = string.Empty;
+        public int TotalMatrices { get; set; }
         public int GpuOffloadedMatrices { get; set; }
+        public double GpuOffloadPct { get; set; }
+        public double GpuUploadedMb { get; set; }
+        public long GpuCurrentUsageMb { get; set; }
         public double WeightMb { get; set; }
         public string Error { get; set; } = string.Empty;
     }
@@ -209,7 +213,11 @@ namespace XenonStudio.Xbox.Interop
             st.MaxCtx = JsonHelpers.GetInt32(obj, "max_ctx", 0);
             st.GpuEnabled = JsonHelpers.GetBool(obj, "gpu_enabled", false);
             st.GpuAdapter = JsonHelpers.GetString(obj, "gpu_adapter", string.Empty);
+            st.TotalMatrices = JsonHelpers.GetInt32(obj, "total_matrices", 0);
             st.GpuOffloadedMatrices = JsonHelpers.GetInt32(obj, "gpu_offloaded_matrices", 0);
+            st.GpuOffloadPct = JsonHelpers.GetDouble(obj, "gpu_offload_pct", 0.0);
+            st.GpuUploadedMb = JsonHelpers.GetDouble(obj, "gpu_uploaded_mb", 0.0);
+            st.GpuCurrentUsageMb = JsonHelpers.GetInt64(obj, "gpu_current_usage_mb", 0);
             st.WeightMb = JsonHelpers.GetDouble(obj, "weight_mb", 0.0);
             st.Error = JsonHelpers.GetString(obj, "error", string.Empty);
             return st;

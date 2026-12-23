@@ -65,7 +65,11 @@ static std::string BuildStatusJsonLocked() {
         << "\"max_ctx\":" << g_engine.maxCtx << ","
         << "\"gpu_enabled\":" << (g_engine.gpuEnabled ? "true" : "false") << ","
         << "\"gpu_adapter\":\"" << EscapeJson(g_engine.gpu.adapterName) << "\","
+        << "\"total_matrices\":" << g_engine.totalMatrices << ","
         << "\"gpu_offloaded_matrices\":" << g_engine.gpuOffloadedMatrices << ","
+        << "\"gpu_offload_pct\":" << (g_engine.totalMatrices > 0 ? (100.0 * static_cast<double>(g_engine.gpuOffloadedMatrices) / static_cast<double>(g_engine.totalMatrices)) : 0.0) << ","
+        << "\"gpu_uploaded_mb\":" << (static_cast<double>(g_engine.gpu.uploadedWeightBytes) / (1024.0 * 1024.0)) << ","
+        << "\"gpu_current_usage_mb\":" << g_engine.gpu.QueryCurrentGpuUsageMb() << ","
         << "\"weight_mb\":" << (static_cast<double>(g_engine.totalWeightBytes) / (1024.0 * 1024.0))
         << "}";
     return oss.str();

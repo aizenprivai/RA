@@ -278,11 +278,15 @@ def find_installed_package(
     packages: list[dict], app_name: str = "XENONStudio.Xbox"
 ) -> dict | None:
     target = app_name.casefold()
-    exact = [p for p in packages if str(p.get("Name", "")).casefold() == target]
-    if exact:
-        return exact[0]
-    starts = [p for p in packages if str(p.get("Name", "")).casefold().startswith(target)]
-    return starts[0] if starts else None
+    for field in ("Name", "PackageFamilyName", "PackageFullName", "PackageDisplayName"):
+        exact = [p for p in packages if str(p.get(field, "")).casefold() == target]
+        if exact:
+            return exact[0]
+    for field in ("Name", "PackageFamilyName", "PackageFullName", "PackageDisplayName"):
+        starts = [p for p in packages if str(p.get(field, "")).casefold().startswith(target)]
+        if starts:
+            return starts[0]
+    return None
 
 
 def deploy_package(

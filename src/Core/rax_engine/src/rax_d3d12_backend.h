@@ -81,26 +81,42 @@ public:
 
         ComPtr<IDXGIAdapter1> chosen;
         DXGI_ADAPTER_DESC1 desc{};
+        const D3D_FEATURE_LEVEL tryLevels[] = {
+            D3D_FEATURE_LEVEL_12_0,
+            D3D_FEATURE_LEVEL_11_1,
+            D3D_FEATURE_LEVEL_11_0
+        };
         for (UINT i = 0; ; ++i) {
             ComPtr<IDXGIAdapter1> cand;
             if (factory->EnumAdapters1(i, &cand) == DXGI_ERROR_NOT_FOUND) break;
             DXGI_ADAPTER_DESC1 d{};
             cand->GetDesc1(&d);
             if (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
-            if (SUCCEEDED(D3D12CreateDevice(cand.Get(), D3D_FEATURE_LEVEL_12_0, _uuidof(ID3D12Device), nullptr))) {
-                chosen = cand;
-                desc = d;
-                break;
+            for (D3D_FEATURE_LEVEL fl : tryLevels) {
+                if (SUCCEEDED(D3D12CreateDevice(cand.Get(), fl, IID_PPV_ARGS(&device)))) {
+                    chosen = cand;
+                    desc = d;
+                    break;
+                }
+                device.Reset();
+            }
+            if (device) break;
+        }
+        // Xbox UWP fallback: try default adapter (nullptr) with FL 11_0
+        if (!device) {
+            if (SUCCEEDED(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device))) && device) {
+                LUID luid = device->GetAdapterLuid();
+                if (SUCCEEDED(factory->EnumAdapterByLuid(luid, IID_PPV_ARGS(&chosen))) && chosen) {
+                    chosen->GetDesc1(&desc);
+                }
             }
         }
-        if (!chosen) {
-            err = "No D3D12 hardware adapter";
+        if (!device) {
+            err = "No D3D12 hardware adapter (tried FL 12_0/11_1/11_0)";
             return false;
         }
-        chosen.As(&adapter);
-        if (FAILED(D3D12CreateDevice(chosen.Get(), D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&device)))) {
-            err = "D3D12CreateDevice failed";
-            return false;
+        if (chosen) {
+            chosen.As(&adapter);
         }
 
         // Verify SM >= 6.4 (dot4add_i8packed DP4A support)
@@ -212,6 +228,15 @@ public:
 
         initialized = true;
         return true;
+    }
+
+    uint64_t QueryCurrentGpuUsageMb() const {
+        if (!adapter) return 0;
+        DXGI_QUERY_VIDEO_MEMORY_INFO vmem{};
+        if (SUCCEEDED(adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &vmem))) {
+            return vmem.CurrentUsage / (1024ull * 1024ull);
+        }
+        return 0;
     }
 
     int UploadWeightRaw(const uint8_t* data, size_t sizeBytes, std::string& err) {

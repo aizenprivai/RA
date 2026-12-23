@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Windows.ApplicationModel;
 using Windows.Data.Json;
 using Windows.Storage;
+using Windows.System;
 using XenonStudio.Xbox.Interop;
 using XenonStudio.Xbox.Services.AI;
 
@@ -323,6 +324,7 @@ namespace XenonStudio.Xbox.Services
             JsonHelpers.SetSafeNumber(generation, "prompt_tokens", gen != null ? gen.PromptTokenCount : 0);
             JsonHelpers.SetSafeNumber(generation, "generated_tokens", gen != null ? gen.CandidatesTokenCount : 0);
             JsonHelpers.SetSafeNumber(generation, "elapsed_ms", gen != null ? gen.ElapsedMs : 0);
+            JsonHelpers.SetSafeNumber(generation, "first_token_ms", gen != null ? gen.PrefillMs : 0);
             JsonHelpers.SetSafeNumber(generation, "prefill_ms", gen != null ? gen.PrefillMs : 0);
             JsonHelpers.SetSafeNumber(generation, "decode_ms", gen != null ? gen.DecodeMs : 0);
             JsonHelpers.SetSafeNumber(generation, "prefill_tok_s", gen != null ? gen.PrefillTokensPerSecond : 0.0);
@@ -331,6 +333,21 @@ namespace XenonStudio.Xbox.Services
             JsonHelpers.SetSafeString(generation, "text", gen != null ? (gen.ResponseText ?? string.Empty) : string.Empty);
             JsonHelpers.SetSafeString(generation, "error", gen != null ? (gen.ErrorMessage ?? string.Empty) : string.Empty);
             root.SetNamedValue("generation", generation);
+
+            JsonObject memory = new JsonObject();
+            try
+            {
+                AppMemoryReport rep = MemoryManager.GetAppMemoryReport();
+                JsonHelpers.SetSafeNumber(memory, "app_usage_mb", Math.Round(MemoryManager.AppMemoryUsage / (1024.0 * 1024.0), 2));
+                JsonHelpers.SetSafeNumber(memory, "app_peak_private_mb", Math.Round(rep.PeakPrivateCommitUsage / (1024.0 * 1024.0), 2));
+                JsonHelpers.SetSafeNumber(memory, "app_private_commit_mb", Math.Round(rep.PrivateCommitUsage / (1024.0 * 1024.0), 2));
+                JsonHelpers.SetSafeNumber(memory, "app_limit_mb", Math.Round(MemoryManager.AppMemoryUsageLimit / (1024.0 * 1024.0), 2));
+            }
+            catch
+            {
+                // MemoryManager unavailable outside AppContainer
+            }
+            root.SetNamedValue("memory", memory);
 
             JsonObject checks = new JsonObject();
             checks.SetNamedValue("device_is_xbox", JsonValue.CreateBooleanValue(deviceXbox));
@@ -422,7 +439,11 @@ namespace XenonStudio.Xbox.Services
             JsonHelpers.SetSafeNumber(obj, "max_ctx", st.MaxCtx);
             obj.SetNamedValue("gpu_enabled", JsonValue.CreateBooleanValue(st.GpuEnabled));
             JsonHelpers.SetSafeString(obj, "gpu_adapter", st.GpuAdapter);
+            JsonHelpers.SetSafeNumber(obj, "total_matrices", st.TotalMatrices);
             JsonHelpers.SetSafeNumber(obj, "gpu_offloaded_matrices", st.GpuOffloadedMatrices);
+            JsonHelpers.SetSafeNumber(obj, "gpu_offload_pct", Math.Round(st.GpuOffloadPct, 2));
+            JsonHelpers.SetSafeNumber(obj, "gpu_uploaded_mb", Math.Round(st.GpuUploadedMb, 2));
+            JsonHelpers.SetSafeNumber(obj, "gpu_current_usage_mb", st.GpuCurrentUsageMb);
             JsonHelpers.SetSafeNumber(obj, "weight_mb", st.WeightMb);
             JsonHelpers.SetSafeString(obj, "error", st.Error);
             return obj;

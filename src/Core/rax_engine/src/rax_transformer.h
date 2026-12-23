@@ -64,6 +64,7 @@ public:
     std::string chatFormat = "plain";
 
     bool gpuEnabled = false;
+    int totalMatrices = 0;
     int gpuOffloadedMatrices = 0;
     uint64_t totalWeightBytes = 0;
     bool simulateQ8Activations = false; // Self-test: force CPU MatVec to match DP4A Q8_0 activation quantization
@@ -85,6 +86,7 @@ public:
     void Unload() {
         loaded = false;
         gpuEnabled = false;
+        totalMatrices = 0;
         gpuOffloadedMatrices = 0;
         totalWeightBytes = 0;
         layers.clear();
@@ -171,6 +173,7 @@ public:
             if (!LoadMatrix(gf, "output.weight", outputWeight, gpuEnabled, err)) return false;
         } else {
             tiedOutputWeight = true;
+            totalMatrices++;
             if (gpuEnabled && tokenEmbd.gpuHandle < 0 && CanOffloadToGpu(tokenEmbd)) {
                 std::string gerr;
                 tokenEmbd.gpuHandle = gpu.UploadWeightRaw(tokenEmbd.raw.data(), tokenEmbd.raw.size(), gerr);
@@ -432,6 +435,9 @@ private:
         mat.type = info.type;
         mat.gpuHandle = -1;
         totalWeightBytes += mat.raw.size();
+        if (allowGpuOffload) {
+            totalMatrices++;
+        }
 
         if (allowGpuOffload && gpuEnabled && CanOffloadToGpu(mat)) {
             std::string gerr;
