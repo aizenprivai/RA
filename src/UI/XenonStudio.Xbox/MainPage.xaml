@@ -30,13 +30,13 @@
                     Padding="20,9">
                 <Grid>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
 
                     <!-- Left: Collapsible Projects/Conversations Toggle + Single RA Mark + Quiet Active Project Pill -->
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12" HorizontalAlignment="Left" VerticalAlignment="Center">
                         <Button x:Name="ToggleSessionsBtn"
                                 Content="☰"
                                 Style="{StaticResource RaSubtleChipButtonStyle}"
@@ -124,10 +124,11 @@
                     </Border>
 
                     <!-- Right: Quiet Settings Only (Split Terminal moved to Radial / Palette / Chat +) -->
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="7" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <Button x:Name="PillarSettingsBtn"
                                 Content="Paramètres"
                                 Style="{StaticResource RaSubtleChipButtonStyle}"
+                                MinHeight="34"
                                 Click="OnSelectPillarClick"
                                 Tag="settings" />
                     </StackPanel>
