@@ -29,10 +29,12 @@ namespace XenonStudio.Xbox
         private readonly List<EditorTabState> _openTabs = new List<EditorTabState>();
         private readonly DispatcherTimer _highlightTimer;
         private readonly DispatcherTimer _horizonResetTimer;
+        private readonly DispatcherTimer _autosaveTimer;
 
         private AppSettings _settings = new AppSettings();
         private List<TemplateInfoView> _templates = new List<TemplateInfoView>();
         private List<WorkspaceFileEntry> _currentFiles = new List<WorkspaceFileEntry>();
+        private List<RecoveryDraftInfo> _pendingDrafts = new List<RecoveryDraftInfo>();
 
         private int _activeTabIndex = -1;
         private bool _contextPanelVisible = true;
@@ -57,13 +59,21 @@ namespace XenonStudio.Xbox
             _horizonResetTimer = new DispatcherTimer();
             _horizonResetTimer.Interval = TimeSpan.FromMilliseconds(650);
             _horizonResetTimer.Tick += OnHorizonResetTick;
+
+            _autosaveTimer = new DispatcherTimer();
+            _autosaveTimer.Interval = TimeSpan.FromSeconds(2);
+            _autosaveTimer.Tick += OnAutosaveTimerTick;
         }
 
         private async void OnPageLoaded(object sender, RoutedEventArgs e)
         {
-            AgentPulseStoryboard.Begin();
+            // Keep agent pills idle/standby until Phase 4 actually runs live agent tasks.
             HorizonBreathStoryboard.Begin();
             this.KeyUp += OnPageKeyUp;
+
+            PluginJsonBox.Text = "{\"id\":\"xenon-rust-pack\",\"name\":\"Rust Pack\",\"version\":\"1.0.0\",\"skills\":[{\"id\":\"lint-tips\",\"name\":\"Lint Tips\",\"description\":\"Clippy help\",\"instructions\":\"Suggest clean idiomatic fixes.\"}]}";
+
+            App.FlushBeforeSuspendAsync = FlushAllStateAsync;
 
             UpdateGreeting();
             _settings = await SettingsService.LoadAsync();
@@ -76,9 +86,116 @@ namespace XenonStudio.Xbox
             RefreshAgentsRoster();
             RefreshSecretBadges();
             await RestoreOpenTabsAsync();
+            await CheckPendingRecoveryDraftsAsync();
             await RefreshDiagnosticsAsync();
 
             SwitchSection(string.IsNullOrEmpty(_settings.ActiveSection) ? "home" : _settings.ActiveSection, false);
+        }
+
+        private async Task FlushAllStateAsync()
+        {
+            await SettingsService.SaveAsync(_settings);
+            for (int i = 0; i < _openTabs.Count; i++)
+            {
+                EditorTabState tab = _openTabs[i];
+                if (tab.IsDirty)
+                {
+                    await WorkspaceService.SaveRecoveryDraftAsync(
+                        tab.WorkspaceId ?? _settings.ActiveWorkspaceId,
+                        tab.ProjectName ?? _settings.ActiveProjectName,
+                        tab.RelativePath,
+                        tab.Content ?? string.Empty);
+                }
+            }
+        }
+
+        private async Task CheckPendingRecoveryDraftsAsync()
+        {
+            _pendingDrafts = await WorkspaceService.ListRecoveryDraftsAsync();
+            if (_pendingDrafts.Count > 0)
+            {
+                RecoveryBannerText.Text = string.Format(
+                    "{0} unsaved recovery draft(s) found from a previous session.",
+                    _pendingDrafts.Count);
+                RecoveryBanner.Visibility = Visibility.Visible;
+                TriggerHorizonPulse("warning", false);
+            }
+            else
+            {
+                RecoveryBanner.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private async void OnAutosaveTimerTick(object sender, object e)
+        {
+            _autosaveTimer.Stop();
+            if (_activeTabIndex >= 0 && _activeTabIndex < _openTabs.Count)
+            {
+                EditorTabState tab = _openTabs[_activeTabIndex];
+                if (tab.IsDirty)
+                {
+                    await WorkspaceService.SaveRecoveryDraftAsync(
+                        tab.WorkspaceId ?? _settings.ActiveWorkspaceId,
+                        tab.ProjectName ?? _settings.ActiveProjectName,
+                        tab.RelativePath,
+                        tab.Content ?? string.Empty);
+                    EditorStatusText.Text = "Draft auto-saved for crash recovery.";
+                }
+            }
+        }
+
+        private async void OnRestoreRecoveryClicked(object sender, RoutedEventArgs e)
+        {
+            if (_pendingDrafts.Count == 0)
+            {
+                RecoveryBanner.Visibility = Visibility.Collapsed;
+                return;
+            }
+            for (int i = 0; i < _pendingDrafts.Count; i++)
+            {
+                RecoveryDraftInfo d = _pendingDrafts[i];
+                string display = d.RelativePath.Contains("/")
+                    ? d.RelativePath.Substring(d.RelativePath.LastIndexOf('/') + 1)
+                    : d.RelativePath;
+                int existingIdx = _openTabs.FindIndex(t =>
+                    string.Equals(t.WorkspaceId, d.WorkspaceId, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(t.ProjectName, d.ProjectName, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(t.RelativePath, d.RelativePath, StringComparison.OrdinalIgnoreCase));
+                if (existingIdx >= 0)
+                {
+                    _openTabs[existingIdx].Content = d.Content;
+                    _openTabs[existingIdx].IsDirty = true;
+                    SelectEditorTab(existingIdx);
+                }
+                else
+                {
+                    _openTabs.Add(new EditorTabState
+                    {
+                        WorkspaceId = d.WorkspaceId,
+                        ProjectName = d.ProjectName,
+                        RelativePath = d.RelativePath,
+                        DisplayName = display,
+                        Language = XenonCoreBridge.DetectLanguage(d.RelativePath),
+                        Content = d.Content,
+                        IsDirty = true
+                    });
+                    SelectEditorTab(_openTabs.Count - 1);
+                }
+            }
+            RecoveryBanner.Visibility = Visibility.Collapsed;
+            _pendingDrafts.Clear();
+            SwitchSection("code", true);
+            EditorStatusText.Text = "Recovered unsaved draft(s). Press Ctrl+S to commit.";
+            TriggerHorizonPulse("success", true);
+        }
+
+        private async void OnDiscardRecoveryClicked(object sender, RoutedEventArgs e)
+        {
+            await WorkspaceService.ClearAllRecoveryDraftsAsync();
+            _pendingDrafts.Clear();
+            RecoveryBanner.Visibility = Visibility.Collapsed;
+            EditorStatusText.Text = "Recovery drafts discarded.";
+            TriggerHorizonPulse("blue", false);
         }
 
         private void UpdateGreeting()
@@ -360,6 +477,7 @@ namespace XenonStudio.Xbox
             {
                 return;
             }
+            await FlushAllStateAsync();
             _settings.ActiveWorkspaceId = WorkspaceCombo.SelectedItem.ToString();
             await SettingsService.SaveAsync(_settings);
             await RefreshProjectsAsync();
@@ -371,6 +489,7 @@ namespace XenonStudio.Xbox
             {
                 return;
             }
+            await FlushAllStateAsync();
             _settings.ActiveProjectName = ProjectCombo.SelectedItem.ToString();
             await SettingsService.SaveAsync(_settings);
             await RefreshProjectFilesAsync();
@@ -521,7 +640,7 @@ namespace XenonStudio.Xbox
 
         private async void OnImportZipClicked(object sender, RoutedEventArgs e)
         {
-            WorkspaceStatusText.Text = await PortabilityService.ImportProjectFromZipAsync(_settings.ActiveWorkspaceId);
+            WorkspaceStatusText.Text = await PortabilityService.ImportLatestExportOrUsbZipAsync(_settings.ActiveWorkspaceId);
             await RefreshProjectsAsync();
             TriggerHorizonPulse("success", true);
         }
@@ -550,7 +669,12 @@ namespace XenonStudio.Xbox
 
         private async Task OpenFileInEditorAsync(string relativePath, bool switchToCode)
         {
-            int existing = _openTabs.FindIndex(t => string.Equals(t.RelativePath, relativePath, StringComparison.OrdinalIgnoreCase));
+            string wsId = _settings.ActiveWorkspaceId;
+            string projName = _settings.ActiveProjectName;
+            int existing = _openTabs.FindIndex(t =>
+                string.Equals(t.WorkspaceId, wsId, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(t.ProjectName, projName, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(t.RelativePath, relativePath, StringComparison.OrdinalIgnoreCase));
             if (existing >= 0)
             {
                 SelectEditorTab(existing);
@@ -561,7 +685,7 @@ namespace XenonStudio.Xbox
                 return;
             }
 
-            string content = await WorkspaceService.ReadFileAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, relativePath);
+            string content = await WorkspaceService.ReadFileAsync(wsId, projName, relativePath);
             if (content == null)
             {
                 return;
@@ -571,6 +695,8 @@ namespace XenonStudio.Xbox
 
             _openTabs.Add(new EditorTabState
             {
+                WorkspaceId = wsId,
+                ProjectName = projName,
                 RelativePath = relativePath,
                 DisplayName = display,
                 Language = lang,
@@ -663,6 +789,8 @@ namespace XenonStudio.Xbox
             UpdateLineNumbers(normalized);
             _highlightTimer.Stop();
             _highlightTimer.Start();
+            _autosaveTimer.Stop();
+            _autosaveTimer.Start();
         }
 
         private void OnHighlightTimerTick(object sender, object e)
@@ -778,12 +906,15 @@ namespace XenonStudio.Xbox
                 return;
             }
             EditorTabState tab = _openTabs[_activeTabIndex];
-            bool ok = await WorkspaceService.WriteFileAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, tab.RelativePath, tab.Content ?? string.Empty, true);
+            string wsId = tab.WorkspaceId ?? _settings.ActiveWorkspaceId;
+            string projName = tab.ProjectName ?? _settings.ActiveProjectName;
+            bool ok = await WorkspaceService.WriteFileAsync(wsId, projName, tab.RelativePath, tab.Content ?? string.Empty, true);
             if (ok)
             {
                 tab.IsDirty = false;
+                await WorkspaceService.ClearRecoveryDraftAsync(wsId, projName, tab.RelativePath);
                 EditorFileLabel.Text = tab.RelativePath;
-                EditorStatusText.Text = "Saved with automatic checkpoint.";
+                EditorStatusText.Text = "Saved atomically with checkpoint.";
                 RenderEditorTabs();
                 await UpdateContextSummaryAsync();
                 TriggerHorizonPulse("success", true);
@@ -856,7 +987,9 @@ namespace XenonStudio.Xbox
                 CustomAgentNameBox.Text,
                 CustomAgentRoleBox.Text,
                 "Specialized XENON Studio agent.");
-            CustomAgentStatusText.Text = res.Ok ? "Valid custom agent registered (sandbox-safe)." : (res.Error ?? res.RawJson);
+            CustomAgentStatusText.Text = res.Ok
+                ? "Schema valid (sandbox-safe; persistence & live execution: Phase 4)."
+                : (res.Error ?? res.RawJson);
             TriggerHorizonPulse(res.Ok ? "success" : "warning", true);
         }
 
@@ -1106,7 +1239,19 @@ namespace XenonStudio.Xbox
             VaultStatusText.Foreground = GetToneBrush(snap.PasswordVaultOk ? "success" : "warning");
             VaultDetailText.Text = snap.PasswordVaultDetail;
 
-            NetworkStatusBadge.Text = snap.NetworkConnected ? "Gemini · Online" : GetRes("GeminiStatusOffline", "Gemini · Offline");
+            bool hasGemini = SecretsService.HasSecret(SecretsService.ResourceGemini);
+            if (!snap.NetworkConnected)
+            {
+                NetworkStatusBadge.Text = "Offline (local mode)";
+            }
+            else if (hasGemini)
+            {
+                NetworkStatusBadge.Text = "Network · Key stored";
+            }
+            else
+            {
+                NetworkStatusBadge.Text = "Network · Online (no key)";
+            }
 
             CoreCallResult rust = XenonCoreBridge.RunHealthCheck();
             RustStatusText.Text = rust.Ok ? GetRes("StatusOk", "OK") : GetRes("StatusWarn", "Warn");

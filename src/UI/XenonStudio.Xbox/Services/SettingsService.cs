@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Windows.Data.Json;
 using Windows.Globalization;
@@ -8,42 +9,66 @@ using XenonStudio.Xbox.Models;
 namespace XenonStudio.Xbox.Services
 {
     /// <summary>
-    /// Persists non-secret application state and preferences to LocalFolder/xenon_state.json.
+    /// Persists non-secret application state and preferences to LocalFolder/xenon_state.json
+    /// using serialized atomic temp-file writes and automatic backup recovery.
     /// Never stores API keys, tokens, or Device Portal passwords.
     /// </summary>
     public static class SettingsService
     {
         private const string StateFileName = "xenon_state.json";
+        private const string BackupFileName = "xenon_state.json.bak";
+        private const string TempFileName = "xenon_state.json.tmp";
+        private static readonly SemaphoreSlim SaveLock = new SemaphoreSlim(1, 1);
 
         public static async Task<AppSettings> LoadAsync()
         {
-            AppSettings defaults = new AppSettings();
+            AppSettings loaded = await TryReadFileAsync(StateFileName);
+            if (loaded != null)
+            {
+                return loaded;
+            }
+
+            AppSettings recovered = await TryReadFileAsync(BackupFileName);
+            if (recovered != null)
+            {
+                await LocalDiagnosticsService.LogErrorAsync(
+                    "SettingsService.Load",
+                    "Recovered settings from xenon_state.json.bak after primary file error.");
+                return recovered;
+            }
+
+            return new AppSettings();
+        }
+
+        private static async Task<AppSettings> TryReadFileAsync(string fileName)
+        {
             try
             {
                 StorageFolder folder = ApplicationData.Current.LocalFolder;
-                IStorageItem item = await folder.TryGetItemAsync(StateFileName);
+                IStorageItem item = await folder.TryGetItemAsync(fileName);
                 StorageFile file = item as StorageFile;
                 if (file == null)
                 {
-                    return defaults;
+                    return null;
                 }
 
                 string raw = await FileIO.ReadTextAsync(file);
                 JsonObject obj;
                 if (!JsonObject.TryParse(raw, out obj))
                 {
-                    return defaults;
+                    return null;
                 }
 
-                defaults.Language = GetString(obj, "language", defaults.Language);
-                defaults.Density = GetString(obj, "density", defaults.Density);
-                defaults.AcrylicEnabled = obj.GetNamedBoolean("acrylic_enabled", defaults.AcrylicEnabled);
-                defaults.DevicePortalUrl = GetString(obj, "device_portal_url", defaults.DevicePortalUrl);
-                defaults.ActiveWorkspaceId = GetString(obj, "active_workspace_id", defaults.ActiveWorkspaceId);
-                defaults.ActiveProjectName = GetString(obj, "active_project_name", defaults.ActiveProjectName);
-                defaults.ActiveFilePath = GetString(obj, "active_file_path", string.Empty);
-                defaults.ActiveSection = GetString(obj, "active_section", defaults.ActiveSection);
-                defaults.SelectedGeminiModel = GetString(obj, "selected_gemini_model", string.Empty);
+                AppSettings settings = new AppSettings();
+                settings.Language = GetString(obj, "language", settings.Language);
+                settings.Density = GetString(obj, "density", settings.Density);
+                settings.AcrylicEnabled = obj.GetNamedBoolean("acrylic_enabled", settings.AcrylicEnabled);
+                settings.DevicePortalUrl = GetString(obj, "device_portal_url", settings.DevicePortalUrl);
+                settings.ActiveWorkspaceId = GetString(obj, "active_workspace_id", settings.ActiveWorkspaceId);
+                settings.ActiveProjectName = GetString(obj, "active_project_name", settings.ActiveProjectName);
+                settings.ActiveFilePath = GetString(obj, "active_file_path", string.Empty);
+                settings.ActiveSection = GetString(obj, "active_section", settings.ActiveSection);
+                settings.SelectedGeminiModel = GetString(obj, "selected_gemini_model", string.Empty);
 
                 if (obj.ContainsKey("open_file_paths") && obj["open_file_paths"].ValueType == JsonValueType.Array)
                 {
@@ -53,16 +78,17 @@ namespace XenonStudio.Xbox.Services
                         string path = arr.GetStringAt(i);
                         if (!string.IsNullOrWhiteSpace(path))
                         {
-                            defaults.OpenFilePaths.Add(path);
+                            settings.OpenFilePaths.Add(path);
                         }
                     }
                 }
+                return settings;
             }
             catch (Exception ex)
             {
-                await LocalDiagnosticsService.LogErrorAsync("SettingsService.Load", ex.Message);
+                await LocalDiagnosticsService.LogErrorAsync("SettingsService.TryRead(" + fileName + ")", ex.Message);
+                return null;
             }
-            return defaults;
         }
 
         public static async Task SaveAsync(AppSettings settings)
@@ -71,6 +97,8 @@ namespace XenonStudio.Xbox.Services
             {
                 return;
             }
+
+            await SaveLock.WaitAsync();
             try
             {
                 JsonObject obj = new JsonObject();
@@ -95,12 +123,26 @@ namespace XenonStudio.Xbox.Services
                 obj.SetNamedValue("open_file_paths", tabs);
 
                 StorageFolder folder = ApplicationData.Current.LocalFolder;
-                StorageFile file = await folder.CreateFileAsync(StateFileName, CreationCollisionOption.ReplaceExisting);
-                await FileIO.WriteTextAsync(file, obj.Stringify());
+                // Write completely to temp file first, keep last good copy as .bak, then replace atomically.
+                StorageFile tmpFile = await folder.CreateFileAsync(TempFileName, CreationCollisionOption.ReplaceExisting);
+                await FileIO.WriteTextAsync(tmpFile, obj.Stringify());
+
+                IStorageItem currentItem = await folder.TryGetItemAsync(StateFileName);
+                StorageFile currentFile = currentItem as StorageFile;
+                if (currentFile != null)
+                {
+                    await currentFile.CopyAsync(folder, BackupFileName, NameCollisionOption.ReplaceExisting);
+                }
+
+                await tmpFile.RenameAsync(StateFileName, NameCollisionOption.ReplaceExisting);
             }
             catch (Exception ex)
             {
                 await LocalDiagnosticsService.LogErrorAsync("SettingsService.Save", ex.Message);
+            }
+            finally
+            {
+                SaveLock.Release();
             }
         }
 

@@ -400,7 +400,7 @@ Note: Native OS commands (rustc, git, python, cmd) are blocked by Xbox UWP sandb
             "none",
             "",
             format!(
-                "[internal] Branch '{}' (GitHub API sync is handled in GitHub tab)",
+                "[internal] Branch '{}' (snapshot placeholder — live GitHub sync: Phase 6)",
                 state.branch
             ),
         ),

@@ -39,11 +39,22 @@ namespace XenonStudio.Xbox.Models
 
     public sealed class EditorTabState
     {
+        public string WorkspaceId { get; set; }
+        public string ProjectName { get; set; }
         public string RelativePath { get; set; }
         public string DisplayName { get; set; }
         public string Language { get; set; }
         public string Content { get; set; }
         public bool IsDirty { get; set; }
+    }
+
+    public sealed class RecoveryDraftInfo
+    {
+        public string WorkspaceId { get; set; }
+        public string ProjectName { get; set; }
+        public string RelativePath { get; set; }
+        public string Content { get; set; }
+        public string SavedAtUtc { get; set; }
     }
 
     public sealed class GeminiModelInfo

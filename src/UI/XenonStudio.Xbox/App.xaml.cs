@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using Windows.ApplicationModel;
 using Windows.ApplicationModel.Activation;
 using Windows.System.Profile;
@@ -12,6 +13,8 @@ namespace XenonStudio.Xbox
 {
     sealed partial class App : Application
     {
+        public static Func<Task> FlushBeforeSuspendAsync;
+
         public App()
         {
             this.InitializeComponent();
@@ -63,10 +66,24 @@ namespace XenonStudio.Xbox
             throw new Exception("Failed to load Page " + e.SourcePageType.FullName);
         }
 
-        private void OnSuspending(object sender, SuspendingEventArgs e)
+        private async void OnSuspending(object sender, SuspendingEventArgs e)
         {
             SuspendingDeferral deferral = e.SuspendingOperation.GetDeferral();
-            deferral.Complete();
+            try
+            {
+                if (FlushBeforeSuspendAsync != null)
+                {
+                    await FlushBeforeSuspendAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                await LocalDiagnosticsService.LogErrorAsync("OnSuspending", ex.Message);
+            }
+            finally
+            {
+                deferral.Complete();
+            }
         }
     }
 }

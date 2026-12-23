@@ -69,28 +69,28 @@
                     <Button x:Name="TabTerminalBtn" x:Uid="NavTerminal" Content="Terminal" Style="{StaticResource XenonTabButtonStyle}" Tag="terminal" Click="OnNavClicked" />
                 </StackPanel>
 
-                <!-- Discreet Top-Bar Agent Pills (always present, gently pulsing) -->
+                <!-- Discreet Top-Bar Agent Pills (idle standby until Phase 4 execution) -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center" Margin="0,0,14,0">
-                    <Button Background="Transparent" BorderThickness="0" Padding="0" Click="OnAgentPillClicked">
+                    <Button Background="Transparent" BorderThickness="0" Padding="0" ToolTipService.ToolTip="Standby — live agent execution arrives in Phase 4" Click="OnAgentPillClicked">
                         <Border Style="{StaticResource XenonAgentPillStyle}">
                             <StackPanel Orientation="Horizontal" Spacing="5">
-                                <Ellipse x:Name="PillArchDot" Width="6" Height="6" Fill="{StaticResource XenonAccentVioletBrush}" />
+                                <Ellipse x:Name="PillArchDot" Width="6" Height="6" Opacity="0.45" Fill="{StaticResource XenonAccentVioletBrush}" />
                                 <TextBlock Text="Arch" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
                             </StackPanel>
                         </Border>
                     </Button>
-                    <Button Background="Transparent" BorderThickness="0" Padding="0" Click="OnAgentPillClicked">
+                    <Button Background="Transparent" BorderThickness="0" Padding="0" ToolTipService.ToolTip="Standby — live agent execution arrives in Phase 4" Click="OnAgentPillClicked">
                         <Border Style="{StaticResource XenonAgentPillStyle}">
                             <StackPanel Orientation="Horizontal" Spacing="5">
-                                <Ellipse x:Name="PillDevDot" Width="6" Height="6" Fill="{StaticResource XenonAccentBlueBrush}" />
+                                <Ellipse x:Name="PillDevDot" Width="6" Height="6" Opacity="0.45" Fill="{StaticResource XenonAccentBlueBrush}" />
                                 <TextBlock Text="Dev" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
                             </StackPanel>
                         </Border>
                     </Button>
-                    <Button Background="Transparent" BorderThickness="0" Padding="0" Click="OnAgentPillClicked">
+                    <Button Background="Transparent" BorderThickness="0" Padding="0" ToolTipService.ToolTip="Standby — live agent execution arrives in Phase 4" Click="OnAgentPillClicked">
                         <Border Style="{StaticResource XenonAgentPillStyle}">
                             <StackPanel Orientation="Horizontal" Spacing="5">
-                                <Ellipse x:Name="PillRevDot" Width="6" Height="6" Fill="{StaticResource XenonSuccessBrush}" />
+                                <Ellipse x:Name="PillRevDot" Width="6" Height="6" Opacity="0.45" Fill="{StaticResource XenonSuccessBrush}" />
                                 <TextBlock Text="Rev" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
                             </StackPanel>
                         </Border>
@@ -213,7 +213,11 @@
 
                         <Border Style="{StaticResource XenonCardBorderStyle}">
                             <StackPanel Spacing="10">
-                                <TextBlock Text="Quick shortcuts" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                                <TextBlock Text="Implemented vs Upcoming (Honest Status)" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                                <TextBlock Text="Implemented (Phases 2–3): 9-section shell, Horizon Synchrone, Cockpit Zen, atomic LocalFolder workspaces &amp; crash-recovery drafts, 5 Rust project templates, native Code Studio with UTF-16 Rust syntax highlighting, decorative neofetch, PasswordVault storage, live Gemini model discovery, Local/USB ZIP backup &amp; SHA-256 verified import."
+                                           FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource XenonSuccessBrush}" />
+                                <TextBlock Text="Pending (Phases 4–7): Gemini chat/SSE streaming &amp; autonomous multi-agent execution, diff approval UI, checkpoint restore UI, GitHub OAuth Device Flow &amp; Actions monitoring, and in-app Device Portal client."
+                                           FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource XenonTextSecondaryBrush}" />
                                 <StackPanel Orientation="Horizontal" Spacing="10">
                                     <Button Content="Agent Center" Style="{StaticResource XenonGhostButtonStyle}" Tag="agents" Click="OnNavClicked" />
                                     <Button Content="AI Providers" Style="{StaticResource XenonGhostButtonStyle}" Tag="ai" Click="OnNavClicked" />
@@ -235,8 +239,8 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="Workspaces &amp; Projects" FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                <Button x:Uid="ExportZipBtn" Content="Exporter ZIP" Style="{StaticResource XenonGhostButtonStyle}" Click="OnExportZipClicked" />
-                                <Button x:Uid="ImportZipBtn" Content="Importer ZIP" Style="{StaticResource XenonGhostButtonStyle}" Click="OnImportZipClicked" />
+                                <Button Content="Export ZIP (Local/USB)" Style="{StaticResource XenonGhostButtonStyle}" Click="OnExportZipClicked" />
+                                <Button Content="Import latest ZIP" Style="{StaticResource XenonGhostButtonStyle}" Click="OnImportZipClicked" />
                             </StackPanel>
                         </Grid>
 
@@ -358,19 +362,39 @@
                         </Border>
                     </Grid>
 
-                    <!-- Find & Replace Bar -->
-                    <Border x:Name="FindBar" Grid.Row="2" Visibility="Collapsed" Style="{StaticResource XenonCardBorderStyle}" Padding="10,8">
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBox x:Name="FindBox" Grid.Column="0" PlaceholderText="Find..." />
-                            <TextBox x:Name="ReplaceBox" Grid.Column="1" PlaceholderText="Replace with..." />
-                            <Button Grid.Column="2" Content="Replace all" Style="{StaticResource XenonPrimaryButtonStyle}" Click="OnReplaceAllClicked" />
-                        </Grid>
-                    </Border>
+                    <!-- Find & Replace Bar + Crash Recovery Banner -->
+                    <StackPanel Grid.Row="2" Spacing="6">
+                        <Border x:Name="RecoveryBanner" Visibility="Collapsed"
+                                Background="#24F5B041" BorderBrush="{StaticResource XenonWarningBrush}"
+                                BorderThickness="1" CornerRadius="6" Padding="12,8">
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="RecoveryBannerText" Grid.Column="0" VerticalAlignment="Center"
+                                           FontSize="12" TextWrapping="Wrap"
+                                           Foreground="{StaticResource XenonTextPrimaryBrush}"
+                                           Text="Unsaved recovery draft(s) found." />
+                                <Button Grid.Column="1" Content="Restore draft" Style="{StaticResource XenonPrimaryButtonStyle}" Click="OnRestoreRecoveryClicked" />
+                                <Button Grid.Column="2" Content="Discard" Style="{StaticResource XenonGhostButtonStyle}" Click="OnDiscardRecoveryClicked" />
+                            </Grid>
+                        </Border>
+
+                        <Border x:Name="FindBar" Visibility="Collapsed" Style="{StaticResource XenonCardBorderStyle}" Padding="10,8">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="FindBox" Grid.Column="0" PlaceholderText="Find..." />
+                                <TextBox x:Name="ReplaceBox" Grid.Column="1" PlaceholderText="Replace with..." />
+                                <Button Grid.Column="2" Content="Replace all" Style="{StaticResource XenonPrimaryButtonStyle}" Click="OnReplaceAllClicked" />
+                            </Grid>
+                        </Border>
+                    </StackPanel>
 
                     <!-- Editor Body: Line Numbers Gutter + Native RichEditBox -->
                     <Border Grid.Row="3" Background="{StaticResource XenonBgPanelBrush}"
@@ -390,6 +414,7 @@
                                          Background="Transparent" BorderThickness="0"
                                          Foreground="{StaticResource XenonTextPrimaryBrush}"
                                          AcceptsReturn="True"
+                                         IsFocusEngagementEnabled="True"
                                          TextChanged="OnEditorTextChanged"
                                          KeyDown="OnEditorKeyDown" />
                         </Grid>
@@ -401,11 +426,13 @@
                 <!-- 4. AGENT CENTER -->
                 <ScrollViewer x:Name="AgentsView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                     <StackPanel Spacing="16" MaxWidth="980">
-                        <TextBlock Text="Agent Center" FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                        <TextBlock Text="Agent Center · Phase 4 Preview (Roster &amp; Schema Validation)" FontSize="22" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                        <TextBlock Text="Built-in Rust agent definitions and sandbox schema validators run locally today. Persistent custom agents and autonomous Gemini execution arrive in Phase 4."
+                                   FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource XenonTextSecondaryBrush}" />
 
                         <Border Style="{StaticResource XenonCardBorderStyle}">
                             <StackPanel Spacing="10">
-                                <TextBlock Text="Active Rust agent roster" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource XenonAccentVioletBrush}" />
+                                <TextBlock Text="Built-in Rust agent definitions (standby)" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource XenonAccentVioletBrush}" />
                                 <ListView x:Name="AgentsRosterList" MaxHeight="220">
                                     <ListView.ItemTemplate>
                                         <DataTemplate>
@@ -425,14 +452,14 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
 
-                            <!-- Custom Agent Creator -->
+                            <!-- Custom Agent Schema Validator -->
                             <Border Grid.Column="0" Style="{StaticResource XenonCardBorderStyle}">
                                 <StackPanel Spacing="8">
-                                    <TextBlock Text="Create custom agent" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                                    <TextBlock Text="Custom agent schema check (Phase 4 persistence)" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
                                     <TextBox x:Name="CustomAgentIdBox" PlaceholderText="id (e.g. perf-coach)" />
                                     <TextBox x:Name="CustomAgentNameBox" PlaceholderText="Display name" />
                                     <TextBox x:Name="CustomAgentRoleBox" PlaceholderText="Specialized role" />
-                                    <Button Content="Validate &amp; register" Style="{StaticResource XenonPrimaryButtonStyle}" Click="OnCreateCustomAgentClicked" />
+                                    <Button Content="Validate schema" Style="{StaticResource XenonPrimaryButtonStyle}" Click="OnCreateCustomAgentClicked" />
                                     <TextBlock x:Name="CustomAgentStatusText" Text="" FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource XenonTextSecondaryBrush}" />
                                 </StackPanel>
                             </Border>
@@ -441,8 +468,7 @@
                             <Border Grid.Column="1" Style="{StaticResource XenonCardBorderStyle}">
                                 <StackPanel Spacing="8">
                                     <TextBlock Text="Skill / Plugin manifest validator" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
-                                    <TextBox x:Name="PluginJsonBox" AcceptsReturn="True" MinHeight="110" FontFamily="Cascadia Code, Consolas" FontSize="11"
-                                             Text="{&quot;id&quot;:&quot;xenon-rust-pack&quot;,&quot;name&quot;:&quot;Rust Pack&quot;,&quot;version&quot;:&quot;1.0.0&quot;,&quot;skills&quot;:[{&quot;id&quot;:&quot;lint-tips&quot;,&quot;name&quot;:&quot;Lint Tips&quot;,&quot;description&quot;:&quot;Clippy help&quot;,&quot;instructions&quot;:&quot;Suggest clean idiomatic fixes.&quot;}]}" />
+                                    <TextBox x:Name="PluginJsonBox" AcceptsReturn="True" MinHeight="110" FontFamily="Cascadia Code, Consolas" FontSize="11" />
                                     <Button Content="Validate manifest" Style="{StaticResource XenonGhostButtonStyle}" Click="OnValidatePluginClicked" />
                                     <TextBlock x:Name="PluginStatusText" Text="" FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource XenonTextSecondaryBrush}" />
                                 </StackPanel>
@@ -496,6 +522,8 @@
                 <ScrollViewer x:Name="AiView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                     <StackPanel Spacing="16" MaxWidth="920">
                         <TextBlock Text="AI Providers · Google Gemini" FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                        <TextBlock Text="PasswordVault storage and live GET /v1beta/models discovery work today. Gemini chat, SSE streaming, and real token usage tracking arrive in Phase 4."
+                                   FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource XenonTextSecondaryBrush}" />
 
                         <Border Style="{StaticResource XenonCardBorderStyle}">
                             <StackPanel Spacing="10">
@@ -532,10 +560,10 @@
                 <!-- 7. GITHUB -->
                 <ScrollViewer x:Name="GitHubView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                     <StackPanel Spacing="16" MaxWidth="920">
-                        <TextBlock Text="GitHub Integration" FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                        <TextBlock Text="GitHub Integration · Phase 6 Preview" FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
                         <Border Style="{StaticResource XenonCardBorderStyle}">
                             <StackPanel Spacing="10">
-                                <TextBlock Text="Repository: aizenprivai/XENON-Studio" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                                <TextBlock Text="Reference repository: aizenprivai/XENON-Studio (not live-synced yet)" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
                                 <TextBlock x:Name="GitHubTokenStatusText" Text="No token stored in PasswordVault." FontSize="12" Foreground="{StaticResource XenonTextSecondaryBrush}" />
                                 <PasswordBox x:Name="GitHubTokenBox" PlaceholderText="Optional PAT for Phase 6 preview..." />
                                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -648,7 +676,7 @@
 
                                 <Rectangle Height="1" Fill="{StaticResource XenonBorderSubtleBrush}" />
 
-                                <TextBlock Text="Xbox Device Portal endpoint (LAN only)" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                                <TextBlock Text="Xbox Device Portal endpoint (saved for Phase 7 in-app client; currently used by Termux ./xbox CLI)" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
                                 <Grid ColumnSpacing="8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -687,13 +715,14 @@
                     BorderThickness="1,0,0,0"
                     Padding="16,18">
                 <StackPanel Spacing="16">
-                    <TextBlock x:Uid="ContextPanelTitle" Text="Plan &amp; Contexte" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                    <TextBlock Text="Contexte &amp; Session" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
 
                     <StackPanel Spacing="6">
                         <TextBlock x:Name="CtxWorkspaceText" Text="Workspace: default" FontSize="12" Foreground="{StaticResource XenonTextSecondaryBrush}" />
                         <TextBlock x:Name="CtxProjectText" Text="Project: XENON-Starter" FontSize="12" Foreground="{StaticResource XenonTextSecondaryBrush}" />
                         <TextBlock x:Name="CtxCheckpointsText" Text="Checkpoints: 0" FontSize="12" Foreground="{StaticResource XenonSuccessBrush}" />
                         <TextBlock x:Name="CtxModelText" Text="Gemini: not set" FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource XenonTextMutedBrush}" />
+                        <TextBlock Text="AI Plan, Diff approval &amp; checkpoint restore UI: Phases 4–5" FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource XenonTextMutedBrush}" />
                     </StackPanel>
 
                     <Rectangle Height="1" Fill="{StaticResource XenonBorderSubtleBrush}" />

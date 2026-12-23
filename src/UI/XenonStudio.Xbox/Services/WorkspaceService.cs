@@ -18,6 +18,7 @@ namespace XenonStudio.Xbox.Services
     {
         private const string WorkspacesRootName = "workspaces";
         private const string CheckpointsRootName = "checkpoints";
+        private const string RecoveryRootName = "recovery";
 
         public static string SanitizeSegment(string raw)
         {
@@ -46,6 +47,13 @@ namespace XenonStudio.Xbox.Services
         {
             return await ApplicationData.Current.LocalFolder.CreateFolderAsync(
                 CheckpointsRootName,
+                CreationCollisionOption.OpenIfExists);
+        }
+
+        private static async Task<StorageFolder> GetRecoveryRootAsync()
+        {
+            return await ApplicationData.Current.LocalFolder.CreateFolderAsync(
+                RecoveryRootName,
                 CreationCollisionOption.OpenIfExists);
         }
 
@@ -264,13 +272,155 @@ namespace XenonStudio.Xbox.Services
             {
                 await CreateCheckpointAsync(workspaceId, projectName, relativePath);
             }
-            StorageFile file = await GetFileByRelativePathAsync(workspaceId, projectName, relativePath, true);
-            if (file == null)
+            StorageFolder parent = await GetParentFolderForRelativePathAsync(workspaceId, projectName, relativePath, true);
+            string safeFile = GetSafeLeafFileName(relativePath);
+            if (parent == null || string.IsNullOrEmpty(safeFile))
             {
                 return false;
             }
-            await FileIO.WriteTextAsync(file, content ?? string.Empty);
-            return true;
+
+            string tmpName = safeFile + ".xenon.tmp";
+            StorageFile tmpFile = null;
+            try
+            {
+                // Atomic sibling temp-file write prevents truncating live user files on interruption.
+                tmpFile = await parent.CreateFileAsync(tmpName, CreationCollisionOption.ReplaceExisting);
+                await FileIO.WriteTextAsync(tmpFile, content ?? string.Empty);
+                await tmpFile.RenameAsync(safeFile, NameCollisionOption.ReplaceExisting);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                await LocalDiagnosticsService.LogErrorAsync("WorkspaceService.WriteFile", ex.Message);
+                if (tmpFile != null)
+                {
+                    try
+                    {
+                        await tmpFile.DeleteAsync(StorageDeleteOption.Default);
+                    }
+                    catch
+                    {
+                        // Safe cleanup ignore.
+                    }
+                }
+                return false;
+            }
+        }
+
+        public static async Task SaveRecoveryDraftAsync(
+            string workspaceId,
+            string projectName,
+            string relativePath,
+            string content)
+        {
+            if (string.IsNullOrWhiteSpace(workspaceId) ||
+                string.IsNullOrWhiteSpace(projectName) ||
+                string.IsNullOrWhiteSpace(relativePath))
+            {
+                return;
+            }
+            try
+            {
+                StorageFolder root = await GetRecoveryRootAsync();
+                string key = BuildRecoveryKey(workspaceId, projectName, relativePath);
+                JsonObject obj = new JsonObject();
+                obj.SetNamedValue("workspace_id", JsonValue.CreateStringValue(workspaceId));
+                obj.SetNamedValue("project_name", JsonValue.CreateStringValue(projectName));
+                obj.SetNamedValue("relative_path", JsonValue.CreateStringValue(relativePath));
+                obj.SetNamedValue("content", JsonValue.CreateStringValue(content ?? string.Empty));
+                obj.SetNamedValue("saved_at_utc", JsonValue.CreateStringValue(DateTimeOffset.UtcNow.ToString("O")));
+
+                StorageFile tmpFile = await root.CreateFileAsync(key + ".tmp", CreationCollisionOption.ReplaceExisting);
+                await FileIO.WriteTextAsync(tmpFile, obj.Stringify());
+                await tmpFile.RenameAsync(key + ".json", NameCollisionOption.ReplaceExisting);
+            }
+            catch (Exception ex)
+            {
+                await LocalDiagnosticsService.LogErrorAsync("WorkspaceService.SaveDraft", ex.Message);
+            }
+        }
+
+        public static async Task ClearRecoveryDraftAsync(string workspaceId, string projectName, string relativePath)
+        {
+            try
+            {
+                StorageFolder root = await GetRecoveryRootAsync();
+                string key = BuildRecoveryKey(workspaceId, projectName, relativePath);
+                IStorageItem item = await root.TryGetItemAsync(key + ".json");
+                StorageFile file = item as StorageFile;
+                if (file != null)
+                {
+                    await file.DeleteAsync(StorageDeleteOption.Default);
+                }
+            }
+            catch
+            {
+                // Safe ignore.
+            }
+        }
+
+        public static async Task<List<RecoveryDraftInfo>> ListRecoveryDraftsAsync()
+        {
+            List<RecoveryDraftInfo> drafts = new List<RecoveryDraftInfo>();
+            try
+            {
+                StorageFolder root = await GetRecoveryRootAsync();
+                IReadOnlyList<StorageFile> files = await root.GetFilesAsync();
+                for (int i = 0; i < files.Count; i++)
+                {
+                    if (!files[i].Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    string raw = await FileIO.ReadTextAsync(files[i]);
+                    JsonObject obj;
+                    if (!JsonObject.TryParse(raw, out obj))
+                    {
+                        continue;
+                    }
+                    drafts.Add(new RecoveryDraftInfo
+                    {
+                        WorkspaceId = obj.GetNamedString("workspace_id", string.Empty),
+                        ProjectName = obj.GetNamedString("project_name", string.Empty),
+                        RelativePath = obj.GetNamedString("relative_path", string.Empty),
+                        Content = obj.GetNamedString("content", string.Empty),
+                        SavedAtUtc = obj.GetNamedString("saved_at_utc", string.Empty)
+                    });
+                }
+            }
+            catch
+            {
+                // Never block startup on recovery scan.
+            }
+            return drafts;
+        }
+
+        public static async Task ClearAllRecoveryDraftsAsync()
+        {
+            try
+            {
+                StorageFolder root = await GetRecoveryRootAsync();
+                IReadOnlyList<StorageFile> files = await root.GetFilesAsync();
+                for (int i = 0; i < files.Count; i++)
+                {
+                    await files[i].DeleteAsync(StorageDeleteOption.Default);
+                }
+            }
+            catch
+            {
+                // Safe ignore.
+            }
+        }
+
+        private static string BuildRecoveryKey(string workspaceId, string projectName, string relativePath)
+        {
+            string raw = (workspaceId + "__" + projectName + "__" + relativePath)
+                .Replace('/', '_')
+                .Replace('\\', '_')
+                .Replace(':', '_')
+                .Replace(' ', '_');
+            string safe = SanitizeSegment(raw);
+            return string.IsNullOrEmpty(safe) ? "draft" : safe;
         }
 
         public static async Task<bool> CreateFolderAsync(string workspaceId, string projectName, string relativePath)
@@ -426,7 +576,21 @@ namespace XenonStudio.Xbox.Services
             return state.Stringify();
         }
 
-        private static async Task<StorageFile> GetFileByRelativePathAsync(
+        private static string GetSafeLeafFileName(string relativePath)
+        {
+            if (string.IsNullOrWhiteSpace(relativePath))
+            {
+                return string.Empty;
+            }
+            string[] parts = relativePath.Replace('\\', '/').Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0)
+            {
+                return string.Empty;
+            }
+            return SanitizeSegment(parts[parts.Length - 1]);
+        }
+
+        private static async Task<StorageFolder> GetParentFolderForRelativePathAsync(
             string workspaceId,
             string projectName,
             string relativePath,
@@ -464,16 +628,26 @@ namespace XenonStudio.Xbox.Services
                     }
                 }
             }
-            string safeFile = SanitizeSegment(parts[parts.Length - 1]);
-            if (string.IsNullOrEmpty(safeFile))
+            return current;
+        }
+
+        private static async Task<StorageFile> GetFileByRelativePathAsync(
+            string workspaceId,
+            string projectName,
+            string relativePath,
+            bool create)
+        {
+            StorageFolder parent = await GetParentFolderForRelativePathAsync(workspaceId, projectName, relativePath, create);
+            string safeFile = GetSafeLeafFileName(relativePath);
+            if (parent == null || string.IsNullOrEmpty(safeFile))
             {
                 return null;
             }
             if (create)
             {
-                return await current.CreateFileAsync(safeFile, CreationCollisionOption.OpenIfExists);
+                return await parent.CreateFileAsync(safeFile, CreationCollisionOption.OpenIfExists);
             }
-            IStorageItem item = await current.TryGetItemAsync(safeFile);
+            IStorageItem item = await parent.TryGetItemAsync(safeFile);
             return item as StorageFile;
         }
     }

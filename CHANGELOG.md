@@ -6,14 +6,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 ## [0.2.0-alpha.1] — 2026-12-23
 
 ### Added
-- **Phase 2 & Phase 3 — Xenon Cockpit Shell, Workspaces, Native Code Studio & Personality**:
-  - Verified Phase 1 on real Xbox Series S hardware (all 4 diagnostic cards **OK** including `xenon_core.dll`, controller working).
-  - **Horizon Synchrone**: calm 2px top-edge living telemetry bar reacting to idle, agent activity, save/test success, and warnings.
+- **Phase 2 & Phase 3 — Xenon Cockpit Shell, Reliability, Native Code Studio & Personality**:
+  - Recorded initial Xbox Series S launch report (4 diagnostic cards **OK**, controller responsive); **Phase 1 remains open pending final physical confirmation**.
+  - **Horizon Synchrone**: calm 2px top-edge living telemetry bar reacting to real app states (idle, busy, success pulse, warning/recovery).
   - **Mode Cockpit Zen** (`LT+RT` / `Ctrl+Shift+Z` / rail & radial menu): hides chrome smoothly for distraction-free focus.
   - **Decorative `neofetch` command** inside the internal terminal: custom geometric XENON ASCII prism with `RichTextBlock` color spans and TV-readable layout (zero OS probing).
   - **Rust Core Engine (`xenon_core`)**: UTF-16 token spans + extension language detection (`syntax.rs`), 5 project starter templates with path sanitization (`templates.rs`), live workspace `TerminalState` with `mkdir`/`touch`/`cd` hints (`terminal.rs`), and 7/7 health checks.
-  - **Real UWP Services**: `SettingsService` (`xenon_state.json` persistence + FR/EN + TV/Compact density + Acrylic toggle), `SecretsService` (`PasswordVault` for Gemini/GitHub/Portal), `WorkspaceService` (`LocalFolder` CRUD, search, automatic restore checkpoints), `PortabilityService` (validated ZIP import/export with SHA-256 metadata and zip-slip protection), `GeminiDiscoveryService` (live `GET /v1beta/models`), and `LocalDiagnosticsService` log viewer.
-  - **9-Section Shell**: AI Center, Workspaces & Projects, native `RichEditBox` Code Studio (UTF-16 Rust highlighting, tabs, line numbers, undo/redo, find/replace, `Ctrl+S`), Agent Center (roster, custom agent creator, plugin validator), colored Terminal, AI Providers, GitHub, Diagnostics, and Settings.
+  - **Reliability & Xbox-native Portability**: serialized atomic settings saves with `.bak` recovery (`SettingsService`), atomic temp-file source writes & crash-recovery draft storage (`WorkspaceService`), async `OnSuspending` deferral flush (`App.xaml.cs`), cross-project tab isolation (`EditorTabState.WorkspaceId`/`ProjectName`), `IsFocusEngagementEnabled="True"` on Code Studio `RichEditBox`, and picker-free ZIP export/import via `LocalFolder/exports` + optional `KnownFolders.RemovableDevices` USB mirror with zip-slip & SHA-256 verification (`PortabilityService`).
+  - **9-Section Shell**: explicit separation between implemented features (Workspaces, native Code Studio, colored Terminal, `PasswordVault` + live Gemini `GET /v1beta/models`, Diagnostics log viewer, Settings) and pending phases (stateless Agent Center schema validator -> Phase 4, GitHub OAuth/sync -> Phase 6, in-app Device Portal -> Phase 7).
+  - Fixed XAML `WMC9997` parse error on `PluginJsonBox` default JSON string and `rustfmt` formatting.
 
 ## [0.1.0-alpha.1] — 2026-12-23
 

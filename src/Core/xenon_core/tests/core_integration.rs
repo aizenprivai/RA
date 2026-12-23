@@ -50,8 +50,7 @@ fn dispatch_templates_and_syntax_utf16() {
     assert_eq!(tok_val["ok"], true);
     assert!(tok_val["tokens"][0]["utf16_len"].is_u64());
 
-    let neo_raw =
-        dispatch_command(r#"{"command":"terminal.exec","payload":{"line":"neofetch"}}"#);
+    let neo_raw = dispatch_command(r#"{"command":"terminal.exec","payload":{"line":"neofetch"}}"#);
     let neo_val: serde_json::Value = serde_json::from_str(&neo_raw).expect("valid json");
     assert_eq!(neo_val["ok"], true);
     assert_eq!(

@@ -23,8 +23,9 @@
 ## 2. Surfaces & Motion
 
 - **Translucency**: Controlled UWP `AcrylicBrush` on the top bar, left rail, and overlay menus (with solid `#11141C` / `#171B26` fallback for low-power/opaque mode).
-- **Motion**: Snappy, calm transitions (120–180ms cubic ease-out). No excessive glow, no bouncing gimmicks.
-- **Discreet Agent Pills**: Top bar displays compact pills (`Arch`, `Dev`, `Rev`, etc.) that stay visible at all times and gently pulse in spectral violet (`#A371F7`) opacity when actively working.
+- **Motion**: Calm, lightweight native XAML `Storyboard` animations currently (target transitions: 120–180ms ease-out; frame-pacing profiling happens in Phase 8 without unverified FPS claims).
+- **Discreet Agent Pills**: Top bar displays compact pills (`Arch`, `Dev`, `Rev`) kept idle/standby until Phase 4 actually runs live agent tasks.
+- **Horizon Synchrone**: 2px top telemetry ribbon reflecting real app states (idle blue, busy violet, success emerald pulse, warning amber).
 
 ## 3. Typography
 

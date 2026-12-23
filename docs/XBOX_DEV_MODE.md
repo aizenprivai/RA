@@ -25,8 +25,8 @@ After pushing to `main` (or running `build-xbox-uwp` manually):
 1. Open the GitHub Actions run for **Build Xbox UWP Package**.
 2. Download the **`XenonStudio-Xbox-x64`** artifact.
 3. Extract it on Termux (e.g., `~/downloads/xenon-dist/`). It contains:
-   - `XenonStudio.Xbox_0.1.0.0_x64.msix` (or `.appx`)
-   - `XenonStudio.Xbox_0.1.0.0_x64.cer` (public dev certificate)
+   - `XenonStudio.Xbox_0.2.0.0_x64.msix` (or `.appx`)
+   - `XenonStudio-Dev.cer` (public dev certificate)
    - `Dependencies/x64/*.appx` (WinUI 2 / VCLibs / .NET Native runtime packages)
    - `build-metadata.json`
 
@@ -51,9 +51,8 @@ export XBOX_PORTAL_PASS
 ## 5. Deploy & Launch XENON Studio
 
 ```bash
-python3 scripts/xbox_deploy.py deploy \
-  ~/downloads/xenon-dist/XenonStudio.Xbox_0.1.0.0_x64.msix \
-  --deps-dir ~/downloads/xenon-dist/Dependencies/x64
+./xbox pull
+./xbox deploy
 ```
 
 To inspect installed packages and launch XENON Studio directly:
@@ -62,13 +61,13 @@ python3 scripts/xbox_deploy.py apps
 python3 scripts/xbox_deploy.py launch --appid App --package "<PackageFullName>"
 ```
 
-## 6. First Launch Verification Checklist (Phase 1 Gate)
+## 6. Verification Checklist (Phase 1 Gate — OPEN pending final physical confirmation)
 
 On the Xbox screen inside XENON Studio:
 - Confirm device family displays `Windows.Xbox`.
 - Confirm **LocalFolder R/W** reports `OK`.
 - Confirm **PasswordVault** reports `OK`.
-- Confirm **xenon_core.dll Health Check** reports `OK` (proves Rust `x86_64-uwp-windows-msvc` native DLL loads and passes all 6 subsystem self-tests on real Xbox Series S hardware!).
+- Confirm **xenon_core.dll Health Check** reports `OK` (7/7 subsystem self-tests on real Xbox Series S hardware).
 - If `xenon_core.dll` shows a graceful load error, copy the diagnostic message and inspect `Dependencies/x64` or the `build-xbox-uwp` CI log.
 - Test the Xbox controller: `LB/RB` switches tabs, `Y` opens the command palette, `Menu` opens the radial menu, and the top-bar agent pills pulse smoothly.
 

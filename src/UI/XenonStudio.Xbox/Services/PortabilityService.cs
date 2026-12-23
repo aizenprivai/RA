@@ -2,23 +2,35 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
 using Windows.Data.Json;
 using Windows.Storage;
-using Windows.Storage.Pickers;
+using Windows.Storage.Streams;
 using XenonStudio.Xbox.Models;
 
 namespace XenonStudio.Xbox.Services
 {
     /// <summary>
-    /// Validated ZIP import/export for project portability without a PC (compatible with USB via pickers).
-    /// Protects against zip-slip path traversal and embeds SHA-256 backup metadata.
+    /// Xbox-native, gamepad-friendly ZIP import/export service.
+    /// Avoids legacy desktop FileOpenPicker/FolderPicker limitations on Xbox by
+    /// writing atomically to LocalFolder/exports and optionally mirroring to
+    /// removable USB storage via KnownFolders.RemovableDevices.
+    /// Validates zip-slip path safety and SHA-256 checksums on import.
     /// </summary>
     public static class PortabilityService
     {
+        private const string ExportsFolderName = "exports";
         private const string BackupMetaFile = "xenon-backup.json";
+
+        private static async Task<StorageFolder> GetExportsFolderAsync()
+        {
+            return await ApplicationData.Current.LocalFolder.CreateFolderAsync(
+                ExportsFolderName,
+                CreationCollisionOption.OpenIfExists);
+        }
 
         public static async Task<string> ExportProjectAsZipAsync(string workspaceId, string projectName)
         {
@@ -29,16 +41,16 @@ namespace XenonStudio.Xbox.Services
                 return "Export skipped: project has no files.";
             }
 
-            FileSavePicker picker = new FileSavePicker();
-            picker.SuggestedStartLocation = PickerLocationId.DocumentsLibrary;
-            picker.SuggestedFileName = projectName + "_backup";
-            picker.FileTypeChoices.Add("ZIP Archive", new List<string>() { ".zip" });
-            StorageFile targetFile = await picker.PickSaveFileAsync();
-            if (targetFile == null)
+            string stamp = DateTimeOffset.UtcNow.ToString("yyyyMMdd_HHmmss");
+            string safeProj = WorkspaceService.SanitizeSegment(projectName);
+            if (string.IsNullOrEmpty(safeProj))
             {
-                return "Export cancelled.";
+                safeProj = "project";
             }
+            string zipName = safeProj + "_" + stamp + ".zip";
+            string tmpName = zipName + ".tmp";
 
+            byte[] zipBytes;
             using (MemoryStream ms = new MemoryStream())
             {
                 JsonArray checksums = new JsonArray();
@@ -78,31 +90,83 @@ namespace XenonStudio.Xbox.Services
                     }
                 }
 
-                byte[] zipBytes = ms.ToArray();
-                if (zipBytes.Length == 0)
-                {
-                    return "Export failed: empty archive.";
-                }
-                await FileIO.WriteBytesAsync(targetFile, zipBytes);
+                zipBytes = ms.ToArray();
             }
 
-            return string.Format("Exported {0} file(s) to {1}", filesOnly.Count, targetFile.Name);
+            if (zipBytes.Length == 0)
+            {
+                return "Export failed: empty archive.";
+            }
+
+            StorageFolder exports = await GetExportsFolderAsync();
+            StorageFile tmpFile = await exports.CreateFileAsync(tmpName, CreationCollisionOption.ReplaceExisting);
+            await FileIO.WriteBytesAsync(tmpFile, zipBytes);
+            await tmpFile.RenameAsync(zipName, NameCollisionOption.ReplaceExisting);
+
+            string resultMsg = string.Format("Exported {0} file(s) -> LocalFolder/exports/{1}", filesOnly.Count, zipName);
+
+            // Optional mirror to attached USB drive if permitted by Xbox Dev Mode.
+            try
+            {
+                IReadOnlyList<StorageFolder> usbDrives = await KnownFolders.RemovableDevices.GetFoldersAsync();
+                if (usbDrives != null && usbDrives.Count > 0)
+                {
+                    StorageFolder usbExport = await usbDrives[0].CreateFolderAsync("XENON-Exports", CreationCollisionOption.OpenIfExists);
+                    StorageFile localZip = await exports.GetFileAsync(zipName);
+                    await localZip.CopyAsync(usbExport, zipName, NameCollisionOption.ReplaceExisting);
+                    resultMsg += " (+ USB mirror)";
+                }
+            }
+            catch
+            {
+                // Removable storage may be absent or restricted by file-type filters; local export succeeded.
+            }
+
+            return resultMsg;
         }
 
-        public static async Task<string> ImportProjectFromZipAsync(string workspaceId)
+        public static async Task<string> ImportLatestExportOrUsbZipAsync(string workspaceId)
         {
-            FileOpenPicker picker = new FileOpenPicker();
-            picker.SuggestedStartLocation = PickerLocationId.DocumentsLibrary;
-            picker.FileTypeFilter.Add(".zip");
-            StorageFile sourceFile = await picker.PickSingleFileAsync();
-            if (sourceFile == null)
+            List<StorageFile> candidates = new List<StorageFile>();
+
+            try
             {
-                return "Import cancelled.";
+                IReadOnlyList<StorageFolder> usbDrives = await KnownFolders.RemovableDevices.GetFoldersAsync();
+                if (usbDrives != null)
+                {
+                    for (int i = 0; i < usbDrives.Count; i++)
+                    {
+                        IStorageItem sub = await usbDrives[i].TryGetItemAsync("XENON-Exports");
+                        StorageFolder usbExp = sub as StorageFolder;
+                        if (usbExp != null)
+                        {
+                            IReadOnlyList<StorageFile> usbFiles = await usbExp.GetFilesAsync();
+                            candidates.AddRange(usbFiles.Where(f => f.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)));
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Safe fallback to LocalFolder/exports.
             }
 
-            Windows.Storage.Streams.IBuffer buffer = await FileIO.ReadBufferAsync(sourceFile);
+            StorageFolder exports = await GetExportsFolderAsync();
+            IReadOnlyList<StorageFile> localFiles = await exports.GetFilesAsync();
+            candidates.AddRange(localFiles.Where(f => f.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)));
+
+            if (candidates.Count == 0)
+            {
+                return "No .zip backup found in LocalFolder/exports or USB XENON-Exports.";
+            }
+
+            StorageFile sourceFile = candidates
+                .OrderByDescending(f => f.DateCreated)
+                .First();
+
+            IBuffer buffer = await FileIO.ReadBufferAsync(sourceFile);
             byte[] zipBytes = new byte[buffer.Length];
-            using (Windows.Storage.Streams.DataReader reader = Windows.Storage.Streams.DataReader.FromBuffer(buffer))
+            using (DataReader reader = DataReader.FromBuffer(buffer))
             {
                 reader.ReadBytes(zipBytes);
             }
@@ -113,11 +177,21 @@ namespace XenonStudio.Xbox.Services
                 baseName = "ImportedProject";
             }
 
+            // Avoid silently overwriting an existing project.
+            StorageFolder existing = await WorkspaceService.GetProjectFolderAsync(workspaceId, baseName, false);
+            string targetProject = existing == null
+                ? baseName
+                : baseName + "_imp_" + DateTimeOffset.UtcNow.ToString("HHmmss");
+
             int importedCount = 0;
+            bool shaVerified = false;
+            Dictionary<string, string> expectedHashes = new Dictionary<string, string>(StringComparer.Ordinal);
+            List<KeyValuePair<string, string>> stagedFiles = new List<KeyValuePair<string, string>>();
+
             using (MemoryStream ms = new MemoryStream(zipBytes))
             using (ZipArchive archive = new ZipArchive(ms, ZipArchiveMode.Read))
             {
-                // Validate every entry path BEFORE writing anything (zip-slip protection).
+                // 1. Zip-slip check & read backup metadata first.
                 for (int i = 0; i < archive.Entries.Count; i++)
                 {
                     string name = archive.Entries[i].FullName;
@@ -125,30 +199,76 @@ namespace XenonStudio.Xbox.Services
                     {
                         return "Import rejected: unsafe path inside archive (" + name + ").";
                     }
+                    if (string.Equals(name, BackupMetaFile, StringComparison.OrdinalIgnoreCase))
+                    {
+                        using (Stream metaStream = archive.Entries[i].Open())
+                        using (StreamReader sr = new StreamReader(metaStream, Encoding.UTF8))
+                        {
+                            JsonObject metaObj;
+                            if (JsonObject.TryParse(sr.ReadToEnd(), out metaObj) &&
+                                metaObj.ContainsKey("files") &&
+                                metaObj["files"].ValueType == JsonValueType.Array)
+                            {
+                                JsonArray filesArr = metaObj.GetNamedArray("files");
+                                for (uint j = 0; j < filesArr.Count; j++)
+                                {
+                                    JsonObject fo = filesArr.GetObjectAt(j);
+                                    string p = fo.GetNamedString("path", string.Empty);
+                                    string h = fo.GetNamedString("sha256", string.Empty);
+                                    if (!string.IsNullOrEmpty(p) && !string.IsNullOrEmpty(h))
+                                    {
+                                        expectedHashes[p] = h;
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
+                // 2. Stage & verify SHA-256 checksums before writing anything to workspace.
                 for (int i = 0; i < archive.Entries.Count; i++)
                 {
                     ZipArchiveEntry entry = archive.Entries[i];
-                    if (string.IsNullOrEmpty(entry.Name))
-                    {
-                        continue;
-                    }
-                    if (string.Equals(entry.FullName, BackupMetaFile, StringComparison.OrdinalIgnoreCase))
+                    if (string.IsNullOrEmpty(entry.Name) ||
+                        string.Equals(entry.FullName, BackupMetaFile, StringComparison.OrdinalIgnoreCase))
                     {
                         continue;
                     }
                     using (Stream stream = entry.Open())
-                    using (StreamReader sr = new StreamReader(stream, Encoding.UTF8))
+                    using (MemoryStream entryMs = new MemoryStream())
                     {
-                        string text = sr.ReadToEnd();
-                        await WorkspaceService.WriteFileAsync(workspaceId, baseName, entry.FullName, text, false);
-                        importedCount++;
+                        stream.CopyTo(entryMs);
+                        byte[] data = entryMs.ToArray();
+                        string expected;
+                        if (expectedHashes.TryGetValue(entry.FullName, out expected))
+                        {
+                            string actual = ComputeSha256Hex(data);
+                            if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
+                            {
+                                return "Import aborted: SHA-256 mismatch on '" + entry.FullName + "'.";
+                            }
+                            shaVerified = true;
+                        }
+                        stagedFiles.Add(new KeyValuePair<string, string>(
+                            entry.FullName,
+                            Encoding.UTF8.GetString(data)));
                     }
                 }
             }
 
-            return string.Format("Imported {0} file(s) into project '{1}'.", importedCount, baseName);
+            for (int i = 0; i < stagedFiles.Count; i++)
+            {
+                await WorkspaceService.WriteFileAsync(
+                    workspaceId,
+                    targetProject,
+                    stagedFiles[i].Key,
+                    stagedFiles[i].Value,
+                    false);
+                importedCount++;
+            }
+
+            string verifyNote = shaVerified ? " (SHA-256 verified)" : " (no manifest hashes)";
+            return string.Format("Imported {0} file(s) from {1} -> '{2}'{3}.", importedCount, sourceFile.Name, targetProject, verifyNote);
         }
 
         private static string ComputeSha256Hex(byte[] data)
