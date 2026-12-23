@@ -246,7 +246,7 @@ public:
         return true;
     }
 
-    bool ForwardToken(int32_t tokenId, uint32_t pos, std::string& err, bool computeLogits = true) {
+    bool ForwardToken(int32_t tokenId, uint32_t pos, std::string& err, bool computeLogits = true, int32_t* greedyTokenOut = nullptr) {
         if (!loaded || pos >= maxCtx) {
             err = "Model not loaded or context exceeded";
             return false;
@@ -263,7 +263,7 @@ public:
                 x.data(), dim, hiddenDim, nHeads, nKvHeads, headDim, kvDim, maxCtx, pos,
                 rmsEps, ropeTheta, useNeoxRope, gpuLayers, gpuOutputNormHandle,
                 headMat.gpuHandle, static_cast<uint32_t>(headMat.type), vocabSize,
-                computeLogits, logits.data(), err);
+                computeLogits, logits.data(), greedyTokenOut, err);
         }
 
         const uint32_t kvMul = nHeads / nKvHeads;
@@ -403,9 +403,11 @@ public:
         QueryPerformanceCounter(&t0);
 
         uint32_t pos = 0;
+        const bool useGpuArgmax = fullGpuPipeline && (temperature <= 1e-4f);
+        int32_t nextGpuTok = -1;
         for (size_t i = 0; i < promptIds.size(); ++i) {
             bool isLastPromptTok = (i + 1 == promptIds.size());
-            if (!ForwardToken(promptIds[i], pos, err, isLastPromptTok)) return false;
+            if (!ForwardToken(promptIds[i], pos, err, isLastPromptTok, (isLastPromptTok && useGpuArgmax) ? &nextGpuTok : nullptr)) return false;
             pos++;
         }
         QueryPerformanceCounter(&t1);
@@ -421,7 +423,7 @@ public:
             return true;
         };
         for (int step = 0; step < limit; ++step) {
-            int32_t nextId = SampleToken(temperature, rng);
+            int32_t nextId = useGpuArgmax ? nextGpuTok : SampleToken(temperature, rng);
             if (nextId == tokenizer.eosId) break;
             stats.generatedTokens++;
             std::string piece = tokenizer.DecodePiece(nextId);
@@ -437,7 +439,7 @@ public:
                 break; // Cooperative cancellation
             }
             if (step + 1 < limit && pos < maxCtx) {
-                if (!ForwardToken(nextId, pos, err)) return false;
+                if (!ForwardToken(nextId, pos, err, true, useGpuArgmax ? &nextGpuTok : nullptr)) return false;
                 pos++;
             }
         }

@@ -27,6 +27,7 @@
 #include "../generated/rax_gqa_attn_sm64_dxil.h"
 #include "../generated/rax_quant_swiglu_q8_sm64_dxil.h"
 #include "../generated/rax_residual_add_sm64_dxil.h"
+#include "../generated/rax_argmax_sm64_dxil.h"
 
 namespace rax {
 
@@ -90,6 +91,10 @@ public:
         fgValCacheBuf.Reset();
         fgLogitsBuf.Reset();
         fgLogitsReadbackBuf.Reset();
+        fgArgmaxValBuf.Reset();
+        fgArgmaxIdxBuf.Reset();
+        fgArgmaxOutBuf.Reset();
+        fgArgmaxReadbackBuf.Reset();
         fgDummySrvBuf.Reset();
         fullGpuReady = false;
         psoQ4_0.Reset();
@@ -102,6 +107,7 @@ public:
         psoGqaAttn.Reset();
         psoQuantSwiGlu.Reset();
         psoResidualAdd.Reset();
+        psoArgmax.Reset();
         opRootSig.Reset();
         rootSig.Reset();
         if (fenceEvent) {
@@ -316,6 +322,10 @@ public:
             opPso.CS.pShaderBytecode = g_rax_residual_add_sm64_dxil;
             opPso.CS.BytecodeLength = sizeof(g_rax_residual_add_sm64_dxil);
             device->CreateComputePipelineState(&opPso, IID_PPV_ARGS(&psoResidualAdd));
+
+            opPso.CS.pShaderBytecode = g_rax_argmax_sm64_dxil;
+            opPso.CS.BytecodeLength = sizeof(g_rax_argmax_sm64_dxil);
+            device->CreateComputePipelineState(&opPso, IID_PPV_ARGS(&psoArgmax));
         }
 
         initialized = true;
@@ -451,6 +461,10 @@ public:
             !CreateBuf(D3D12_HEAP_TYPE_DEFAULT, kvCacheBytes, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, fgValCacheBuf) ||
             !CreateBuf(D3D12_HEAP_TYPE_DEFAULT, logitsBytes, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, fgLogitsBuf) ||
             !CreateBuf(D3D12_HEAP_TYPE_READBACK, logitsBytes, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, fgLogitsReadbackBuf) ||
+            !CreateBuf(D3D12_HEAP_TYPE_DEFAULT, 256ull * 4ull, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, fgArgmaxValBuf) ||
+            !CreateBuf(D3D12_HEAP_TYPE_DEFAULT, 256ull * 4ull, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, fgArgmaxIdxBuf) ||
+            !CreateBuf(D3D12_HEAP_TYPE_DEFAULT, 256ull, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, fgArgmaxOutBuf) ||
+            !CreateBuf(D3D12_HEAP_TYPE_READBACK, 256ull, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, fgArgmaxReadbackBuf) ||
             !CreateBuf(D3D12_HEAP_TYPE_DEFAULT, 256ull, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, fgDummySrvBuf)) {
             err = "Failed to allocate RA-X-3.0 full-GPU buffers";
             return false;
@@ -479,6 +493,7 @@ public:
         uint32_t vocabSize,
         bool computeLogits,
         float* logitsOut,
+        int32_t* greedyTokenOut,
         std::string& err) {
         if (!fullGpuReady) return false;
 
@@ -595,21 +610,54 @@ public:
             EmitGemv(headWeightType, headWeightHandle, vocabSize, dim, fgLogitsBuf->GetGPUVirtualAddress());
             EmitTransition(fgXQ8Buf.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
 
-            EmitTransition(fgLogitsBuf.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
-            const uint64_t logitsBytes = static_cast<uint64_t>(vocabSize) * sizeof(float);
-            cmdList->CopyBufferRegion(fgLogitsReadbackBuf.Get(), 0, fgLogitsBuf.Get(), 0, logitsBytes);
-            EmitTransition(fgLogitsBuf.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            if (greedyTokenOut != nullptr && psoArgmax) {
+                // RA-X-3.1 GPU-side 2-pass Argmax -> 4-byte readback instead of 607 KB!
+                EmitUavBarrier();
+                cmdList->SetComputeRootSignature(opRootSig.Get());
+                cmdList->SetPipelineState(psoArgmax.Get());
+                cmdList->SetComputeRootUnorderedAccessView(4, fgLogitsBuf->GetGPUVirtualAddress());
+                cmdList->SetComputeRootUnorderedAccessView(5, fgArgmaxValBuf->GetGPUVirtualAddress());
+                cmdList->SetComputeRootUnorderedAccessView(6, fgArgmaxIdxBuf->GetGPUVirtualAddress());
+                cmdList->SetComputeRootUnorderedAccessView(7, fgArgmaxOutBuf->GetGPUVirtualAddress());
+
+                uint32_t pass1[8] = { vocabSize, 0u, 256u, 0u, 0u, 0u, 0u, 0u };
+                cmdList->SetComputeRoot32BitConstants(0, 8, pass1, 0);
+                cmdList->Dispatch(256, 1, 1);
+                EmitUavBarrier();
+
+                uint32_t pass2[8] = { 256u, 1u, 256u, 0u, 0u, 0u, 0u, 0u };
+                cmdList->SetComputeRoot32BitConstants(0, 8, pass2, 0);
+                cmdList->Dispatch(1, 1, 1);
+
+                EmitTransition(fgArgmaxOutBuf.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                cmdList->CopyBufferRegion(fgArgmaxReadbackBuf.Get(), 0, fgArgmaxOutBuf.Get(), 0, 4ull);
+                EmitTransition(fgArgmaxOutBuf.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            } else {
+                EmitTransition(fgLogitsBuf.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                const uint64_t logitsBytes = static_cast<uint64_t>(vocabSize) * sizeof(float);
+                cmdList->CopyBufferRegion(fgLogitsReadbackBuf.Get(), 0, fgLogitsBuf.Get(), 0, logitsBytes);
+                EmitTransition(fgLogitsBuf.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            }
         }
 
         // ONE SINGLE GPU submission & wait for the ENTIRE transformer forward pass!
         if (!SubmitAndWait(err)) return false;
 
-        if (computeLogits && logitsOut) {
-            const uint64_t logitsBytes = static_cast<uint64_t>(vocabSize) * sizeof(float);
-            D3D12_RANGE readRange{ 0, static_cast<SIZE_T>(logitsBytes) };
-            if (FAILED(fgLogitsReadbackBuf->Map(0, &readRange, &mapped))) return false;
-            std::memcpy(logitsOut, mapped, static_cast<size_t>(logitsBytes));
-            fgLogitsReadbackBuf->Unmap(0, nullptr);
+        if (computeLogits) {
+            if (greedyTokenOut != nullptr && psoArgmax) {
+                D3D12_RANGE readRange{ 0, 4 };
+                if (FAILED(fgArgmaxReadbackBuf->Map(0, &readRange, &mapped))) return false;
+                uint32_t tok = 0;
+                std::memcpy(&tok, mapped, sizeof(uint32_t));
+                fgArgmaxReadbackBuf->Unmap(0, nullptr);
+                *greedyTokenOut = static_cast<int32_t>(tok);
+            } else if (logitsOut) {
+                const uint64_t logitsBytes = static_cast<uint64_t>(vocabSize) * sizeof(float);
+                D3D12_RANGE readRange{ 0, static_cast<SIZE_T>(logitsBytes) };
+                if (FAILED(fgLogitsReadbackBuf->Map(0, &readRange, &mapped))) return false;
+                std::memcpy(logitsOut, mapped, static_cast<size_t>(logitsBytes));
+                fgLogitsReadbackBuf->Unmap(0, nullptr);
+            }
         }
         return true;
     }
@@ -659,6 +707,7 @@ private:
         ID3D12PipelineState* pso = nullptr;
         uint32_t blocksPerRow = 0;
         uint32_t rowBytes = 0;
+        uint32_t dispatchGroups = M;
         if (qtype == RAX_QTYPE_Q4_0) { pso = psoQ4_0.Get(); blocksPerRow = K / 32u; rowBytes = blocksPerRow * 18u; }
         else if (qtype == RAX_QTYPE_Q5_0) { pso = psoQ5_0.Get(); blocksPerRow = K / 32u; rowBytes = blocksPerRow * 22u; }
         else if (qtype == RAX_QTYPE_Q8_0) { pso = psoQ8_0.Get(); blocksPerRow = K / 32u; rowBytes = blocksPerRow * 34u; }
@@ -671,7 +720,7 @@ private:
         cmdList->SetComputeRootShaderResourceView(1, weightBuffers[static_cast<size_t>(weightHandle)]->GetGPUVirtualAddress());
         cmdList->SetComputeRootShaderResourceView(2, fgXQ8Buf->GetGPUVirtualAddress());
         cmdList->SetComputeRootUnorderedAccessView(3, outY);
-        cmdList->Dispatch(M, 1, 1);
+        cmdList->Dispatch(dispatchGroups, 1, 1);
     }
     bool DispatchQuantizedGemv(
         ID3D12PipelineState* pso,
@@ -768,6 +817,7 @@ private:
     ComPtr<ID3D12PipelineState> psoGqaAttn;
     ComPtr<ID3D12PipelineState> psoQuantSwiGlu;
     ComPtr<ID3D12PipelineState> psoResidualAdd;
+    ComPtr<ID3D12PipelineState> psoArgmax;
     std::vector<ComPtr<ID3D12Resource>> weightBuffers;
 
     ComPtr<ID3D12Resource> xUploadBuf;
@@ -787,6 +837,10 @@ private:
     ComPtr<ID3D12Resource> fgValCacheBuf;
     ComPtr<ID3D12Resource> fgLogitsBuf;
     ComPtr<ID3D12Resource> fgLogitsReadbackBuf;
+    ComPtr<ID3D12Resource> fgArgmaxValBuf;
+    ComPtr<ID3D12Resource> fgArgmaxIdxBuf;
+    ComPtr<ID3D12Resource> fgArgmaxOutBuf;
+    ComPtr<ID3D12Resource> fgArgmaxReadbackBuf;
     ComPtr<ID3D12Resource> fgDummySrvBuf;
     std::vector<RaxQ8ActBlock> q8Scratch;
     uint32_t scratchMaxM = 0;

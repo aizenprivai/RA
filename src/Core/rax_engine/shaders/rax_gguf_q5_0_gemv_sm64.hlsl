@@ -1,13 +1,9 @@
-// RA-X-2.2 Official GGUF Q5_0 x Q8_0 GEMV Compute Shader (Shader Model 6.4 — Xbox Series S RDNA 2 DP4A)
+// RA-X-3.1 Official GGUF Q5_0 x Q8_0 GEMV Compute Shader (Shader Model 6.4 — Xbox Series S RDNA 2 DP4A)
 //
-// Exact GGML/GGUF `block_q5_0` binary layout (22 bytes per 32 weights):
-//   [0..1]   uint16 d      (IEEE-754 binary16 scale)
-//   [2..5]   uint8  qh[4]  (32 high bits: bit j = high bit of weight j)
-//   [6..21]  uint8  qs[16] (low 4 bits: nibble j = weight j & 0xF, element 16+j uses high nibble)
-//   weight[j]    = d * (((qs low nibble j)  | (((qh >> j)       & 1) << 4)) - 16)
-//   weight[16+j] = d * (((qs high nibble j) | (((qh >> (16+j))  & 1) << 4)) - 16)
-//
-// 22 bytes is 2-byte aligned; all loads use aligned 32-bit helpers with zero unaligned access.
+// Optimizations vs RA-X-2.2:
+//   - [numthreads(32, 1, 1)] native RDNA 2 Wave32 workgroup (28/32 = 87.5% active lanes on K=896 vs 43.75%)
+//   - 2 vectorized loads (Load4 + Load2) per 22-byte block instead of 6 scalar/Load2 calls
+//   - SM 6.0+ compliant WaveActiveSum reduction (0 barriers & 0 LDS on RDNA 2 Wave32/Wave64)
 
 ByteAddressBuffer WeightsQ5_0 : register(t0);
 ByteAddressBuffer InputQ8 : register(t1);
@@ -21,25 +17,7 @@ cbuffer GemvParams : register(b0)
     uint RowBytes;     // BlocksPerRow * 22
 };
 
-groupshared float s_partial[64];
-
-uint load_u16_even(uint byteOff)
-{
-    uint aligned = byteOff & ~3u;
-    uint w = WeightsQ5_0.Load(aligned);
-    return ((byteOff & 3u) == 0u) ? (w & 0xFFFFu) : (w >> 16u);
-}
-
-uint load_u32_even(uint byteOff)
-{
-    uint aligned = byteOff & ~3u;
-    if ((byteOff & 2u) == 0u)
-    {
-        return WeightsQ5_0.Load(aligned);
-    }
-    uint2 pair = WeightsQ5_0.Load2(aligned);
-    return (pair.x >> 16u) | (pair.y << 16u);
-}
+groupshared float s_wave[4];
 
 uint unpack_q5_4(uint q, uint qh, uint nibbleShift, uint bitBase)
 {
@@ -53,7 +31,7 @@ uint unpack_q5_4(uint q, uint qh, uint nibbleShift, uint bitBase)
          | ((uint)(q3 & 0xFF) << 24u);
 }
 
-[numthreads(64, 1, 1)]
+[numthreads(32, 1, 1)]
 void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID)
 {
     uint row = gid.x;
@@ -64,15 +42,33 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID)
     float sum = 0.0f;
 
     [loop]
-    for (uint b = tid; b < BlocksPerRow; b += 64u)
+    for (uint b = tid; b < BlocksPerRow; b += 32u)
     {
         uint off = rowBase + b * 22u;
-        float wScale = f16tof32(load_u16_even(off));
-        uint qh = load_u32_even(off + 2u);
-        uint q0 = load_u32_even(off + 6u);
-        uint q1 = load_u32_even(off + 10u);
-        uint q2 = load_u32_even(off + 14u);
-        uint q3 = load_u32_even(off + 18u);
+        uint aligned = off & ~3u;
+        uint4 a = WeightsQ5_0.Load4(aligned);
+        uint2 b2 = WeightsQ5_0.Load2(aligned + 16u);
+
+        float wScale;
+        uint qh, q0, q1, q2, q3;
+        if ((off & 2u) == 0u)
+        {
+            wScale = f16tof32(a.x & 0xFFFFu);
+            qh = (a.x >> 16u) | (a.y << 16u);
+            q0 = (a.y >> 16u) | (a.z << 16u);
+            q1 = (a.z >> 16u) | (a.w << 16u);
+            q2 = (a.w >> 16u) | (b2.x << 16u);
+            q3 = (b2.x >> 16u) | (b2.y << 16u);
+        }
+        else
+        {
+            wScale = f16tof32(a.x >> 16u);
+            qh = a.y;
+            q0 = a.z;
+            q1 = a.w;
+            q2 = b2.x;
+            q3 = b2.y;
+        }
 
         uint xOff = b * 36u;
         float xScale = asfloat(InputQ8.Load(xOff));
@@ -92,18 +88,22 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID)
         sum += (wScale * xScale) * (float)acc;
     }
 
-    s_partial[tid] = sum;
-    GroupMemoryBarrierWithGroupSync();
-
-    [unroll]
-    for (uint s = 32u; s > 0u; s >>= 1u)
+    float wSum = WaveActiveSum(sum);
+    uint wSize = WaveGetLaneCount();
+    if (wSize >= 32u)
     {
-        if (tid < s) s_partial[tid] += s_partial[tid + s];
-        GroupMemoryBarrierWithGroupSync();
+        if (tid == 0u) OutputY[row] = wSum;
     }
-
-    if (tid == 0u)
+    else
     {
-        OutputY[row] = s_partial[0];
+        uint numWaves = 32u / wSize;
+        if (WaveIsFirstLane()) s_wave[tid / wSize] = wSum;
+        GroupMemoryBarrierWithGroupSync();
+        if (tid == 0u)
+        {
+            float total = 0.0f;
+            for (uint w = 0u; w < numWaves; ++w) total += s_wave[w];
+            OutputY[row] = total;
+        }
     }
 }

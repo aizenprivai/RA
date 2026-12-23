@@ -20,13 +20,14 @@
 
 ---
 
-## Physical Xbox Series S Benchmarks (`RA-X 3.0`, `SraKmd_arden`)
+## Physical Xbox Series S Benchmarks (`RA-X 3.1`, `SraKmd_arden`)
 
-Verified directly on a physical **Xbox Series S (500 GB, Developer Mode, Game designation)** at `ctx=2048` with `D3D_FEATURE_LEVEL_11_0`, **Shader Model 6.4 DP4A**, Wave64, Dedicated Compute Queue, UMA, **3,801 MB** GPU budget, **145.2 GB/s** `DEFAULT` heap bandwidth (vs `52.2 GB/s` `UPLOAD`), **89.4 GB/s** Q4_K GEMV, and **Full-GPU Single-Command-List execution**:
+Verified directly on a physical **Xbox Series S (500 GB, Developer Mode, Game designation)** at `ctx=2048` with `D3D_FEATURE_LEVEL_11_0`, **Shader Model 6.4 DP4A**, Wave32/Wave64, Dedicated Compute Queue, UMA, **3,801 MB** GPU budget, **145.2 GB/s** `DEFAULT` heap bandwidth, **Full-GPU Single-Command-List execution**, vectorized Wave32 `Q5_0`/`Q8_0`, 64-weight `Q4_K`/`Q6_K` sub-blocks, `WaveActiveSum`, and parallel zero-barrier `RMSNorm+Q8` (3-run medians):
 
 | Model (Official HuggingFace GGUF) | Engine | Size | GPU Offload | Prefill | Decode | Result |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`Qwen2.5-0.5B-Instruct` (`Q4_K_M`)** | **RA-X 3.0** | 469 MB | **100%** (169/169 mat) | **101.01 tok/s** | **57.06 tok/s** | **PASS (11/11)** |
+| **`Qwen2.5-0.5B-Instruct` (`Q4_K_M`)** | **RA-X 3.1** | 469 MB | **100%** (169/169 mat) | **225.62 tok/s** | **97.84 tok/s** | **PASS (11/11)** |
+| **`Qwen2.5-0.5B-Instruct` (`Q4_K_M`)** | RA-X 3.0 | 469 MB | 100% (169/169 mat) | 101.15 tok/s | 57.27 tok/s | PASS (11/11) |
 | **`Qwen2.5-0.5B-Instruct` (`Q4_K_M`)** | RA-X 2.2 | 469 MB | 100% (169/169 mat) | 41.21 tok/s | 34.29 tok/s | PASS (11/11) |
 | **`Qwen2.5-Coder-1.5B-Instruct` (`Q4_K_M`)** | RA-X 2.2 | 1.04 GB | 100% (197/197 mat) | 18.03 tok/s | 16.36 tok/s | PASS (11/11) |
 

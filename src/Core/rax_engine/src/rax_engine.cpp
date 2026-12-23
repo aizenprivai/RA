@@ -526,7 +526,7 @@ int main(int argc, char** argv) {
         oss << std::fixed << std::setprecision(6);
         oss << "{"
             << "\"ok\":" << (parityOk ? "true" : "false") << ","
-            << "\"engine_version\":\"RA-X-3.0\","
+            << "\"engine_version\":\"RA-X-3.1\","
             << "\"test\":\"synthetic_2layer_qwen2_hybrid_q4_0_q5_0_q8_0_q4_k_q6_k_cpu_vs_d3d12\","
             << "\"gpu_adapter\":\"" << EscapeJson(gpuModel.gpu.adapterName) << "\","
             << "\"gpu_offloaded_matrices\":" << gpuModel.gpuOffloadedMatrices << ","

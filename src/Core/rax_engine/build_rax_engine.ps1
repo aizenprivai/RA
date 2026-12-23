@@ -36,7 +36,8 @@ $shaders = @(
     @{ File = "rax_rope_kv_sm64.hlsl";        Var = "g_rax_rope_kv_sm64_dxil";        Out = "rax_rope_kv_sm64_dxil.h" },
     @{ File = "rax_gqa_attn_sm64.hlsl";       Var = "g_rax_gqa_attn_sm64_dxil";       Out = "rax_gqa_attn_sm64_dxil.h" },
     @{ File = "rax_quant_swiglu_q8_sm64.hlsl";Var = "g_rax_quant_swiglu_q8_sm64_dxil";Out = "rax_quant_swiglu_q8_sm64_dxil.h" },
-    @{ File = "rax_residual_add_sm64.hlsl";   Var = "g_rax_residual_add_sm64_dxil";   Out = "rax_residual_add_sm64_dxil.h" }
+    @{ File = "rax_residual_add_sm64.hlsl";   Var = "g_rax_residual_add_sm64_dxil";   Out = "rax_residual_add_sm64_dxil.h" },
+    @{ File = "rax_argmax_sm64.hlsl";         Var = "g_rax_argmax_sm64_dxil";         Out = "rax_argmax_sm64_dxil.h" }
 )
 foreach ($s in $shaders) {
     & $dxc -T cs_6_4 -E main -O3 -Vn $s.Var `
