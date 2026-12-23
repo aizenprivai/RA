@@ -13,7 +13,7 @@ using XenonStudio.Xbox.Interop;
 namespace XenonStudio.Xbox.Services.AI
 {
     /// <summary>
-    /// Xbox-native RA-X Local AI provider backed by <c>rax_engine.dll</c> (RA-X-2 GGUF
+    /// Xbox-native RA-X Local AI provider backed by <c>rax_engine.dll</c> (RA-X-2.2 GGUF
     /// transformer + D3D12 <c>cs_6_4</c> DP4A) and <c>rax_probe.dll</c>.
     /// Scans <c>LocalFolder/models</c>, inspects GGUF v2/v3 headers via Rust for Series S
     /// App/Game Mode admission, loads models on demand, and streams tokens completely offline.
@@ -219,9 +219,10 @@ namespace XenonStudio.Xbox.Services.AI
                             ErrorMessage = "Impossible de charger le GGUF : " + loaded.Error
                         };
                     }
+                    st = loaded;
                 }
 
-                string formattedPrompt = FormatLocalPrompt(request);
+                string formattedPrompt = FormatLocalPrompt(request, st.ChatFormat);
                 int maxTok = request != null && request.MaxOutputTokens > 0 ? Math.Min(request.MaxOutputTokens, 1024) : 256;
                 float temp = request != null ? (float)request.Temperature : 0.7f;
 
@@ -244,10 +245,44 @@ namespace XenonStudio.Xbox.Services.AI
             }, ct);
         }
 
-        private static string FormatLocalPrompt(AiGenerationRequest req)
+        private static string FormatLocalPrompt(AiGenerationRequest req, string chatFormat)
         {
             if (req == null) return string.Empty;
+            bool chatml = string.Equals(chatFormat, "chatml", StringComparison.OrdinalIgnoreCase);
             StringBuilder sb = new StringBuilder();
+
+            if (chatml)
+            {
+                const string defaultSystem = "You are Qwen, created by Alibaba Cloud. You are a helpful assistant.";
+                string system = !string.IsNullOrWhiteSpace(req.SystemInstruction) ? req.SystemInstruction.Trim() : defaultSystem;
+                sb.Append("<|im_start|>system\n").Append(system).Append("<|im_end|>\n");
+                if (req.HistoryTurns != null && req.HistoryTurns.Count > 0)
+                {
+                    for (int i = 0; i < req.HistoryTurns.Count; i++)
+                    {
+                        AiMessageTurn t = req.HistoryTurns[i];
+                        if (t == null || string.IsNullOrWhiteSpace(t.Text)) continue;
+                        string role = string.Equals(t.Role, "model", StringComparison.OrdinalIgnoreCase) ||
+                                      string.Equals(t.Role, "assistant", StringComparison.OrdinalIgnoreCase)
+                            ? "assistant" : "user";
+                        sb.Append("<|im_start|>").Append(role).Append('\n').Append(t.Text.Trim()).Append("<|im_end|>\n");
+                    }
+                }
+                sb.Append("<|im_start|>user\n");
+                if (req.AttachedFiles != null && req.AttachedFiles.Count > 0)
+                {
+                    for (int i = 0; i < req.AttachedFiles.Count; i++)
+                    {
+                        AiFileAttachment f = req.AttachedFiles[i];
+                        sb.Append("### File: ").Append(f.RelativePath).Append('\n');
+                        sb.Append(f.Content ?? string.Empty).Append('\n');
+                    }
+                }
+                sb.Append(req.Prompt ?? string.Empty).Append("<|im_end|>\n");
+                sb.Append("<|im_start|>assistant\n");
+                return sb.ToString();
+            }
+
             if (!string.IsNullOrWhiteSpace(req.SystemInstruction))
             {
                 sb.AppendLine("System: " + req.SystemInstruction.Trim());

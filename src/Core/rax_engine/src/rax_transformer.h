@@ -1,8 +1,8 @@
 #pragma once
 
-// RA-X-2 Transformer Inference Engine (Llama / Qwen2 / SmolLM2 family)
-// Supports real GGUF v2/v3 weights (Q4_0, Q8_0, F16, F32), GQA + RoPE + SwiGLU + KV Cache,
-// and Hybrid CPU / Direct3D 12 `cs_6_4` DP4A execution.
+// RA-X-2.2 Transformer Inference Engine (Llama / Qwen2 / SmolLM2 family)
+// Supports real GGUF v2/v3 weights (Q4_0, Q5_0, Q8_0, Q4_K, Q6_K, F16, F32), GQA + RoPE + SwiGLU + KV Cache,
+// byte-level BPE merges + ChatML prompt format, and Hybrid CPU / Direct3D 12 `cs_6_4` DP4A execution.
 
 #include "rax_d3d12_backend.h"
 #include "rax_gguf.h"
@@ -29,6 +29,7 @@ struct RaxLayerWeights {
     std::vector<float> attnNorm;
     std::vector<float> ffnNorm;
     RaxMatrix wq, wk, wv, wo;
+    std::vector<float> bq, bk, bv; // Optional Qwen2/Qwen2.5-Coder attention biases
     RaxMatrix wGate, wUp, wDown;
 };
 
@@ -59,10 +60,13 @@ public:
     uint32_t maxCtx = 2048;
     float rmsEps = 1e-5f;
     float ropeTheta = 10000.0f;
+    bool useNeoxRope = false;
+    std::string chatFormat = "plain";
 
     bool gpuEnabled = false;
     int gpuOffloadedMatrices = 0;
     uint64_t totalWeightBytes = 0;
+    bool simulateQ8Activations = false; // Self-test: force CPU MatVec to match DP4A Q8_0 activation quantization
 
     RaxTokenizer tokenizer;
     RaxD3D12Backend gpu;
@@ -108,6 +112,9 @@ public:
         hiddenDim = gf.meta.feedForwardLength;
         rmsEps = gf.meta.rmsNormEps > 0.0f ? gf.meta.rmsNormEps : 1e-5f;
         ropeTheta = gf.meta.ropeFreqBase > 0.0f ? gf.meta.ropeFreqBase : 10000.0f;
+        useNeoxRope = (architecture == "qwen2" || architecture == "qwen2moe" || architecture == "qwen3" ||
+                       architecture == "phi3" || architecture == "gemma" || architecture == "gemma2" ||
+                       architecture == "gptneox" || architecture == "stablelm" || architecture == "starcoder2");
 
         if (dim == 0 || nLayers == 0 || nHeads == 0 || vocabSize == 0) {
             err = "Incomplete GGUF transformer hyperparameters";
@@ -118,7 +125,9 @@ public:
         maxCtx = std::min<uint32_t>(requestedCtx > 0 ? requestedCtx : 2048u, gf.meta.contextLength > 0 ? gf.meta.contextLength : 2048u);
         maxCtx = std::max<uint32_t>(64u, std::min<uint32_t>(maxCtx, 4096u));
 
-        tokenizer.Init(gf.meta.tokens, gf.meta.tokenScores, gf.meta.bosTokenId, gf.meta.eosTokenId);
+        tokenizer.Init(gf.meta.tokens, gf.meta.tokenScores, gf.meta.bosTokenId, gf.meta.eosTokenId,
+                       gf.meta.merges, gf.meta.addBosToken, gf.meta.tokenTypes);
+        chatFormat = (tokenizer.HasToken("<|im_start|>") && tokenizer.HasToken("<|im_end|>")) ? "chatml" : "plain";
 
         if (tryGpu) {
             std::string gpuErr;
@@ -138,6 +147,15 @@ public:
             if (!LoadMatrix(gf, p + "attn_q.weight", layers[l].wq, gpuEnabled, err)) return false;
             if (!LoadMatrix(gf, p + "attn_k.weight", layers[l].wk, gpuEnabled, err)) return false;
             if (!LoadMatrix(gf, p + "attn_v.weight", layers[l].wv, gpuEnabled, err)) return false;
+            if (gf.tensors.find(p + "attn_q.bias") != gf.tensors.end()) {
+                if (!gf.ReadTensorAsF32(p + "attn_q.bias", layers[l].bq, tmpInfo, err)) return false;
+            }
+            if (gf.tensors.find(p + "attn_k.bias") != gf.tensors.end()) {
+                if (!gf.ReadTensorAsF32(p + "attn_k.bias", layers[l].bk, tmpInfo, err)) return false;
+            }
+            if (gf.tensors.find(p + "attn_v.bias") != gf.tensors.end()) {
+                if (!gf.ReadTensorAsF32(p + "attn_v.bias", layers[l].bv, tmpInfo, err)) return false;
+            }
             if (!LoadMatrix(gf, p + "attn_output.weight", layers[l].wo, gpuEnabled, err)) return false;
             if (!LoadMatrix(gf, p + "ffn_gate.weight", layers[l].wGate, gpuEnabled, err)) return false;
             if (!LoadMatrix(gf, p + "ffn_up.weight", layers[l].wUp, gpuEnabled, err)) return false;
@@ -153,9 +171,9 @@ public:
             if (!LoadMatrix(gf, "output.weight", outputWeight, gpuEnabled, err)) return false;
         } else {
             tiedOutputWeight = true;
-            if (gpuEnabled && tokenEmbd.type == GgmlType::Q4_0 && (tokenEmbd.cols & 31u) == 0 && tokenEmbd.gpuHandle < 0) {
+            if (gpuEnabled && tokenEmbd.gpuHandle < 0 && CanOffloadToGpu(tokenEmbd)) {
                 std::string gerr;
-                tokenEmbd.gpuHandle = gpu.UploadWeightQ4_0(tokenEmbd.raw.data(), tokenEmbd.raw.size(), gerr);
+                tokenEmbd.gpuHandle = gpu.UploadWeightRaw(tokenEmbd.raw.data(), tokenEmbd.raw.size(), gerr);
                 if (tokenEmbd.gpuHandle >= 0) gpuOffloadedMatrices++;
             }
         }
@@ -200,10 +218,19 @@ public:
             if (!MatVec(lw.wq, xb.data(), q.data(), err)) return false;
             if (!MatVec(lw.wk, xb.data(), k.data(), err)) return false;
             if (!MatVec(lw.wv, xb.data(), v.data(), err)) return false;
+            if (lw.bq.size() == dim) {
+                for (uint32_t i = 0; i < dim; ++i) q[i] += lw.bq[i];
+            }
+            if (lw.bk.size() == kvDim) {
+                for (uint32_t i = 0; i < kvDim; ++i) k[i] += lw.bk[i];
+            }
+            if (lw.bv.size() == kvDim) {
+                for (uint32_t i = 0; i < kvDim; ++i) v[i] += lw.bv[i];
+            }
 
-            // RoPE rotary embeddings on Q and K
-            ApplyRope(q.data(), nHeads, headDim, pos, ropeTheta);
-            ApplyRope(k.data(), nKvHeads, headDim, pos, ropeTheta);
+            // RoPE rotary embeddings on Q and K (Interleaved for Llama / Split-Half NeoX for Qwen2)
+            ApplyRope(q.data(), nHeads, headDim, pos, ropeTheta, useNeoxRope);
+            ApplyRope(k.data(), nKvHeads, headDim, pos, ropeTheta, useNeoxRope);
 
             // Store K, V in persistent KV cache
             size_t cacheOff = (static_cast<size_t>(l) * maxCtx + pos) * kvDim;
@@ -303,8 +330,8 @@ public:
         stats = RaxGenStats{};
         stats.gpuUsed = gpuEnabled && gpuOffloadedMatrices > 0;
 
-        std::vector<int32_t> promptIds = tokenizer.Encode(prompt, true);
-        if (promptIds.empty()) promptIds.push_back(tokenizer.bosId);
+        std::vector<int32_t> promptIds = tokenizer.Encode(prompt, tokenizer.addBosByDefault);
+        if (promptIds.empty() && tokenizer.addBosByDefault) promptIds.push_back(tokenizer.bosId);
         if (promptIds.size() >= maxCtx - 1) {
             promptIds.resize(maxCtx - 2);
         }
@@ -325,18 +352,35 @@ public:
 
         uint32_t rng = 0xCAFEBABEu;
         int limit = std::min<int>(maxTokens > 0 ? maxTokens : 128, static_cast<int>(maxCtx - pos));
+        std::string pendingUtf8;
+        auto emitText = [&](const std::string& s) -> bool {
+            if (s.empty()) return true;
+            if (onPiece && !onPiece(s)) return false;
+            return true;
+        };
         for (int step = 0; step < limit; ++step) {
             int32_t nextId = SampleToken(temperature, rng);
-            if (nextId == tokenizer.eosId && step > 0) break;
+            if (nextId == tokenizer.eosId) break;
             stats.generatedTokens++;
             std::string piece = tokenizer.DecodePiece(nextId);
-            if (onPiece && !onPiece(piece)) {
+            if (tokenizer.useByteBpe) {
+                pendingUtf8 += piece;
+                size_t valid = Utf8PrefixLen(pendingUtf8);
+                if (valid > 0) {
+                    std::string out = pendingUtf8.substr(0, valid);
+                    pendingUtf8.erase(0, valid);
+                    if (!emitText(out)) break; // Cooperative cancellation
+                }
+            } else if (!emitText(piece)) {
                 break; // Cooperative cancellation
             }
             if (step + 1 < limit && pos < maxCtx) {
                 if (!ForwardToken(nextId, pos, err)) return false;
                 pos++;
             }
+        }
+        if (!pendingUtf8.empty()) {
+            emitText(pendingUtf8);
         }
 
         QueryPerformanceCounter(&t2);
@@ -348,6 +392,34 @@ public:
     }
 
 private:
+    static size_t Utf8PrefixLen(const std::string& s) {
+        size_t i = 0;
+        while (i < s.size()) {
+            unsigned char c = static_cast<unsigned char>(s[i]);
+            if (c < 0x80u) { i += 1; continue; }
+            size_t need = 0;
+            if ((c & 0xE0u) == 0xC0u) need = 2;
+            else if ((c & 0xF0u) == 0xE0u) need = 3;
+            else if ((c & 0xF8u) == 0xF0u) need = 4;
+            else { i += 1; continue; }
+            if (i + need > s.size()) return i;
+            bool ok = true;
+            for (size_t j = 1; j < need; ++j) {
+                if ((static_cast<unsigned char>(s[i + j]) & 0xC0u) != 0x80u) { ok = false; break; }
+            }
+            if (!ok) { i += 1; continue; }
+            i += need;
+        }
+        return i;
+    }
+
+    static bool CanOffloadToGpu(const RaxMatrix& mat) {
+        if ((mat.type == GgmlType::Q4_0 || mat.type == GgmlType::Q5_0 || mat.type == GgmlType::Q8_0) &&
+            (mat.cols & 31u) == 0) return true;
+        if ((mat.type == GgmlType::Q4_K || mat.type == GgmlType::Q6_K) && (mat.cols & 255u) == 0) return true;
+        return false;
+    }
+
     bool LoadMatrix(const GgufFile& gf, const std::string& name, RaxMatrix& mat, bool allowGpuOffload, std::string& err) {
         GgufTensorInfo info;
         if (!gf.ReadTensorBytes(name, mat.raw, info, err)) return false;
@@ -361,9 +433,9 @@ private:
         mat.gpuHandle = -1;
         totalWeightBytes += mat.raw.size();
 
-        if (allowGpuOffload && gpuEnabled && mat.type == GgmlType::Q4_0 && (mat.cols & 31u) == 0) {
+        if (allowGpuOffload && gpuEnabled && CanOffloadToGpu(mat)) {
             std::string gerr;
-            mat.gpuHandle = gpu.UploadWeightQ4_0(mat.raw.data(), mat.raw.size(), gerr);
+            mat.gpuHandle = gpu.UploadWeightRaw(mat.raw.data(), mat.raw.size(), gerr);
             if (mat.gpuHandle >= 0) gpuOffloadedMatrices++;
         }
         return true;
@@ -388,18 +460,32 @@ private:
         for (uint32_t i = 0; i < n; ++i) x[i] *= inv;
     }
 
-    static void ApplyRope(float* vec, uint32_t heads, uint32_t hDim, uint32_t pos, float theta) {
+    static void ApplyRope(float* vec, uint32_t heads, uint32_t hDim, uint32_t pos, float theta, bool neox) {
+        const uint32_t half = hDim / 2u;
         for (uint32_t h = 0; h < heads; ++h) {
             float* vh = vec + h * hDim;
-            for (uint32_t i = 0; i < hDim; i += 2) {
-                float freq = 1.0f / std::pow(theta, static_cast<float>(i) / static_cast<float>(hDim));
-                float angle = static_cast<float>(pos) * freq;
-                float c = std::cos(angle);
-                float s = std::sin(angle);
-                float v0 = vh[i];
-                float v1 = vh[i + 1];
-                vh[i] = v0 * c - v1 * s;
-                vh[i + 1] = v0 * s + v1 * c;
+            if (neox) {
+                for (uint32_t i = 0; i < half; ++i) {
+                    float freq = 1.0f / std::pow(theta, static_cast<float>(2u * i) / static_cast<float>(hDim));
+                    float angle = static_cast<float>(pos) * freq;
+                    float c = std::cos(angle);
+                    float s = std::sin(angle);
+                    float v0 = vh[i];
+                    float v1 = vh[i + half];
+                    vh[i] = v0 * c - v1 * s;
+                    vh[i + half] = v0 * s + v1 * c;
+                }
+            } else {
+                for (uint32_t i = 0; i < hDim; i += 2) {
+                    float freq = 1.0f / std::pow(theta, static_cast<float>(i) / static_cast<float>(hDim));
+                    float angle = static_cast<float>(pos) * freq;
+                    float c = std::cos(angle);
+                    float s = std::sin(angle);
+                    float v0 = vh[i];
+                    float v1 = vh[i + 1];
+                    vh[i] = v0 * c - v1 * s;
+                    vh[i + 1] = v0 * s + v1 * c;
+                }
             }
         }
     }
@@ -412,6 +498,9 @@ private:
         } else if (mat.type == GgmlType::F16) {
             const uint16_t* src = reinterpret_cast<const uint16_t*>(mat.raw.data()) + static_cast<size_t>(row) * K;
             for (uint32_t i = 0; i < K; ++i) dst[i] = Fp16ToFp32(src[i]);
+        } else if (mat.type == GgmlType::BF16) {
+            const uint16_t* src = reinterpret_cast<const uint16_t*>(mat.raw.data()) + static_cast<size_t>(row) * K;
+            for (uint32_t i = 0; i < K; ++i) dst[i] = Bf16ToFp32(src[i]);
         } else if (mat.type == GgmlType::Q4_0) {
             const uint32_t nb = K / 32u;
             const uint8_t* rp = mat.raw.data() + static_cast<size_t>(row) * nb * 18u;
@@ -424,23 +513,77 @@ private:
                     dst[b * 32u + 16u + j] = d * static_cast<float>(static_cast<int>((p[2 + j] >> 4) & 0x0Fu) - 8);
                 }
             }
+        } else if (mat.type == GgmlType::Q5_0) {
+            const uint32_t nb = K / 32u;
+            const uint8_t* rp = mat.raw.data() + static_cast<size_t>(row) * nb * 22u;
+            for (uint32_t b = 0; b < nb; ++b) {
+                DequantizeQ5_0Block(rp + b * 22u, dst + b * 32u);
+            }
+        } else if (mat.type == GgmlType::Q8_0) {
+            const uint32_t nb = K / 32u;
+            const uint8_t* rp = mat.raw.data() + static_cast<size_t>(row) * nb * 34u;
+            for (uint32_t b = 0; b < nb; ++b) {
+                DequantizeQ8_0Block(rp + b * 34u, dst + b * 32u);
+            }
+        } else if (mat.type == GgmlType::Q4_K) {
+            const uint32_t nb = K / 256u;
+            const uint8_t* rp = mat.raw.data() + static_cast<size_t>(row) * nb * 144u;
+            for (uint32_t b = 0; b < nb; ++b) {
+                DequantizeQ4KBlock(rp + b * 144u, dst + b * 256u);
+            }
+        } else if (mat.type == GgmlType::Q6_K) {
+            const uint32_t nb = K / 256u;
+            const uint8_t* rp = mat.raw.data() + static_cast<size_t>(row) * nb * 210u;
+            for (uint32_t b = 0; b < nb; ++b) {
+                DequantizeQ6KBlock(rp + b * 210u, dst + b * 256u);
+            }
         }
     }
 
     bool MatVec(const RaxMatrix& mat, const float* xIn, float* yOut, std::string& err) {
         if (mat.gpuHandle >= 0 && gpuEnabled) {
-            if (gpu.MatVecQ4_0(mat.gpuHandle, mat.rows, mat.cols, xIn, yOut, err)) {
-                return true;
+            bool ok = false;
+            if (mat.type == GgmlType::Q4_0) {
+                ok = gpu.MatVecQ4_0(mat.gpuHandle, mat.rows, mat.cols, xIn, yOut, err);
+            } else if (mat.type == GgmlType::Q5_0) {
+                ok = gpu.MatVecQ5_0(mat.gpuHandle, mat.rows, mat.cols, xIn, yOut, err);
+            } else if (mat.type == GgmlType::Q8_0) {
+                ok = gpu.MatVecQ8_0(mat.gpuHandle, mat.rows, mat.cols, xIn, yOut, err);
+            } else if (mat.type == GgmlType::Q4_K) {
+                ok = gpu.MatVecQ4_K(mat.gpuHandle, mat.rows, mat.cols, xIn, yOut, err);
+            } else if (mat.type == GgmlType::Q6_K) {
+                ok = gpu.MatVecQ6_K(mat.gpuHandle, mat.rows, mat.cols, xIn, yOut, err);
             }
+            if (ok) return true;
         }
         const uint32_t M = mat.rows;
         const uint32_t K = mat.cols;
+        std::vector<float> xWork;
+        const float* xUse = xIn;
+        if (simulateQ8Activations &&
+            (mat.type == GgmlType::Q4_0 || mat.type == GgmlType::Q5_0 || mat.type == GgmlType::Q8_0 ||
+             mat.type == GgmlType::Q4_K || mat.type == GgmlType::Q6_K)) {
+            xWork.resize(K);
+            for (uint32_t b = 0; b < K / 32u; ++b) {
+                const float* xp = xUse + b * 32u;
+                float amax = 0.0f;
+                for (uint32_t j = 0; j < 32u; ++j) amax = std::max(amax, std::fabs(xp[j]));
+                float scale = (amax > 1e-8f) ? (amax / 127.0f) : 1.0f;
+                float inv = 1.0f / scale;
+                for (uint32_t j = 0; j < 32u; ++j) {
+                    int q = static_cast<int>(std::lround(xp[j] * inv));
+                    q = std::max(-127, std::min(127, q));
+                    xWork[b * 32u + j] = scale * static_cast<float>(q);
+                }
+            }
+            xUse = xWork.data();
+        }
         if (mat.type == GgmlType::F32) {
             const float* w = reinterpret_cast<const float*>(mat.raw.data());
             for (uint32_t r = 0; r < M; ++r) {
                 const float* wr = w + static_cast<size_t>(r) * K;
                 float s = 0.0f;
-                for (uint32_t c = 0; c < K; ++c) s += wr[c] * xIn[c];
+                for (uint32_t c = 0; c < K; ++c) s += wr[c] * xUse[c];
                 yOut[r] = s;
             }
             return true;
@@ -450,7 +593,17 @@ private:
             for (uint32_t r = 0; r < M; ++r) {
                 const uint16_t* wr = w + static_cast<size_t>(r) * K;
                 float s = 0.0f;
-                for (uint32_t c = 0; c < K; ++c) s += Fp16ToFp32(wr[c]) * xIn[c];
+                for (uint32_t c = 0; c < K; ++c) s += Fp16ToFp32(wr[c]) * xUse[c];
+                yOut[r] = s;
+            }
+            return true;
+        }
+        if (mat.type == GgmlType::BF16) {
+            const uint16_t* w = reinterpret_cast<const uint16_t*>(mat.raw.data());
+            for (uint32_t r = 0; r < M; ++r) {
+                const uint16_t* wr = w + static_cast<size_t>(r) * K;
+                float s = 0.0f;
+                for (uint32_t c = 0; c < K; ++c) s += Bf16ToFp32(wr[c]) * xUse[c];
                 yOut[r] = s;
             }
             return true;
@@ -464,11 +617,38 @@ private:
                     const uint8_t* p = rp + b * 18u;
                     uint16_t dh = static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8);
                     float d = Fp16ToFp32(dh);
-                    const float* xp = xIn + b * 32u;
+                    const float* xp = xUse + b * 32u;
                     float bs = 0.0f;
                     for (uint32_t j = 0; j < 16u; ++j) {
                         int q0 = static_cast<int>(p[2 + j] & 0x0Fu) - 8;
                         int q1 = static_cast<int>((p[2 + j] >> 4) & 0x0Fu) - 8;
+                        bs += static_cast<float>(q0) * xp[j] + static_cast<float>(q1) * xp[16u + j];
+                    }
+                    sum += d * bs;
+                }
+                yOut[r] = sum;
+            }
+            return true;
+        }
+        if (mat.type == GgmlType::Q5_0) {
+            const uint32_t nb = K / 32u;
+            for (uint32_t r = 0; r < M; ++r) {
+                const uint8_t* rp = mat.raw.data() + static_cast<size_t>(r) * nb * 22u;
+                float sum = 0.0f;
+                for (uint32_t b = 0; b < nb; ++b) {
+                    const uint8_t* p = rp + b * 22u;
+                    uint16_t dh = static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8);
+                    float d = Fp16ToFp32(dh);
+                    uint32_t qh = static_cast<uint32_t>(p[2]) |
+                                  (static_cast<uint32_t>(p[3]) << 8) |
+                                  (static_cast<uint32_t>(p[4]) << 16) |
+                                  (static_cast<uint32_t>(p[5]) << 24);
+                    const uint8_t* qs = p + 6;
+                    const float* xp = xUse + b * 32u;
+                    float bs = 0.0f;
+                    for (uint32_t j = 0; j < 16u; ++j) {
+                        int q0 = static_cast<int>((qs[j] & 0x0Fu) | (((qh >> j) & 1u) << 4u)) - 16;
+                        int q1 = static_cast<int>((qs[j] >> 4u) | (((qh >> (j + 16u)) & 1u) << 4u)) - 16;
                         bs += static_cast<float>(q0) * xp[j] + static_cast<float>(q1) * xp[16u + j];
                     }
                     sum += d * bs;
@@ -487,10 +667,40 @@ private:
                     uint16_t dh = static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8);
                     float d = Fp16ToFp32(dh);
                     const int8_t* qs = reinterpret_cast<const int8_t*>(p + 2);
-                    const float* xp = xIn + b * 32u;
+                    const float* xp = xUse + b * 32u;
                     float bs = 0.0f;
                     for (uint32_t j = 0; j < 32u; ++j) bs += static_cast<float>(qs[j]) * xp[j];
                     sum += d * bs;
+                }
+                yOut[r] = sum;
+            }
+            return true;
+        }
+        if (mat.type == GgmlType::Q4_K) {
+            const uint32_t nb = K / 256u;
+            float tmp[256];
+            for (uint32_t r = 0; r < M; ++r) {
+                const uint8_t* rp = mat.raw.data() + static_cast<size_t>(r) * nb * 144u;
+                float sum = 0.0f;
+                for (uint32_t b = 0; b < nb; ++b) {
+                    DequantizeQ4KBlock(rp + b * 144u, tmp);
+                    const float* xp = xUse + b * 256u;
+                    for (uint32_t i = 0; i < 256u; ++i) sum += tmp[i] * xp[i];
+                }
+                yOut[r] = sum;
+            }
+            return true;
+        }
+        if (mat.type == GgmlType::Q6_K) {
+            const uint32_t nb = K / 256u;
+            float tmp[256];
+            for (uint32_t r = 0; r < M; ++r) {
+                const uint8_t* rp = mat.raw.data() + static_cast<size_t>(r) * nb * 210u;
+                float sum = 0.0f;
+                for (uint32_t b = 0; b < nb; ++b) {
+                    DequantizeQ6KBlock(rp + b * 210u, tmp);
+                    const float* xp = xUse + b * 256u;
+                    for (uint32_t i = 0; i < 256u; ++i) sum += tmp[i] * xp[i];
                 }
                 yOut[r] = sum;
             }

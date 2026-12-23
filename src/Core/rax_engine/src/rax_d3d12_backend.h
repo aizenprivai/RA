@@ -1,8 +1,8 @@
 #pragma once
 
-// RA-X-2 Direct3D 12 Compute Backend (UWP AppContainer-safe, Shader Model 6.4 DP4A)
-// Places GGUF Q4_0 weight tensors in DEFAULT heaps (maximum bandwidth on Xbox Series S UMA)
-// and dispatches zero-allocation per-token Q4_0 x Q8_0 GEMV via `dot4add_i8packed`.
+// RA-X-2.2 Direct3D 12 Compute Backend (UWP AppContainer-safe, Shader Model 6.4 DP4A)
+// Places GGUF Q4_0 / Q5_0 / Q8_0 / Q4_K / Q6_K weight tensors in DEFAULT heaps (maximum bandwidth
+// on Xbox Series S UMA) and dispatches zero-allocation per-token quantized GEMV via `dot4add_i8packed`.
 
 #define NOMINMAX
 #include <windows.h>
@@ -18,6 +18,10 @@
 #include <vector>
 
 #include "../generated/rax_gguf_q4_0_gemv_sm64_dxil.h"
+#include "../generated/rax_gguf_q5_0_gemv_sm64_dxil.h"
+#include "../generated/rax_gguf_q8_0_gemv_sm64_dxil.h"
+#include "../generated/rax_gguf_q4_k_gemv_sm64_dxil.h"
+#include "../generated/rax_gguf_q6_k_gemv_sm64_dxil.h"
 
 namespace rax {
 
@@ -46,6 +50,10 @@ public:
         yDefaultBuf.Reset();
         yReadbackBuf.Reset();
         psoQ4_0.Reset();
+        psoQ5_0.Reset();
+        psoQ8_0.Reset();
+        psoQ4_K.Reset();
+        psoQ6_K.Reset();
         rootSig.Reset();
         if (fenceEvent) {
             CloseHandle(fenceEvent);
@@ -174,14 +182,42 @@ public:
             return false;
         }
 
+        psoDesc.CS.pShaderBytecode = g_rax_gguf_q5_0_gemv_sm64_dxil;
+        psoDesc.CS.BytecodeLength = sizeof(g_rax_gguf_q5_0_gemv_sm64_dxil);
+        if (FAILED(device->CreateComputePipelineState(&psoDesc, IID_PPV_ARGS(&psoQ5_0)))) {
+            err = "CreateComputePipelineState(Q5_0 DP4A) failed";
+            return false;
+        }
+
+        psoDesc.CS.pShaderBytecode = g_rax_gguf_q8_0_gemv_sm64_dxil;
+        psoDesc.CS.BytecodeLength = sizeof(g_rax_gguf_q8_0_gemv_sm64_dxil);
+        if (FAILED(device->CreateComputePipelineState(&psoDesc, IID_PPV_ARGS(&psoQ8_0)))) {
+            err = "CreateComputePipelineState(Q8_0 DP4A) failed";
+            return false;
+        }
+
+        psoDesc.CS.pShaderBytecode = g_rax_gguf_q4_k_gemv_sm64_dxil;
+        psoDesc.CS.BytecodeLength = sizeof(g_rax_gguf_q4_k_gemv_sm64_dxil);
+        if (FAILED(device->CreateComputePipelineState(&psoDesc, IID_PPV_ARGS(&psoQ4_K)))) {
+            err = "CreateComputePipelineState(Q4_K DP4A) failed";
+            return false;
+        }
+
+        psoDesc.CS.pShaderBytecode = g_rax_gguf_q6_k_gemv_sm64_dxil;
+        psoDesc.CS.BytecodeLength = sizeof(g_rax_gguf_q6_k_gemv_sm64_dxil);
+        if (FAILED(device->CreateComputePipelineState(&psoDesc, IID_PPV_ARGS(&psoQ6_K)))) {
+            err = "CreateComputePipelineState(Q6_K DP4A) failed";
+            return false;
+        }
+
         initialized = true;
         return true;
     }
 
-    int UploadWeightQ4_0(const uint8_t* data, size_t sizeBytes, std::string& err) {
+    int UploadWeightRaw(const uint8_t* data, size_t sizeBytes, std::string& err) {
         if (!initialized || !data || sizeBytes == 0) return -1;
-        // Pad buffer size up by +8 bytes so aligned uint4+uint2 loads on the final odd Q4_0 block never read past end.
-        uint64_t allocBytes = ((sizeBytes + 15ull) & ~3ull);
+        // Pad buffer size up by +16 bytes so aligned uint4+uint2 loads on final odd Q4_0 / Q6_K blocks never read past end.
+        uint64_t allocBytes = ((sizeBytes + 19ull) & ~3ull);
         ComPtr<ID3D12Resource> defBuf, stageBuf;
         if (!CreateBuf(D3D12_HEAP_TYPE_DEFAULT, allocBytes, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, defBuf) ||
             !CreateBuf(D3D12_HEAP_TYPE_UPLOAD, allocBytes, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ, stageBuf)) {
@@ -235,15 +271,58 @@ public:
     }
 
     bool MatVecQ4_0(int weightHandle, uint32_t M, uint32_t K, const float* xF32, float* yOut, std::string& err) {
-        if (!initialized || weightHandle < 0 || static_cast<size_t>(weightHandle) >= weightBuffers.size()) return false;
         if ((K & 31u) != 0) return false;
-        if (!EnsureScratch(M, K, err)) return false;
-
         const uint32_t blocksPerRow = K / 32u;
         const uint32_t rowBytes = blocksPerRow * 18u;
+        return DispatchQuantizedGemv(psoQ4_0.Get(), weightHandle, M, K, blocksPerRow, rowBytes, xF32, yOut, err);
+    }
+
+    bool MatVecQ5_0(int weightHandle, uint32_t M, uint32_t K, const float* xF32, float* yOut, std::string& err) {
+        if ((K & 31u) != 0) return false;
+        const uint32_t blocksPerRow = K / 32u;
+        const uint32_t rowBytes = blocksPerRow * 22u;
+        return DispatchQuantizedGemv(psoQ5_0.Get(), weightHandle, M, K, blocksPerRow, rowBytes, xF32, yOut, err);
+    }
+
+    bool MatVecQ8_0(int weightHandle, uint32_t M, uint32_t K, const float* xF32, float* yOut, std::string& err) {
+        if ((K & 31u) != 0) return false;
+        const uint32_t blocksPerRow = K / 32u;
+        const uint32_t rowBytes = blocksPerRow * 34u;
+        return DispatchQuantizedGemv(psoQ8_0.Get(), weightHandle, M, K, blocksPerRow, rowBytes, xF32, yOut, err);
+    }
+
+    bool MatVecQ4_K(int weightHandle, uint32_t M, uint32_t K, const float* xF32, float* yOut, std::string& err) {
+        if ((K & 255u) != 0) return false;
+        const uint32_t superBlocksPerRow = K / 256u;
+        const uint32_t rowBytes = superBlocksPerRow * 144u;
+        return DispatchQuantizedGemv(psoQ4_K.Get(), weightHandle, M, K, superBlocksPerRow, rowBytes, xF32, yOut, err);
+    }
+
+    bool MatVecQ6_K(int weightHandle, uint32_t M, uint32_t K, const float* xF32, float* yOut, std::string& err) {
+        if ((K & 255u) != 0) return false;
+        const uint32_t superBlocksPerRow = K / 256u;
+        const uint32_t rowBytes = superBlocksPerRow * 210u;
+        return DispatchQuantizedGemv(psoQ6_K.Get(), weightHandle, M, K, superBlocksPerRow, rowBytes, xF32, yOut, err);
+    }
+
+private:
+    bool DispatchQuantizedGemv(
+        ID3D12PipelineState* pso,
+        int weightHandle,
+        uint32_t M,
+        uint32_t K,
+        uint32_t blocksPerRow,
+        uint32_t rowBytes,
+        const float* xF32,
+        float* yOut,
+        std::string& err) {
+        if (!initialized || !pso || weightHandle < 0 || static_cast<size_t>(weightHandle) >= weightBuffers.size()) return false;
+        if (!EnsureScratch(M, K, err)) return false;
+
+        const uint32_t q8Blocks = K / 32u;
 
         // Quantize input activations FP32 -> Q8_0 on CPU (tiny vector: K floats)
-        for (uint32_t b = 0; b < blocksPerRow; ++b) {
+        for (uint32_t b = 0; b < q8Blocks; ++b) {
             const float* xp = xF32 + b * 32u;
             float amax = 0.0f;
             for (uint32_t j = 0; j < 32u; ++j) amax = std::max(amax, std::fabs(xp[j]));
@@ -261,14 +340,14 @@ public:
         void* mapped = nullptr;
         D3D12_RANGE rr{ 0, 0 };
         if (FAILED(xUploadBuf->Map(0, &rr, &mapped))) return false;
-        std::memcpy(mapped, q8Scratch.data(), static_cast<size_t>(blocksPerRow) * sizeof(RaxQ8ActBlock));
+        std::memcpy(mapped, q8Scratch.data(), static_cast<size_t>(q8Blocks) * sizeof(RaxQ8ActBlock));
         xUploadBuf->Unmap(0, nullptr);
 
         if (!ResetCmd(err)) return false;
 
         const uint32_t consts[4] = { M, K, blocksPerRow, rowBytes };
         cmdList->SetComputeRootSignature(rootSig.Get());
-        cmdList->SetPipelineState(psoQ4_0.Get());
+        cmdList->SetPipelineState(pso);
         cmdList->SetComputeRoot32BitConstants(0, 4, consts, 0);
         cmdList->SetComputeRootShaderResourceView(1, weightBuffers[static_cast<size_t>(weightHandle)]->GetGPUVirtualAddress());
         cmdList->SetComputeRootShaderResourceView(2, xUploadBuf->GetGPUVirtualAddress());
@@ -300,7 +379,6 @@ public:
         return true;
     }
 
-private:
     ComPtr<IDXGIFactory4> factory;
     ComPtr<IDXGIAdapter3> adapter;
     ComPtr<ID3D12Device> device;
@@ -313,6 +391,10 @@ private:
 
     ComPtr<ID3D12RootSignature> rootSig;
     ComPtr<ID3D12PipelineState> psoQ4_0;
+    ComPtr<ID3D12PipelineState> psoQ5_0;
+    ComPtr<ID3D12PipelineState> psoQ8_0;
+    ComPtr<ID3D12PipelineState> psoQ4_K;
+    ComPtr<ID3D12PipelineState> psoQ6_K;
     std::vector<ComPtr<ID3D12Resource>> weightBuffers;
 
     ComPtr<ID3D12Resource> xUploadBuf;

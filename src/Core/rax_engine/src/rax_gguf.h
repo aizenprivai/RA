@@ -75,13 +75,110 @@ inline uint16_t Fp32ToFp16(float f) {
     return static_cast<uint16_t>(sign | (static_cast<uint32_t>(exp) << 10) | (mant >> 13));
 }
 
+inline float Bf16ToFp32(uint16_t h) {
+    uint32_t bits = static_cast<uint32_t>(h) << 16;
+    float out = 0.0f;
+    std::memcpy(&out, &bits, sizeof(float));
+    return out;
+}
+
+inline void UnpackScaleMinK4(uint32_t j, const uint8_t* scales, uint8_t& sc, uint8_t& m) {
+    if (j < 4u) {
+        sc = scales[j] & 63u;
+        m = scales[j + 4u] & 63u;
+    } else {
+        sc = static_cast<uint8_t>((scales[j + 4u] & 0x0Fu) | ((scales[j - 4u] >> 6u) << 4u));
+        m = static_cast<uint8_t>((scales[j + 4u] >> 4u) | ((scales[j] >> 6u) << 4u));
+    }
+}
+
+inline void DequantizeQ5_0Block(const uint8_t* p, float* dst32) {
+    uint16_t dh = static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8);
+    float d = Fp16ToFp32(dh);
+    uint32_t qh = static_cast<uint32_t>(p[2]) |
+                  (static_cast<uint32_t>(p[3]) << 8) |
+                  (static_cast<uint32_t>(p[4]) << 16) |
+                  (static_cast<uint32_t>(p[5]) << 24);
+    const uint8_t* qs = p + 6;
+    for (uint32_t j = 0; j < 16u; ++j) {
+        int q0 = static_cast<int>((qs[j] & 0x0Fu) | (((qh >> j) & 1u) << 4u)) - 16;
+        int q1 = static_cast<int>((qs[j] >> 4u) | (((qh >> (j + 16u)) & 1u) << 4u)) - 16;
+        dst32[j] = d * static_cast<float>(q0);
+        dst32[16u + j] = d * static_cast<float>(q1);
+    }
+}
+
+inline void DequantizeQ8_0Block(const uint8_t* p, float* dst32) {
+    uint16_t dh = static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8);
+    float d = Fp16ToFp32(dh);
+    const int8_t* qs = reinterpret_cast<const int8_t*>(p + 2);
+    for (uint32_t j = 0; j < 32u; ++j) {
+        dst32[j] = d * static_cast<float>(qs[j]);
+    }
+}
+
+inline void DequantizeQ4KBlock(const uint8_t* p, float* dst256) {
+    uint16_t dh = static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8);
+    uint16_t dmh = static_cast<uint16_t>(p[2]) | (static_cast<uint16_t>(p[3]) << 8);
+    float d = Fp16ToFp32(dh);
+    float dmin = Fp16ToFp32(dmh);
+    const uint8_t* scales = p + 4;
+    const uint8_t* qs = p + 16;
+
+    for (uint32_t g = 0; g < 4u; ++g) {
+        uint8_t sc0 = 0, m0 = 0, sc1 = 0, m1 = 0;
+        UnpackScaleMinK4(2u * g, scales, sc0, m0);
+        UnpackScaleMinK4(2u * g + 1u, scales, sc1, m1);
+        float d0 = d * static_cast<float>(sc0);
+        float min0 = dmin * static_cast<float>(m0);
+        float d1 = d * static_cast<float>(sc1);
+        float min1 = dmin * static_cast<float>(m1);
+        const uint8_t* qg = qs + g * 32u;
+        float* y0 = dst256 + g * 64u;
+        float* y1 = y0 + 32u;
+        for (uint32_t l = 0; l < 32u; ++l) {
+            y0[l] = d0 * static_cast<float>(qg[l] & 0x0Fu) - min0;
+            y1[l] = d1 * static_cast<float>((qg[l] >> 4u) & 0x0Fu) - min1;
+        }
+    }
+}
+
+inline void DequantizeQ6KBlock(const uint8_t* p, float* dst256) {
+    const uint8_t* ql = p;
+    const uint8_t* qh = p + 128;
+    const int8_t* sc = reinterpret_cast<const int8_t*>(p + 192);
+    uint16_t dh = static_cast<uint16_t>(p[208]) | (static_cast<uint16_t>(p[209]) << 8);
+    float d = Fp16ToFp32(dh);
+
+    for (uint32_t h = 0; h < 2u; ++h) {
+        const uint8_t* qlh = ql + h * 64u;
+        const uint8_t* qhh = qh + h * 32u;
+        const int8_t* sch = sc + h * 8u;
+        float* yh = dst256 + h * 128u;
+        for (uint32_t l = 0; l < 32u; ++l) {
+            uint32_t is = l / 16u;
+            int q1 = static_cast<int>((qlh[l +  0u] & 0x0Fu) | (((qhh[l] >> 0u) & 3u) << 4u)) - 32;
+            int q2 = static_cast<int>((qlh[l + 32u] & 0x0Fu) | (((qhh[l] >> 2u) & 3u) << 4u)) - 32;
+            int q3 = static_cast<int>((qlh[l +  0u] >> 4u)   | (((qhh[l] >> 4u) & 3u) << 4u)) - 32;
+            int q4 = static_cast<int>((qlh[l + 32u] >> 4u)   | (((qhh[l] >> 6u) & 3u) << 4u)) - 32;
+            yh[l +  0u] = d * static_cast<float>(sch[is + 0u]) * static_cast<float>(q1);
+            yh[l + 32u] = d * static_cast<float>(sch[is + 2u]) * static_cast<float>(q2);
+            yh[l + 64u] = d * static_cast<float>(sch[is + 4u]) * static_cast<float>(q3);
+            yh[l + 96u] = d * static_cast<float>(sch[is + 6u]) * static_cast<float>(q4);
+        }
+    }
+}
+
 inline size_t TensorByteSize(GgmlType type, uint64_t nElems) {
     switch (type) {
         case GgmlType::F32: return static_cast<size_t>(nElems * 4ull);
         case GgmlType::F16:
         case GgmlType::BF16: return static_cast<size_t>(nElems * 2ull);
         case GgmlType::Q4_0: return static_cast<size_t>((nElems / 32ull) * 18ull);
+        case GgmlType::Q5_0: return static_cast<size_t>((nElems / 32ull) * 22ull);
         case GgmlType::Q8_0: return static_cast<size_t>((nElems / 32ull) * 34ull);
+        case GgmlType::Q4_K: return static_cast<size_t>((nElems / 256ull) * 144ull);
+        case GgmlType::Q6_K: return static_cast<size_t>((nElems / 256ull) * 210ull);
         default: return 0;
     }
 }
@@ -113,8 +210,13 @@ struct GgufModelMeta {
     float ropeFreqBase = 10000.0f;
     int32_t bosTokenId = 1;
     int32_t eosTokenId = 2;
+    bool addBosToken = true;
+    bool addEosToken = false;
     std::vector<std::string> tokens;
     std::vector<float> tokenScores;
+    std::vector<std::string> merges;
+    std::vector<int32_t> tokenTypes;
+    std::string chatTemplate;
 };
 
 class GgufFile {
@@ -246,6 +348,11 @@ public:
             for (size_t i = 0; i < out.size(); ++i) out[i] = Fp16ToFp32(src[i]);
             return true;
         }
+        if (outInfo.type == GgmlType::BF16) {
+            const uint16_t* src = reinterpret_cast<const uint16_t*>(raw.data());
+            for (size_t i = 0; i < out.size(); ++i) out[i] = Bf16ToFp32(src[i]);
+            return true;
+        }
         if (outInfo.type == GgmlType::Q4_0) {
             const size_t nBlocks = static_cast<size_t>(outInfo.numElements / 32ull);
             for (size_t b = 0; b < nBlocks; ++b) {
@@ -261,16 +368,31 @@ public:
             }
             return true;
         }
+        if (outInfo.type == GgmlType::Q5_0) {
+            const size_t nBlocks = static_cast<size_t>(outInfo.numElements / 32ull);
+            for (size_t b = 0; b < nBlocks; ++b) {
+                DequantizeQ5_0Block(raw.data() + b * 22u, out.data() + b * 32u);
+            }
+            return true;
+        }
         if (outInfo.type == GgmlType::Q8_0) {
             const size_t nBlocks = static_cast<size_t>(outInfo.numElements / 32ull);
             for (size_t b = 0; b < nBlocks; ++b) {
-                const uint8_t* p = raw.data() + b * 34;
-                uint16_t dh = static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8);
-                float d = Fp16ToFp32(dh);
-                const int8_t* qs = reinterpret_cast<const int8_t*>(p + 2);
-                for (size_t j = 0; j < 32; ++j) {
-                    out[b * 32 + j] = d * static_cast<float>(qs[j]);
-                }
+                DequantizeQ8_0Block(raw.data() + b * 34u, out.data() + b * 32u);
+            }
+            return true;
+        }
+        if (outInfo.type == GgmlType::Q4_K) {
+            const size_t nBlocks = static_cast<size_t>(outInfo.numElements / 256ull);
+            for (size_t b = 0; b < nBlocks; ++b) {
+                DequantizeQ4KBlock(raw.data() + b * 144u, out.data() + b * 256u);
+            }
+            return true;
+        }
+        if (outInfo.type == GgmlType::Q6_K) {
+            const size_t nBlocks = static_cast<size_t>(outInfo.numElements / 256ull);
+            for (size_t b = 0; b < nBlocks; ++b) {
+                DequantizeQ6KBlock(raw.data() + b * 210u, out.data() + b * 256u);
             }
             return true;
         }
@@ -325,6 +447,7 @@ private:
             case 3: { int16_t v; if (!ReadPod(ifs, v)) return false; out = static_cast<uint64_t>(v); return true; }
             case 4: { uint32_t v; if (!ReadPod(ifs, v)) return false; out = v; return true; }
             case 5: { int32_t v; if (!ReadPod(ifs, v)) return false; out = static_cast<uint64_t>(v); return true; }
+            case 7: { uint8_t v; if (!ReadPod(ifs, v)) return false; out = v; return true; }
             case 10: { return ReadPod(ifs, out); }
             case 11: { int64_t v; if (!ReadPod(ifs, v)) return false; out = static_cast<uint64_t>(v); return true; }
             default: return SkipValue(ifs, vtype);
@@ -356,6 +479,31 @@ private:
         if (EndsWith(key, ".rope.freq_base")) return ReadF32Like(ifs, vtype, meta.ropeFreqBase);
         if (key == "tokenizer.ggml.bos_token_id") { uint64_t v = 1; if (!ReadU64Like(ifs, vtype, v)) return false; meta.bosTokenId = static_cast<int32_t>(v); return true; }
         if (key == "tokenizer.ggml.eos_token_id") { uint64_t v = 2; if (!ReadU64Like(ifs, vtype, v)) return false; meta.eosTokenId = static_cast<int32_t>(v); return true; }
+        if (key == "tokenizer.ggml.add_bos_token") { uint64_t v = 1; if (!ReadU64Like(ifs, vtype, v)) return false; meta.addBosToken = (v != 0); return true; }
+        if (key == "tokenizer.ggml.add_eos_token") { uint64_t v = 0; if (!ReadU64Like(ifs, vtype, v)) return false; meta.addEosToken = (v != 0); return true; }
+        if (key == "tokenizer.chat_template" && vtype == 8) return ReadString(ifs, meta.chatTemplate);
+
+        if (key == "tokenizer.ggml.merges" && vtype == 9) {
+            uint32_t et = 0; uint64_t cnt = 0;
+            if (!ReadPod(ifs, et) || !ReadPod(ifs, cnt) || et != 8) {
+                err = "Invalid tokenizer.ggml.merges array";
+                return false;
+            }
+            meta.merges.resize(static_cast<size_t>(cnt));
+            for (uint64_t i = 0; i < cnt; ++i) {
+                if (!ReadString(ifs, meta.merges[static_cast<size_t>(i)])) return false;
+            }
+            return true;
+        }
+        if (key == "tokenizer.ggml.token_type" && vtype == 9) {
+            uint32_t et = 0; uint64_t cnt = 0;
+            if (!ReadPod(ifs, et) || !ReadPod(ifs, cnt) || et != 5) {
+                err = "Invalid tokenizer.ggml.token_type array";
+                return false;
+            }
+            meta.tokenTypes.resize(static_cast<size_t>(cnt));
+            return ReadExact(ifs, meta.tokenTypes.data(), static_cast<size_t>(cnt) * sizeof(int32_t));
+        }
 
         if (key == "tokenizer.ggml.tokens" && vtype == 9) {
             uint32_t et = 0; uint64_t cnt = 0;

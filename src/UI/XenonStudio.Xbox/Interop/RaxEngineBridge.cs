@@ -42,6 +42,7 @@ namespace XenonStudio.Xbox.Interop
         public string ModelPath { get; set; } = string.Empty;
         public string ModelName { get; set; } = string.Empty;
         public string Architecture { get; set; } = string.Empty;
+        public string ChatFormat { get; set; } = "plain";
         public int Layers { get; set; }
         public int MaxCtx { get; set; }
         public bool GpuEnabled { get; set; }
@@ -67,7 +68,7 @@ namespace XenonStudio.Xbox.Interop
     /// <summary>
     /// Safe P/Invoke boundary to the RA-X native UWP AppContainer DLLs:
     /// <c>rax_probe.dll</c> (D3D12 capability &amp; kernel benchmark probe) and
-    /// <c>rax_engine.dll</c> (RA-X-2 GGUF v2/v3 transformer + D3D12 cs_6_4 DP4A runtime).
+    /// <c>rax_engine.dll</c> (RA-X-2.2 GGUF v2/v3 transformer + D3D12 cs_6_4 DP4A runtime).
     /// Degrades gracefully if either DLL is not packaged.
     /// </summary>
     public static class RaxEngineBridge
@@ -196,10 +197,11 @@ namespace XenonStudio.Xbox.Interop
             }
             st.Ok = JsonHelpers.GetBool(obj, "ok", false);
             st.Loaded = JsonHelpers.GetBool(obj, "loaded", false);
-            st.EngineVersion = JsonHelpers.GetString(obj, "engine_version", "RA-X-2.0");
+            st.EngineVersion = JsonHelpers.GetString(obj, "engine_version", "RA-X-2.2");
             st.ModelPath = JsonHelpers.GetString(obj, "model_path", string.Empty);
             st.ModelName = JsonHelpers.GetString(obj, "model_name", string.Empty);
             st.Architecture = JsonHelpers.GetString(obj, "architecture", string.Empty);
+            st.ChatFormat = JsonHelpers.GetString(obj, "chat_format", "plain");
             st.Layers = JsonHelpers.GetInt32(obj, "layers", 0);
             st.MaxCtx = JsonHelpers.GetInt32(obj, "max_ctx", 0);
             st.GpuEnabled = JsonHelpers.GetBool(obj, "gpu_enabled", false);

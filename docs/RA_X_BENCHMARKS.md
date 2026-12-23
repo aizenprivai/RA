@@ -39,14 +39,25 @@
 | Fused RMSNorm + Mul (`512×4096`) | **`14.575 GB/s`** (`rmsnorm_mul_parity_ok = true`) |
 | Fused SwiGLU (`2M elements`) | **`17.640 GB/s`** (`swiglu_parity_ok = true`) |
 
-### Run 2 — RA-X-2.0 End-to-End GGUF Transformer PoC Self-Test (`2026-12-23`, `rax_engine_cli.exe --self-test`)
+### Run 2 — RA-X-2.2 End-to-End GGUF Transformer Self-Test (`2026-12-23`, `rax_engine_cli.exe --self-test`)
 - **Environment**: Windows 11 x64 · Intel Pentium Gold 7505 (2C/4T) · **Intel(R) UHD Graphics** (Desktop ONLY, NOT Xbox Series S)
-- **Workload**: Spec-compliant synthetic GGUF v3 2-layer Llama/Qwen2 transformer (`dim=128`, `hidden=256`, `4 Q heads / 2 KV heads`, official 18-byte `Q4_0` weights + `F32` norms, 15 quantized weight matrices).
-- **Results**:
-  - **D3D12 GPU offload**: **`15/15`** `Q4_0` matrices placed in `DEFAULT` heaps, executed via `rax_gguf_q4_0_gemv_sm64.hlsl` (`cs_6_4` `dot4add_i8packed` + `f16tof32`).
-  - **CPU vs D3D12 GPU parity**: **`top1_match = true`** (`32 == 32`), `max_logit_diff = 0.1218` (expected Q8_0 activation quantization delta vs FP32 CPU reference).
-  - **UWP AppContainer PE Hygiene (`rax_engine.dll`, 128 KB)**: Verified via `dumpbin /dependents` — strictly UWP Store CRT (`MSVCP140_APP.dll`, `VCRUNTIME140_APP.dll`, `d3d12.dll`, `dxgi.dll`, `api-ms-win-*`), zero desktop `KERNEL32.dll`.
-  - **Honest Note**: Real pretrained 1B–3B GGUF models (e.g. Qwen2.5-Coder-1.5B, LFM2.5-1.2B Q4_0) have not yet been benchmarked on physical Xbox Series S hardware (`Awaiting Xbox validation`).
+- **Workload**: Spec-compliant synthetic GGUF v3 2-layer Qwen2-style transformer (`dim=256`, `hidden=512`, `4 Q heads / 2 KV heads`) mixing **all 5 quantized kernels** across 15 offloaded weight matrices: `Q4_0` (18 B/32), `Q5_0` (22 B/32), `Q8_0` (34 B/32), `Q4_K` (144 B/256), `Q6_K` (210 B/256), plus `F32` norms/biases, tied `token_embd` + LM head, Qwen2 attention biases, and NeoX split-half RoPE.
+- **Results** (`docs/RA_X_BENCHMARKS.md` source: `build_rax_engine.ps1 -RunSelfTest`):
+  - **D3D12 GPU offload**: **`15/15`** matrices placed in `DEFAULT` heaps; `kernels_parity_checked = 15`, `kernel_max_exact_err = 0.000002`.
+  - **Per-kernel exact DP4A parity** (Q8-quantized activation reference): `q4_0_exact_err = 0.000000`, `q5_0_exact_err = 0.000001`, `q8_0_exact_err = 0.000000`, `q4_k_exact_err = 0.000002`, `q6_k_exact_err = 0.000002`.
+  - **CPU (Q8 activation ref) vs D3D12 GPU**: **`q8_top1_match = true`** (`50 == 50`), `max_q8_logit_diff = 0.000001`.
+  - **End-to-end generation**: `tokens_generated = 16`, `text_identical = true`; CPU `418.77 tok/s` vs D3D12 GPU `399.73 tok/s` (synthetic tiny 2-layer model, dominated by per-token dispatch/sync latency).
+  - **UWP AppContainer PE Hygiene (`rax_engine.dll`, ~195 KB)**: verified via `dumpbin /dependents` — strictly UWP Store CRT (`MSVCP140_APP.dll`, `VCRUNTIME140_APP.dll`, `d3d12.dll`, `dxgi.dll`, `api-ms-win-*`), zero desktop `KERNEL32.dll`.
 
-### Run 3 — Xbox Series S Developer Mode (`Pending`)
-- **Status**: **Awaiting Xbox validation** — deploy CI MSIX containing `rax_probe.dll` and inspect `Console & Build → Diagnostics` (`--- rax_probe.dll (RA-X-0) ---`) on physical Xbox Series S hardware (verify both App Mode and Game Mode budgets, `DEFAULT` vs `UPLOAD` UMA ratio, SM 6.4+ DP4A parity, and Q4_0 GEMV bandwidth against the `xllama` 143 GB/s reference ceiling).
+### Run 3 — Real Pretrained GGUF Validation on Desktop (`2026-12-23`, `rax_engine_cli.exe`, `RA-X-2.2`)
+- **Environment**: Windows 11 x64 · Intel Pentium Gold 7505 (2C/4T) · **Intel(R) UHD Graphics** (Desktop ONLY, NOT Xbox Series S)
+- **Model**: `Qwen2.5-0.5B-Instruct-Q4_K_M.gguf` (`397,808,192` bytes / `379.4 MiB`, downloaded from Hugging Face `bartowski/Qwen2.5-0.5B-Instruct-GGUF` for local validation; not committed to the repo).
+- **Real tensor inventory**: 24 layers · `dim=896` · `hidden=4864` · 14 Q heads / 2 KV heads · vocab `151,936` · `Q8_0` ×13 (`token_embd` + 12 `attn_v`), `Q5_0` ×132, `Q6_K` ×12, `Q4_K` ×12, `F32` ×121; GPT-2 byte-level BPE merges (`151,387`) + ChatML template + EOS `151645` (`<|im_end|>`) + `add_bos_token = 0`.
+- **Prompt** (auto-wrapped in ChatML by RA-X-2.2): `"What is RA-X in one sentence?"`, `max_tokens=64`, `temperature=0.2`.
+- **Observed output**:
+  > `RA-X is a specific type of artificial intelligence model, which stands for "Reinforcement Learning with X components."`
+- **Observed throughput (single desktop run)**: `prefill 12.0 tok/s` · `decode 10.7 tok/s` · `chatml` · `D3D12 DP4A`.
+- **Honest note**: The answer is a fluent generic model response (not a claim of factual accuracy about RA-X). This is a **desktop Intel UHD** measurement only; no Xbox Series S runtime measurement exists yet.
+
+### Run 4 — Xbox Series S Developer Mode (`Pending`)
+- **Status**: **Awaiting Xbox validation** — deploy CI MSIX containing `rax_probe.dll` and `rax_engine.dll` and inspect `Console & Build → Diagnostics` on physical Xbox Series S hardware (verify both App Mode and Game Mode budgets, `DEFAULT` vs `UPLOAD` UMA ratio, SM 6.4+ DP4A parity for Q4_0/Q5_0/Q8_0/Q4_K/Q6_K, real GGUF throughput, and Q4_0 GEMV bandwidth against the `xllama` 143 GB/s reference ceiling).

@@ -3,6 +3,19 @@
 All notable changes to **RA** (formerly *XENON Studio*) are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added — RA-X-2.2 Real GGUF Readiness (Desktop-Validated, Xbox validation pending)
+- Added official GGUF **Q5_0** (22 B/32) and **Q8_0** (34 B/32) DP4A GEMV shaders (`rax_gguf_q5_0_gemv_sm64.hlsl`, `rax_gguf_q8_0_gemv_sm64.hlsl`) with aligned-load helpers and D3D12 PSO/offload dispatch.
+- Added Q5_0/Q8_0 dequantization, CPU/GPU MatVec, activation-simulation and self-test parity coverage; total **5 quantized kernels** (`Q4_0`, `Q5_0`, `Q8_0`, `Q4_K`, `Q6_K`) across 15/15 synthetic matrices (`kernel_max_exact_err = 0.000002`).
+- Replaced greedy tokenization with byte-level GPT-2 **BPE merges** (`tokenizer.ggml.merges` ranks), special-token matching, tokenizer `add_bos_token` handling, and UTF-8-safe streaming decode.
+- Added **ChatML** auto-detection (`chat_format` in engine status) and ChatML prompt formatting in `RaxLocalProvider` / CLI; EOS (`<|im_end|>`) stops generation cleanly.
+- Validated on Desktop with real `Qwen2.5-0.5B-Instruct-Q4_K_M.gguf` (24 layers, dim 896, vocab 151,936, mixed Q8_0/Q5_0/Q6_K/Q4_K): coherent completion at `prefill 12.0 tok/s`, `decode 10.7 tok/s` on Intel UHD (`docs/RA_X_BENCHMARKS.md`, Desktop only — NOT Xbox Series S).
+
+### Added — RA-X-2.1 Hybrid Q4_K/Q6_K Support
+- Added Q4_K and Q6_K DP4A shaders + backend dispatch, Qwen2 attention biases (`attn_q/k/v.bias`) and NeoX split-half RoPE, tied `token_embd` output GPU offload, and Qwen2 architecture metadata (context/heads/embedding) parsing.
+- Expanded synthetic self-test to hybrid Q4_K/Q6_K model with per-kernel exact parity checks.
+
 ## [0.4.0-alpha.1] — 2026-12-23
 
 ### Changed — PROJECT RA Complete Brand & Product Reinvention

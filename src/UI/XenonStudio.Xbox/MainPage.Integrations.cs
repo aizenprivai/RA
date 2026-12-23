@@ -231,7 +231,8 @@ namespace XenonStudio.Xbox
                     _settings.ActiveAiProvider = AiProviderIds.LocalRax;
                     await SettingsService.SaveAsync(_settings);
                     RaxHardwareSummaryText.Text = string.Format(
-                        "RA-X-2.0 CHARGÉ · {0} ({1}, {2} couches, {3:0.1} Mo) · {4}",
+                        "{0} CHARGÉ · {1} ({2}, {3} couches, {4:0.1} Mo) · {5}",
+                        st.EngineVersion,
                         st.ModelName,
                         st.Architecture,
                         st.Layers,

@@ -53,11 +53,12 @@ static std::string BuildStatusJsonLocked() {
     oss << std::fixed << std::setprecision(2);
     oss << "{"
         << "\"ok\":true,"
-        << "\"engine_version\":\"RA-X-2.0\","
+        << "\"engine_version\":\"RA-X-2.2\","
         << "\"loaded\":" << (g_engine.loaded ? "true" : "false") << ","
         << "\"model_path\":\"" << EscapeJson(g_engine.modelPath) << "\","
         << "\"model_name\":\"" << EscapeJson(g_engine.modelName) << "\","
         << "\"architecture\":\"" << EscapeJson(g_engine.architecture) << "\","
+        << "\"chat_format\":\"" << EscapeJson(g_engine.chatFormat) << "\","
         << "\"vocab_size\":" << g_engine.vocabSize << ","
         << "\"dim\":" << g_engine.dim << ","
         << "\"layers\":" << g_engine.nLayers << ","
@@ -93,9 +94,12 @@ static void WriteGgufStr(std::vector<uint8_t>& b, const std::string& s) {
 }
 
 static bool WriteSyntheticGgufModel(const std::string& outPath) {
+    // Hybrid Q4_K_M + Q5_0 + Q8_0 + Q4_0 Qwen2-style synthetic GGUF v3 model:
+    // Exercises Q4_0, Q5_0 (22 B/32), Q8_0 (34 B/32), Q4_K (144 B/256), Q6_K (210 B/256),
+    // Qwen2 attention biases, and NeoX split-half RoPE!
     const uint32_t vocab = 64;
-    const uint32_t dim = 128;
-    const uint32_t hidden = 256;
+    const uint32_t dim = 256;
+    const uint32_t hidden = 512;
     const uint32_t nLayers = 2;
     const uint32_t nHeads = 4;
     const uint32_t nKvHeads = 2;
@@ -116,18 +120,21 @@ static bool WriteSyntheticGgufModel(const std::string& outPath) {
     };
     std::vector<TensorEntry> tensors;
 
-    auto addNorm = [&](const std::string& name) {
+    auto addVecF32 = [&](const std::string& name, uint32_t len, float baseVal, float jitter) {
         TensorEntry t;
         t.name = name;
-        t.dims = { dim };
+        t.dims = { len };
         t.type = rax::GgmlType::F32;
-        t.data.resize(dim * sizeof(float));
+        t.data.resize(len * sizeof(float));
         float* fp = reinterpret_cast<float*>(t.data.data());
-        for (uint32_t i = 0; i < dim; ++i) fp[i] = 1.0f;
+        for (uint32_t i = 0; i < len; ++i) {
+            float j = jitter * (static_cast<float>(static_cast<int>(nextR() & 15u) - 8) / 8.0f);
+            fp[i] = baseVal + j;
+        }
         tensors.push_back(std::move(t));
     };
 
-    auto addQ4Mat = [&](const std::string& name, uint32_t rows, uint32_t cols) {
+    auto addQ4_0Mat = [&](const std::string& name, uint32_t rows, uint32_t cols) {
         TensorEntry t;
         t.name = name;
         t.dims = { cols, rows };
@@ -136,7 +143,7 @@ static bool WriteSyntheticGgufModel(const std::string& outPath) {
         t.data.resize(static_cast<size_t>(nb) * 18u);
         for (uint32_t b = 0; b < nb; ++b) {
             uint8_t* p = &t.data[static_cast<size_t>(b) * 18u];
-            uint16_t dh = rax::Fp32ToFp16(0.02f + 0.004f * static_cast<float>(nextR() & 7u));
+            uint16_t dh = rax::Fp32ToFp16(0.004f + 0.0006f * static_cast<float>(nextR() & 7u));
             p[0] = static_cast<uint8_t>(dh & 0xFFu);
             p[1] = static_cast<uint8_t>((dh >> 8) & 0xFFu);
             for (int j = 0; j < 16; ++j) p[2 + j] = static_cast<uint8_t>(nextR() & 0xFFu);
@@ -144,20 +151,112 @@ static bool WriteSyntheticGgufModel(const std::string& outPath) {
         tensors.push_back(std::move(t));
     };
 
-    addQ4Mat("token_embd.weight", vocab, dim);
+    auto addQ5_0Mat = [&](const std::string& name, uint32_t rows, uint32_t cols) {
+        TensorEntry t;
+        t.name = name;
+        t.dims = { cols, rows };
+        t.type = rax::GgmlType::Q5_0;
+        const uint32_t nb = (rows * cols) / 32u;
+        t.data.resize(static_cast<size_t>(nb) * 22u);
+        for (uint32_t b = 0; b < nb; ++b) {
+            uint8_t* p = &t.data[static_cast<size_t>(b) * 22u];
+            uint16_t dh = rax::Fp32ToFp16(0.0035f + 0.0005f * static_cast<float>(nextR() & 7u));
+            p[0] = static_cast<uint8_t>(dh & 0xFFu);
+            p[1] = static_cast<uint8_t>((dh >> 8) & 0xFFu);
+            uint32_t qh = nextR();
+            p[2] = static_cast<uint8_t>(qh & 0xFFu);
+            p[3] = static_cast<uint8_t>((qh >> 8) & 0xFFu);
+            p[4] = static_cast<uint8_t>((qh >> 16) & 0xFFu);
+            p[5] = static_cast<uint8_t>((qh >> 24) & 0xFFu);
+            for (int j = 0; j < 16; ++j) p[6 + j] = static_cast<uint8_t>(nextR() & 0xFFu);
+        }
+        tensors.push_back(std::move(t));
+    };
+
+    auto addQ8_0Mat = [&](const std::string& name, uint32_t rows, uint32_t cols) {
+        TensorEntry t;
+        t.name = name;
+        t.dims = { cols, rows };
+        t.type = rax::GgmlType::Q8_0;
+        const uint32_t nb = (rows * cols) / 32u;
+        t.data.resize(static_cast<size_t>(nb) * 34u);
+        for (uint32_t b = 0; b < nb; ++b) {
+            uint8_t* p = &t.data[static_cast<size_t>(b) * 34u];
+            uint16_t dh = rax::Fp32ToFp16(0.00055f + 0.00008f * static_cast<float>(nextR() & 3u));
+            p[0] = static_cast<uint8_t>(dh & 0xFFu);
+            p[1] = static_cast<uint8_t>((dh >> 8) & 0xFFu);
+            for (int j = 0; j < 32; ++j) {
+                int8_t v = static_cast<int8_t>(static_cast<int>(nextR() % 201u) - 100);
+                p[2 + j] = static_cast<uint8_t>(v);
+            }
+        }
+        tensors.push_back(std::move(t));
+    };
+
+    auto addQ4_KMat = [&](const std::string& name, uint32_t rows, uint32_t cols) {
+        TensorEntry t;
+        t.name = name;
+        t.dims = { cols, rows };
+        t.type = rax::GgmlType::Q4_K;
+        const uint32_t nb = (rows * cols) / 256u;
+        t.data.resize(static_cast<size_t>(nb) * 144u);
+        for (uint32_t b = 0; b < nb; ++b) {
+            uint8_t* p = &t.data[static_cast<size_t>(b) * 144u];
+            uint16_t dh = rax::Fp32ToFp16(0.00015f + 0.00003f * static_cast<float>(nextR() & 3u));
+            uint16_t dmh = rax::Fp32ToFp16(0.0012f + 0.00025f * static_cast<float>(nextR() & 3u));
+            p[0] = static_cast<uint8_t>(dh & 0xFFu);
+            p[1] = static_cast<uint8_t>((dh >> 8) & 0xFFu);
+            p[2] = static_cast<uint8_t>(dmh & 0xFFu);
+            p[3] = static_cast<uint8_t>((dmh >> 8) & 0xFFu);
+            for (int j = 0; j < 12; ++j) p[4 + j] = static_cast<uint8_t>(nextR() & 0x3Fu);
+            for (int j = 0; j < 128; ++j) p[16 + j] = static_cast<uint8_t>(nextR() & 0xFFu);
+        }
+        tensors.push_back(std::move(t));
+    };
+
+    auto addQ6_KMat = [&](const std::string& name, uint32_t rows, uint32_t cols) {
+        TensorEntry t;
+        t.name = name;
+        t.dims = { cols, rows };
+        t.type = rax::GgmlType::Q6_K;
+        const uint32_t nb = (rows * cols) / 256u;
+        t.data.resize(static_cast<size_t>(nb) * 210u);
+        for (uint32_t b = 0; b < nb; ++b) {
+            uint8_t* p = &t.data[static_cast<size_t>(b) * 210u];
+            for (int j = 0; j < 128; ++j) p[j] = static_cast<uint8_t>(nextR() & 0xFFu);
+            for (int j = 0; j < 64; ++j) p[128 + j] = static_cast<uint8_t>(nextR() & 0xFFu);
+            for (int j = 0; j < 16; ++j) {
+                int8_t s = static_cast<int8_t>(static_cast<int>(nextR() % 15u) - 7);
+                p[192 + j] = static_cast<uint8_t>(s);
+            }
+            // Keep synthetic weights in a realistic ~0.05 std range so activations stay well-conditioned
+            float baseScale = (name == "token_embd.weight") ? 0.0012f : 0.0006f;
+            uint16_t dh = rax::Fp32ToFp16(baseScale + 0.00008f * static_cast<float>(nextR() & 3u));
+            p[208] = static_cast<uint8_t>(dh & 0xFFu);
+            p[209] = static_cast<uint8_t>((dh >> 8) & 0xFFu);
+        }
+        tensors.push_back(std::move(t));
+    };
+
+    // Tied embedding + LM head in Q8_0 (exact real Qwen2.5 0.5B pattern!)
+    addQ8_0Mat("token_embd.weight", vocab, dim);
     for (uint32_t l = 0; l < nLayers; ++l) {
         std::string p = "blk." + std::to_string(l) + ".";
-        addNorm(p + "attn_norm.weight");
-        addNorm(p + "ffn_norm.weight");
-        addQ4Mat(p + "attn_q.weight", dim, dim);
-        addQ4Mat(p + "attn_k.weight", kvDim, dim);
-        addQ4Mat(p + "attn_v.weight", kvDim, dim);
-        addQ4Mat(p + "attn_output.weight", dim, dim);
-        addQ4Mat(p + "ffn_gate.weight", hidden, dim);
-        addQ4Mat(p + "ffn_up.weight", hidden, dim);
-        addQ4Mat(p + "ffn_down.weight", dim, hidden);
+        addVecF32(p + "attn_norm.weight", dim, 1.0f, 0.0f);
+        addVecF32(p + "ffn_norm.weight", dim, 1.0f, 0.0f);
+        // Mix Q4_K, Q4_0, Q5_0, Q6_K, Q8_0 across layers + Qwen2 attention biases!
+        addQ4_KMat(p + "attn_q.weight", dim, dim);
+        addQ4_0Mat(p + "attn_k.weight", kvDim, dim);
+        addQ5_0Mat(p + "attn_v.weight", kvDim, dim);
+        addQ4_KMat(p + "attn_output.weight", dim, dim);
+        addVecF32(p + "attn_q.bias", dim, 0.0f, 0.02f);
+        addVecF32(p + "attn_k.bias", kvDim, 0.0f, 0.02f);
+        addVecF32(p + "attn_v.bias", kvDim, 0.0f, 0.02f);
+        addQ4_KMat(p + "ffn_gate.weight", hidden, dim);
+        addQ4_KMat(p + "ffn_up.weight", hidden, dim);
+        addQ6_KMat(p + "ffn_down.weight", dim, hidden);
     }
-    addNorm("output_norm.weight");
+    addVecF32("output_norm.weight", dim, 1.0f, 0.0f);
 
     // Assign 32-byte aligned offsets
     uint64_t curOff = 0;
@@ -182,15 +281,15 @@ static bool WriteSyntheticGgufModel(const std::string& outPath) {
         WriteGgufStr(header, k); WritePodU32(header, 6); WritePodF32(header, v);
     };
 
-    kvStr("general.architecture", "llama");
-    kvStr("general.name", "RA-X-Tiny-Q4_0-SelfTest");
-    kvU32("llama.context_length", 256);
-    kvU32("llama.embedding_length", dim);
-    kvU32("llama.block_count", nLayers);
-    kvU32("llama.feed_forward_length", hidden);
-    kvU32("llama.attention.head_count", nHeads);
-    kvU32("llama.attention.head_count_kv", nKvHeads);
-    kvF32("llama.attention.layer_norm_rms_epsilon", 1e-5f);
+    kvStr("general.architecture", "qwen2");
+    kvStr("general.name", "RA-X-Tiny-Qwen2-Q4K-Q6K-SelfTest");
+    kvU32("qwen2.context_length", 256);
+    kvU32("qwen2.embedding_length", dim);
+    kvU32("qwen2.block_count", nLayers);
+    kvU32("qwen2.feed_forward_length", hidden);
+    kvU32("qwen2.attention.head_count", nHeads);
+    kvU32("qwen2.attention.head_count_kv", nKvHeads);
+    kvF32("qwen2.attention.layer_norm_rms_epsilon", 1e-6f);
     kvU32("tokenizer.ggml.bos_token_id", 1);
 
     // 11th KV: tokenizer.ggml.tokens array
@@ -253,29 +352,166 @@ int main(int argc, char** argv) {
             return 1;
         }
 
-        // Verify CPU vs D3D12 GPU forward logit parity on multi-token prompt
+        // 1. Direct per-kernel numerical parity check: CPU FP32 vs D3D12 cs_6_4 DP4A on Q4_0, Q5_0, Q8_0, Q4_K, and Q6_K
+        auto checkMatParity = [&](const rax::RaxMatrix& cpuMat, const rax::RaxMatrix& gpuMat) -> double {
+            std::vector<float> xTest(cpuMat.cols);
+            for (uint32_t i = 0; i < cpuMat.cols; ++i) {
+                xTest[i] = std::sin(static_cast<float>(i) * 0.13f + 0.5f) * 1.5f;
+            }
+            std::vector<float> yCpu(cpuMat.rows, 0.0f), yGpu(gpuMat.rows, 0.0f);
+            std::string merr;
+            // Temporarily quantize-dequantize xTest the exact same way DP4A sees it to test exact bit-level shader math!
+            std::vector<float> xQ8Ref(cpuMat.cols);
+            for (uint32_t b = 0; b < cpuMat.cols / 32u; ++b) {
+                float amax = 0.0f;
+                for (uint32_t j = 0; j < 32u; ++j) amax = std::max(amax, std::fabs(xTest[b * 32u + j]));
+                float sc = (amax > 1e-8f) ? (amax / 127.0f) : 1.0f;
+                for (uint32_t j = 0; j < 32u; ++j) {
+                    int q = std::max(-127, std::min(127, static_cast<int>(std::lround(xTest[b * 32u + j] / sc))));
+                    xQ8Ref[b * 32u + j] = sc * static_cast<float>(q);
+                }
+            }
+            // CPU exact reference on Q8-equivalent input
+            if (cpuMat.type == rax::GgmlType::Q4_0) {
+                const uint32_t nb = cpuMat.cols / 32u;
+                for (uint32_t r = 0; r < cpuMat.rows; ++r) {
+                    const uint8_t* rp = cpuMat.raw.data() + static_cast<size_t>(r) * nb * 18u;
+                    float s = 0.0f;
+                    for (uint32_t b = 0; b < nb; ++b) {
+                        const uint8_t* p = rp + b * 18u;
+                        float d = rax::Fp16ToFp32(static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8));
+                        for (uint32_t j = 0; j < 16u; ++j) {
+                            s += d * static_cast<float>(static_cast<int>(p[2 + j] & 0x0Fu) - 8) * xQ8Ref[b * 32u + j];
+                            s += d * static_cast<float>(static_cast<int>((p[2 + j] >> 4) & 0x0Fu) - 8) * xQ8Ref[b * 32u + 16u + j];
+                        }
+                    }
+                    yCpu[r] = s;
+                }
+                gpuModel.gpu.MatVecQ4_0(gpuMat.gpuHandle, gpuMat.rows, gpuMat.cols, xTest.data(), yGpu.data(), merr);
+            } else if (cpuMat.type == rax::GgmlType::Q5_0) {
+                const uint32_t nb = cpuMat.cols / 32u;
+                float tmp[32];
+                for (uint32_t r = 0; r < cpuMat.rows; ++r) {
+                    const uint8_t* rp = cpuMat.raw.data() + static_cast<size_t>(r) * nb * 22u;
+                    float s = 0.0f;
+                    for (uint32_t b = 0; b < nb; ++b) {
+                        rax::DequantizeQ5_0Block(rp + b * 22u, tmp);
+                        for (uint32_t i = 0; i < 32u; ++i) s += tmp[i] * xQ8Ref[b * 32u + i];
+                    }
+                    yCpu[r] = s;
+                }
+                gpuModel.gpu.MatVecQ5_0(gpuMat.gpuHandle, gpuMat.rows, gpuMat.cols, xTest.data(), yGpu.data(), merr);
+            } else if (cpuMat.type == rax::GgmlType::Q8_0) {
+                const uint32_t nb = cpuMat.cols / 32u;
+                float tmp[32];
+                for (uint32_t r = 0; r < cpuMat.rows; ++r) {
+                    const uint8_t* rp = cpuMat.raw.data() + static_cast<size_t>(r) * nb * 34u;
+                    float s = 0.0f;
+                    for (uint32_t b = 0; b < nb; ++b) {
+                        rax::DequantizeQ8_0Block(rp + b * 34u, tmp);
+                        for (uint32_t i = 0; i < 32u; ++i) s += tmp[i] * xQ8Ref[b * 32u + i];
+                    }
+                    yCpu[r] = s;
+                }
+                gpuModel.gpu.MatVecQ8_0(gpuMat.gpuHandle, gpuMat.rows, gpuMat.cols, xTest.data(), yGpu.data(), merr);
+            } else if (cpuMat.type == rax::GgmlType::Q4_K) {
+                const uint32_t nb = cpuMat.cols / 256u;
+                float tmp[256];
+                for (uint32_t r = 0; r < cpuMat.rows; ++r) {
+                    const uint8_t* rp = cpuMat.raw.data() + static_cast<size_t>(r) * nb * 144u;
+                    float s = 0.0f;
+                    for (uint32_t b = 0; b < nb; ++b) {
+                        rax::DequantizeQ4KBlock(rp + b * 144u, tmp);
+                        for (uint32_t i = 0; i < 256u; ++i) s += tmp[i] * xQ8Ref[b * 256u + i];
+                    }
+                    yCpu[r] = s;
+                }
+                gpuModel.gpu.MatVecQ4_K(gpuMat.gpuHandle, gpuMat.rows, gpuMat.cols, xTest.data(), yGpu.data(), merr);
+            } else if (cpuMat.type == rax::GgmlType::Q6_K) {
+                const uint32_t nb = cpuMat.cols / 256u;
+                float tmp[256];
+                for (uint32_t r = 0; r < cpuMat.rows; ++r) {
+                    const uint8_t* rp = cpuMat.raw.data() + static_cast<size_t>(r) * nb * 210u;
+                    float s = 0.0f;
+                    for (uint32_t b = 0; b < nb; ++b) {
+                        rax::DequantizeQ6KBlock(rp + b * 210u, tmp);
+                        for (uint32_t i = 0; i < 256u; ++i) s += tmp[i] * xQ8Ref[b * 256u + i];
+                    }
+                    yCpu[r] = s;
+                }
+                gpuModel.gpu.MatVecQ6_K(gpuMat.gpuHandle, gpuMat.rows, gpuMat.cols, xTest.data(), yGpu.data(), merr);
+            }
+            double md = 0.0;
+            for (uint32_t r = 0; r < cpuMat.rows; ++r) {
+                md = std::max(md, std::fabs(static_cast<double>(yCpu[r]) - static_cast<double>(yGpu[r])));
+            }
+            return md;
+        };
+
+        double maxKernelExactErr = 0.0;
+        double q4_0ExactErr = 0.0, q5_0ExactErr = 0.0, q8_0ExactErr = 0.0, q4_kExactErr = 0.0, q6_kExactErr = 0.0;
+        int checkedMatrices = 0;
+        auto checkOffload = [&](const rax::RaxMatrix& cm, const rax::RaxMatrix& gm) {
+            if (gm.gpuHandle < 0) return;
+            if (cm.type != rax::GgmlType::Q4_0 && cm.type != rax::GgmlType::Q5_0 && cm.type != rax::GgmlType::Q8_0 &&
+                cm.type != rax::GgmlType::Q4_K && cm.type != rax::GgmlType::Q6_K) return;
+            double e = checkMatParity(cm, gm);
+            maxKernelExactErr = std::max(maxKernelExactErr, e);
+            if (cm.type == rax::GgmlType::Q4_0) q4_0ExactErr = std::max(q4_0ExactErr, e);
+            else if (cm.type == rax::GgmlType::Q5_0) q5_0ExactErr = std::max(q5_0ExactErr, e);
+            else if (cm.type == rax::GgmlType::Q8_0) q8_0ExactErr = std::max(q8_0ExactErr, e);
+            else if (cm.type == rax::GgmlType::Q4_K) q4_kExactErr = std::max(q4_kExactErr, e);
+            else q6_kExactErr = std::max(q6_kExactErr, e);
+            checkedMatrices++;
+        };
+        for (uint32_t l = 0; l < cpuModel.nLayers; ++l) {
+            const rax::RaxLayerWeights& cw = cpuModel.layers[l];
+            const rax::RaxLayerWeights& gw = gpuModel.layers[l];
+            checkOffload(cw.wq, gw.wq);
+            checkOffload(cw.wk, gw.wk);
+            checkOffload(cw.wv, gw.wv);
+            checkOffload(cw.wo, gw.wo);
+            checkOffload(cw.wGate, gw.wGate);
+            checkOffload(cw.wUp, gw.wUp);
+            checkOffload(cw.wDown, gw.wDown);
+        }
+        checkOffload(cpuModel.tokenEmbd, gpuModel.tokenEmbd);
+        checkOffload(cpuModel.outputWeight, gpuModel.outputWeight);
+        bool kernelExactOk = (checkedMatrices == gpuModel.gpuOffloadedMatrices) && (maxKernelExactErr < 1e-3);
+
+        // 2. End-to-end Q8-activation-simulated CPU reference vs D3D12 GPU forward parity
+        rax::RaxTransformer cpuQ8Model;
+        if (!cpuQ8Model.LoadFromGguf(tmpPath, 128, false, err)) {
+            std::printf("{\"ok\":false,\"error\":\"CPU Q8 reference load failed: %s\"}\n", EscapeJson(err).c_str());
+            return 1;
+        }
+        cpuQ8Model.simulateQ8Activations = true;
+
         std::vector<int32_t> promptIds = cpuModel.tokenizer.Encode("RA Xbox Series S", true);
         for (uint32_t pos = 0; pos < promptIds.size(); ++pos) {
             if (!cpuModel.ForwardToken(promptIds[pos], pos, err) ||
+                !cpuQ8Model.ForwardToken(promptIds[pos], pos, err) ||
                 !gpuModel.ForwardToken(promptIds[pos], pos, err)) {
                 std::printf("{\"ok\":false,\"error\":\"Forward failed: %s\"}\n", EscapeJson(err).c_str());
                 return 1;
             }
         }
 
-        double maxLogitDiff = 0.0;
+        double maxLogitDiffFp32 = 0.0;
+        double maxLogitDiffQ8 = 0.0;
         for (uint32_t i = 0; i < cpuModel.vocabSize; ++i) {
-            double d = std::fabs(static_cast<double>(cpuModel.logits[i]) - static_cast<double>(gpuModel.logits[i]));
-            if (d > maxLogitDiff) maxLogitDiff = d;
+            maxLogitDiffFp32 = std::max(maxLogitDiffFp32, std::fabs(static_cast<double>(cpuModel.logits[i]) - static_cast<double>(gpuModel.logits[i])));
+            maxLogitDiffQ8 = std::max(maxLogitDiffQ8, std::fabs(static_cast<double>(cpuQ8Model.logits[i]) - static_cast<double>(gpuModel.logits[i])));
         }
 
-        uint32_t rngC = 1, rngG = 1;
+        uint32_t rngC = 1, rngQ = 1, rngG = 1;
         int32_t topCpu = cpuModel.SampleToken(0.0f, rngC);
+        int32_t topCpuQ8 = cpuQ8Model.SampleToken(0.0f, rngQ);
         int32_t topGpu = gpuModel.SampleToken(0.0f, rngG);
-        bool top1Match = (topCpu == topGpu);
-        // Note: CPU uses FP32 activations x Q4_0 weights while D3D12 DP4A uses Q8_0 quantized activations x Q4_0 weights;
-        // small Q8 quantization delta (~1e-2) is mathematically expected and verified here.
-        bool parityOk = top1Match && (maxLogitDiff < 0.15);
+        bool q8Top1Match = (topCpuQ8 == topGpu);
+        // Hard gate: every offloaded matrix matches DP4A Q8 math (<1e-3), and the full Q8-equivalent
+        // CPU forward reproduces the GPU top-1 token with logits within 1e-3.
+        bool parityOk = kernelExactOk && q8Top1Match && (maxLogitDiffQ8 < 1e-3);
 
         std::string cpuText, gpuText;
         rax::RaxGenStats cpuStats, gpuStats;
@@ -283,17 +519,26 @@ int main(int argc, char** argv) {
         gpuModel.Generate("RA Xbox Series S", 16, 0.0f, [&](const std::string& p) { gpuText += p; return true; }, gpuStats, err);
 
         std::ostringstream oss;
-        oss << std::fixed << std::setprecision(4);
+        oss << std::fixed << std::setprecision(6);
         oss << "{"
             << "\"ok\":" << (parityOk ? "true" : "false") << ","
-            << "\"engine_version\":\"RA-X-2.0\","
-            << "\"test\":\"synthetic_2layer_q4_0_gguf_cpu_vs_d3d12\","
+            << "\"engine_version\":\"RA-X-2.2\","
+            << "\"test\":\"synthetic_2layer_qwen2_hybrid_q4_0_q5_0_q8_0_q4_k_q6_k_cpu_vs_d3d12\","
             << "\"gpu_adapter\":\"" << EscapeJson(gpuModel.gpu.adapterName) << "\","
             << "\"gpu_offloaded_matrices\":" << gpuModel.gpuOffloadedMatrices << ","
-            << "\"top1_cpu\":" << topCpu << ","
+            << "\"kernels_parity_checked\":" << checkedMatrices << ","
+            << "\"kernel_max_exact_err\":" << maxKernelExactErr << ","
+            << "\"q4_0_exact_err\":" << q4_0ExactErr << ","
+            << "\"q5_0_exact_err\":" << q5_0ExactErr << ","
+            << "\"q8_0_exact_err\":" << q8_0ExactErr << ","
+            << "\"q4_k_exact_err\":" << q4_kExactErr << ","
+            << "\"q6_k_exact_err\":" << q6_kExactErr << ","
+            << "\"top1_cpu_q8_ref\":" << topCpuQ8 << ","
             << "\"top1_gpu\":" << topGpu << ","
-            << "\"top1_match\":" << (top1Match ? "true" : "false") << ","
-            << "\"max_logit_diff\":" << maxLogitDiff << ","
+            << "\"q8_top1_match\":" << (q8Top1Match ? "true" : "false") << ","
+            << "\"max_q8_logit_diff\":" << maxLogitDiffQ8 << ","
+            << "\"top1_cpu_fp32\":" << topCpu << ","
+            << "\"max_fp32_logit_diff\":" << std::setprecision(4) << maxLogitDiffFp32 << ","
             << "\"cpu_decode_tok_s\":" << std::setprecision(2) << cpuStats.decodeTokPerSec << ","
             << "\"gpu_decode_tok_s\":" << gpuStats.decodeTokPerSec << ","
             << "\"tokens_generated\":" << gpuStats.generatedTokens << ","
@@ -303,24 +548,44 @@ int main(int argc, char** argv) {
         return parityOk ? 0 : 2;
     }
 
-    // Run real GGUF inference from CLI: rax_engine_cli.exe <model.gguf> [prompt] [max_tokens]
+    // Run real GGUF inference from CLI: rax_engine_cli.exe <model.gguf> [prompt] [max_tokens] [--raw] [--temp T]
     std::string modelPath = argv[1];
-    std::string prompt = argc >= 3 ? argv[2] : "Hello";
-    int maxTok = argc >= 4 ? std::atoi(argv[3]) : 64;
+    std::string prompt;
+    int maxTok = 0;
+    float temperature = 0.7f;
+    bool rawPrompt = false;
+    for (int i = 2; i < argc; ++i) {
+        std::string a = argv[i];
+        if (a == "--raw") {
+            rawPrompt = true;
+        } else if (a == "--temp" && i + 1 < argc) {
+            temperature = static_cast<float>(std::atof(argv[++i]));
+        } else if (prompt.empty()) {
+            prompt = a;
+        } else if (maxTok == 0) {
+            maxTok = std::atoi(a.c_str());
+        }
+    }
+    if (prompt.empty()) prompt = "Hello";
+    if (maxTok <= 0) maxTok = 64;
     std::string err;
     rax::RaxTransformer model;
     if (!model.LoadFromGguf(modelPath, 2048, true, err)) {
         std::fprintf(stderr, "Load error: %s\n", err.c_str());
         return 1;
     }
+    if (!rawPrompt && model.chatFormat == "chatml") {
+        prompt = "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>\n"
+                 "<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n";
+    }
     rax::RaxGenStats stats;
-    model.Generate(prompt, maxTok, 0.7f, [](const std::string& piece) {
+    model.Generate(prompt, maxTok, temperature, [](const std::string& piece) {
         std::printf("%s", piece.c_str());
         std::fflush(stdout);
         return true;
     }, stats, err);
-    std::printf("\n[RA-X-2.0 | %s | prefill %.1f tok/s | decode %.1f tok/s]\n",
-        stats.gpuUsed ? "D3D12 DP4A" : "CPU", stats.prefillTokPerSec, stats.decodeTokPerSec);
+    std::printf("\n[RA-X-2.2 | %s | %s | prefill %.1f tok/s | decode %.1f tok/s]\n",
+        model.chatFormat.c_str(), stats.gpuUsed ? "D3D12 DP4A" : "CPU", stats.prefillTokPerSec, stats.decodeTokPerSec);
     return 0;
 }
 
