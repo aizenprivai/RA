@@ -50,6 +50,8 @@ python3 scripts/verify_repo.py
 git push origin main
 ./xbox pull
 ./xbox deploy
+./xbox validate --preflight-only
+./xbox validate --model ~/models/Qwen2.5-0.5B-Instruct-Q4_K_M.gguf
 ```
 
 ---
@@ -62,7 +64,7 @@ git push origin main
 | `v0.3.1.0` Xbox startup fix & live `boot_log.txt` proof | **Verified live** (`PID 6172`, `[BOOT 1..10]` in ~2.06 s) |
 | **Smoked Glass Observatory** design system (`#171C2C` / `#45465F` / `#B5FF00`) | Compiled locally — Awaiting Xbox validation |
 | Rust `xenon_core` v0.4.0 (11/11 self-tests, Release FFI `panic = "unwind"`, enforceable postures, GGUF v2/v3 admission inspector) | Compiled & Tested (30 unit + 7 integration) — CI pending |
-| **RA-X-2.2** native UWP AppContainer GGUF transformer engine (`rax_engine.dll` + `rax_probe.dll`, D3D12 `cs_6_4` DP4A Q4_0/Q5_0/Q8_0/Q4_K/Q6_K, byte-level BPE + ChatML, KV cache, live token streaming) | **Desktop-validated** (`Qwen2.5-0.5B-Instruct Q4_K_M` coherent output, 15/15 kernels parity) — **Awaiting physical Xbox Series S validation** |
+| **RA-X-2.2** native UWP AppContainer GGUF transformer engine (`rax_engine.dll` + `rax_probe.dll`, D3D12 `cs_6_4` DP4A Q4_0/Q5_0/Q8_0/Q4_K/Q6_K, byte-level BPE + ChatML, KV cache, live token streaming) | **Desktop-validated** (`Qwen2.5-0.5B-Instruct Q4_K_M` coherent output, 15/15 kernels parity); Xbox validation harness compiled (`RaxValidationService` + `./xbox validate`) — **Awaiting physical Xbox Series S validation** |
 | Unified AI Provider Router (`IAiProvider`, multi-turn Gemini + Local RA-X Observatory) | Compiled locally — Awaiting Xbox validation |
 | Chat Mode (minimal `+` composer, retry, failure-safe persistence, Cloud/Local switch, Artifact Sheet) | Compiled locally — Awaiting Xbox validation |
 | Modular Professional Mode (8 domains across 8 `MainPage.*.cs` partials) | Compiled locally — Awaiting Xbox validation |

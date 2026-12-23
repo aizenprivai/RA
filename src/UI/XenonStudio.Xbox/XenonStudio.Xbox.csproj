@@ -99,6 +99,7 @@
     <Compile Include="Services\LocalDiagnosticsService.cs" />
     <Compile Include="Services\PermissionGuardService.cs" />
     <Compile Include="Services\PortabilityService.cs" />
+    <Compile Include="Services\RaxValidationService.cs" />
     <Compile Include="Services\SecretsService.cs" />
     <Compile Include="Services\SettingsService.cs" />
     <Compile Include="Services\WorkspaceService.cs" />

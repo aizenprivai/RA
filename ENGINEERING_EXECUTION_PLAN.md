@@ -25,7 +25,7 @@ Every capability in this plan uses one of six non-interchangeable labels:
 
 ### 2.1 Development Environment Verified (Windows 11)
 - **Rust**: `rustc 1.100.0`, `cargo 1.100.0`, `rustfmt`, `clippy` (`stable-x86_64-pc-windows-msvc`) — `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` (24 unit + 5 integration) **PASS**.
-- **Visual Studio / MSBuild**: Visual Studio 2022 Build Tools `17.14.42`, MSBuild `17.14.60`, UWP XAML targets + `.NET Native` Framework 1.3 / Runtime 1.4, Windows SDK `10.0.26100.0` — local Debug x64 MSIX build (`TargetPlatformVersion=10.0.26100.0`, preserving `10.0.19041.0` csproj default for CI/Xbox) **PASS**.
+- **Visual Studio / MSBuild**: Visual Studio 2022 Build Tools `17.14.42`, MSBuild `17.14.60`, UWP XAML targets + `.NET Native` Framework 1.3 / Runtime 1.4, Windows SDK `10.0.26100.0` — local Debug x64 MSIX build (`TargetPlatformVersion=10.0.26100.0`, preserving `10.0.19041.0` csproj default for CI/Xbox) **PASS**; local unsigned Release x64 `.NET Native` MSIX build also **PASS** and packages `xenon_core.dll`, `rax_probe.dll`, and `rax_engine.dll` at root (CI signing still required for sideload).
 - **Static verification**: `python scripts/verify_repo.py` — **PASS** (0 errors; 40 FR/EN `.resw` keys, 7 PNG assets, 19 C# files wired in `.csproj`).
 - **Host hardware note**: Dev PC is Intel Pentium Gold 7505 (2C/4T) + Intel UHD Graphics. Any desktop RA-X benchmark results **must** be labeled `Desktop (Pentium Gold 7505 / Intel UHD)` and strictly separated from Xbox Series S (Zen 2 / RDNA 2 20 CU) measurements.
 
@@ -123,7 +123,7 @@ P1 (Core Correctness, Lifecycle, FFI Panic Safety, Enforceable Permissions)
 - **Verification**:
   - Rust: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (Debug + Release: 28 unit + 6 integration tests) — **PASS**.
   - Static: `python scripts/verify_repo.py` — **PASS (0 errors)**.
-  - UWP: Local MSBuild Debug x64 build (`TargetPlatformVersion=10.0.26100.0`) — **Compiled (0 errors)**.
+  - UWP: Local MSBuild Debug + Release x64 builds (`TargetPlatformVersion=10.0.26100.0`) — **Compiled (0 errors)**; Release MSIX verified to contain `xenon_core.dll`, `rax_probe.dll`, `rax_engine.dll`.
   - CI & Physical Xbox Series S testing — **Pending**.
 
 ### Phase P2 — Unified AI Provider Architecture & Multi-Turn Chat Reliability *(Compiled — Milestone 2 complete, CI & Xbox validation pending)*
@@ -150,6 +150,7 @@ P1 (Core Correctness, Lifecycle, FFI Panic Safety, Enforceable Permissions)
   - [x] Added Qwen2 attention biases + NeoX split-half RoPE, tied `token_embd` GPU offload, byte-level GPT-2 BPE merges tokenizer, special tokens, `add_bos_token`, ChatML auto-format (`chat_format`), and EOS stop handling.
   - [x] Desktop-validated on real `Qwen2.5-0.5B-Instruct-Q4_K_M.gguf` (`prefill 12.0 tok/s`, `decode 10.7 tok/s` on Intel UHD; coherent ChatML output; `docs/RA_X_BENCHMARKS.md`, Desktop only — NOT Xbox Series S).
   - [x] Wired live `LoadModel` / `UnloadModel` / `GenerateStream` + ChatML prompt formatting into `RaxEngineBridge.cs`, `RaxLocalProvider.cs`, `AIView` Observatory, and `.github/workflows/build-xbox-uwp.yml`.
+  - [x] Added startup-triggered `RaxValidationService` + `scripts/xbox_validate.py` (`./xbox validate`) to upload a real GGUF to `LocalState/models/`, run GPU generation on Xbox, enforce `device_is_xbox` / DP4A / GPU-offload / non-empty-output checks, and download `rax_validation_result.json`; stream telemetry now includes `prefill_ms`, `decode_ms`, `prefill_tok_s`, and `gpu_used`.
   - [ ] Benchmark real pretrained 1B–3B GGUF models on physical Xbox Series S against `llama.cpp` / `xllama` baseline, and add fused GPU attention/RMSNorm passes.
 - **Stage P4.4 (`RA-X-3` Local AI in RA)**: Model Library (`LocalFolder/models/`), resumable downloader with SHA-256 verification, memory admission gate (Game Mode ~5 GB / 3.8 GB GPU vs App Mode ~1 GB warning), load/unload lifecycle, streaming `RaxAiProvider`, offline chat & agent execution, live tok/s & memory monitor.
 - *Manifest note*: Adding `<rescap:Capability Name="expandedResources" />` for Xbox Game Mode memory unlocking will be tested carefully in CI and on Xbox Series S before making it default.

@@ -685,6 +685,55 @@ namespace XenonStudio.Xbox
             }
         }
 
+        private async Task RunPendingRaxValidationAsync()
+        {
+            try
+            {
+                string triggerPath = System.IO.Path.Combine(
+                    ApplicationData.Current.LocalFolder.Path,
+                    RaxValidationService.TriggerFileName);
+                if (!File.Exists(triggerPath)) return;
+
+                App.WriteBootLog("[RA-X VALIDATION] Startup trigger detected");
+                RaxValidationOutcome outcome = await RaxValidationService.TryRunPendingAsync(message =>
+                {
+                    if (_isUnloaded || Dispatcher == null || RaxHardwareSummaryText == null) return;
+                    var ignored = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                    {
+                        if (!_isUnloaded && RaxHardwareSummaryText != null)
+                        {
+                            RaxHardwareSummaryText.Text = Loc("Validation RA-X : ", "RA-X validation: ") + message;
+                        }
+                    });
+                });
+
+                if (outcome == null || _isUnloaded || Dispatcher == null) return;
+                await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                {
+                    if (_isUnloaded || RaxHardwareSummaryText == null) return;
+                    if (outcome.Passed)
+                    {
+                        RaxHardwareSummaryText.Text = string.Format(
+                            Loc("Validation Xbox RA-X RÉUSSIE · {0} · GPU {1} · prefill {2:0.1} tok/s · decode {3:0.1} tok/s",
+                                "Xbox RA-X validation PASSED · {0} · GPU {1} · prefill {2:0.1} tok/s · decode {3:0.1} tok/s"),
+                            outcome.ModelFileName,
+                            outcome.GpuUsed ? "OK" : "NO",
+                            outcome.PrefillTokPerSec,
+                            outcome.DecodeTokPerSec);
+                    }
+                    else
+                    {
+                        RaxHardwareSummaryText.Text = Loc("Validation Xbox RA-X ÉCHOUÉE : ", "Xbox RA-X validation FAILED: ") +
+                            (string.IsNullOrEmpty(outcome.Error) ? outcome.ModelFileName : outcome.Error);
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                await LocalDiagnosticsService.LogErrorAsync("RaxValidationService", ex.Message);
+            }
+        }
+
         private void ParseRustPassTotal(string summary)
         {
             if (string.IsNullOrEmpty(summary)) return;

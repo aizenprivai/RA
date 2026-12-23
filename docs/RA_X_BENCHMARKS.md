@@ -60,4 +60,5 @@
 - **Honest note**: The answer is a fluent generic model response (not a claim of factual accuracy about RA-X). This is a **desktop Intel UHD** measurement only; no Xbox Series S runtime measurement exists yet.
 
 ### Run 4 — Xbox Series S Developer Mode (`Pending`)
+- **Validation harness ready (`2026-12-23`)**: Local Release x64 `.NET Native` MSIX compiled (`TargetPlatformVersion=10.0.26100.0`) and verified to package `xenon_core.dll` (`777,728` B), `rax_probe.dll` (`93,696` B), and `rax_engine.dll` (`200,192` B). `RaxValidationService` + `scripts/xbox_validate.py` automate model upload, real GPU generation, and JSON evidence capture; prefill/decode ms and prefill tok/s are now streamed through `rax_engine.dll` and parsed by the C# bridge.
 - **Status**: **Awaiting Xbox validation** — deploy CI MSIX containing `rax_probe.dll` and `rax_engine.dll` and inspect `Console & Build → Diagnostics` on physical Xbox Series S hardware (verify both App Mode and Game Mode budgets, `DEFAULT` vs `UPLOAD` UMA ratio, SM 6.4+ DP4A parity for Q4_0/Q5_0/Q8_0/Q4_K/Q6_K, real GGUF throughput, and Q4_0 GEMV bandwidth against the `xllama` 143 GB/s reference ceiling).

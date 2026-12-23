@@ -60,6 +60,9 @@ namespace XenonStudio.Xbox.Interop
         public int PromptTokens { get; set; }
         public int GeneratedTokens { get; set; }
         public long ElapsedMs { get; set; }
+        public long PrefillMs { get; set; }
+        public long DecodeMs { get; set; }
+        public double PrefillTokPerSec { get; set; }
         public double DecodeTokPerSec { get; set; }
         public string Text { get; set; } = string.Empty;
         public string Error { get; set; } = string.Empty;
@@ -302,6 +305,9 @@ namespace XenonStudio.Xbox.Interop
                 res.PromptTokens = JsonHelpers.GetInt32(obj, "prompt_tokens", 0);
                 res.GeneratedTokens = JsonHelpers.GetInt32(obj, "generated_tokens", 0);
                 res.ElapsedMs = JsonHelpers.GetInt64(obj, "elapsed_ms", 0);
+                res.PrefillMs = JsonHelpers.GetInt64(obj, "prefill_ms", 0);
+                res.DecodeMs = JsonHelpers.GetInt64(obj, "decode_ms", 0);
+                res.PrefillTokPerSec = JsonHelpers.GetDouble(obj, "prefill_tok_s", 0.0);
                 res.DecodeTokPerSec = JsonHelpers.GetDouble(obj, "decode_tok_s", 0.0);
                 res.Text = JsonHelpers.GetString(obj, "text", string.Empty);
                 res.Error = JsonHelpers.GetString(obj, "error", string.Empty);

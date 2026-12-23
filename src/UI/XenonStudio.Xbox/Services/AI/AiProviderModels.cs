@@ -50,7 +50,11 @@ namespace XenonStudio.Xbox.Services.AI
         public long CandidatesTokenCount { get; set; }
         public long TotalTokenCount { get; set; }
         public long ElapsedMs { get; set; }
+        public long PrefillMs { get; set; }
+        public long DecodeMs { get; set; }
+        public double PrefillTokensPerSecond { get; set; }
         public double TokensPerSecond { get; set; }
+        public bool GpuUsed { get; set; }
         public string ErrorMessage { get; set; }
     }
 

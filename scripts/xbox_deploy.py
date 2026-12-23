@@ -150,7 +150,7 @@ def _encode_multipart(files: list[tuple[str, pathlib.Path]]) -> tuple[bytes, str
     return bytes(body), f"multipart/form-data; boundary={boundary}"
 
 
-def _request(
+def _request_raw(
     host_url: str,
     method: str,
     path: str,
@@ -159,7 +159,7 @@ def _request(
     content_type: str | None = None,
     extra_headers: dict[str, str] | None = None,
     timeout: float = 60.0,
-) -> tuple[int, str, str, list[str]]:
+) -> tuple[int, str, bytes, list[str]]:
     conn = _verify_and_connect(host_url, timeout=timeout)
     try:
         headers: dict[str, str] = {}
@@ -171,11 +171,60 @@ def _request(
             headers.update(extra_headers)
         conn.request(method, path, body=body, headers=headers)
         resp = conn.getresponse()
-        raw = resp.read().decode("utf-8", errors="replace")
+        raw = resp.read()
         cookies = resp.headers.get_all("Set-Cookie") or []
         return resp.status, resp.reason or "", raw, cookies
     finally:
         conn.close()
+
+
+def _request(
+    host_url: str,
+    method: str,
+    path: str,
+    auth_header: str | None,
+    body: bytes | None = None,
+    content_type: str | None = None,
+    extra_headers: dict[str, str] | None = None,
+    timeout: float = 60.0,
+) -> tuple[int, str, str, list[str]]:
+    status, reason, raw, cookies = _request_raw(
+        host_url,
+        method,
+        path,
+        auth_header,
+        body=body,
+        content_type=content_type,
+        extra_headers=extra_headers,
+        timeout=timeout,
+    )
+    return status, reason, raw.decode("utf-8", errors="replace"), cookies
+
+
+def _portal_path(segments: list[str] | str | None) -> str:
+    """Encode a LocalAppData sub-path in the Device Portal backslash convention.
+
+    Observed Xbox WDP values: root -> ``\\``, ``LocalState`` -> ``\\\\LocalState``,
+    ``LocalState\\models`` -> ``\\\\LocalState\\\\models``.
+    """
+    if isinstance(segments, str):
+        raw = segments.replace("/", "\\")
+        parts = [part for part in raw.split("\\") if part]
+    else:
+        parts = [str(part).strip("\\") for part in (segments or []) if str(part).strip("\\")]
+    if not parts:
+        return "\\"
+    return "\\\\" + "\\\\".join(parts)
+
+
+def _local_query(package_full_name: str, path_segments: list[str] | str | None, **extra: str) -> str:
+    params = {
+        "knownfolderid": "LocalAppData",
+        "packagefullname": package_full_name,
+        "path": _portal_path(path_segments),
+    }
+    params.update(extra)
+    return urllib.parse.urlencode(params)
 
 
 def _acquire_csrf_session(host_url: str, auth_header: str | None) -> dict[str, str]:
@@ -204,6 +253,315 @@ def _acquire_csrf_session(host_url: str, auth_header: str | None) -> dict[str, s
 def _resolve_host(cli_host: str | None) -> str:
     cfg = _load_json(CONFIG_FILE, {"host": DEFAULT_HOST})
     return (cli_host or cfg.get("host") or DEFAULT_HOST).rstrip("/")
+
+
+def _csrf(host_url: str, auth_header: str | None, csrf_headers: dict[str, str] | None) -> dict[str, str]:
+    return csrf_headers if csrf_headers is not None else _acquire_csrf_session(host_url, auth_header)
+
+
+def list_installed_packages(host_url: str, auth_header: str | None) -> list[dict]:
+    status, reason, body, _ = _request(
+        host_url, "GET", "/api/app/packagemanager/packages", auth_header, timeout=30.0
+    )
+    if status == 401:
+        raise RuntimeError("Authentication failed (HTTP 401). Check Device Portal credentials.")
+    if status != 200:
+        raise RuntimeError(f"Package list failed (HTTP {status} {reason}): {body.strip()}")
+    try:
+        data = json.loads(body)
+        return data.get("InstalledPackages", [])
+    except Exception as exc:
+        raise RuntimeError(f"Invalid package list JSON: {exc}") from exc
+
+
+def find_installed_package(
+    packages: list[dict], app_name: str = "XENONStudio.Xbox"
+) -> dict | None:
+    target = app_name.casefold()
+    exact = [p for p in packages if str(p.get("Name", "")).casefold() == target]
+    if exact:
+        return exact[0]
+    starts = [p for p in packages if str(p.get("Name", "")).casefold().startswith(target)]
+    return starts[0] if starts else None
+
+
+def deploy_package(
+    host_url: str,
+    auth_header: str | None,
+    package_path: pathlib.Path,
+    deps_dir: pathlib.Path | None = None,
+    csrf_headers: dict[str, str] | None = None,
+    progress=None,
+) -> str:
+    package_path = package_path.expanduser().resolve()
+    if not package_path.is_file():
+        raise FileNotFoundError(f"Package file not found: {package_path}")
+    files: list[tuple[str, pathlib.Path]] = [(package_path.name, package_path)]
+    if deps_dir is not None:
+        deps_path = deps_dir.expanduser().resolve()
+        if not deps_path.is_dir():
+            raise FileNotFoundError(f"Dependencies directory not found: {deps_path}")
+        for dep in sorted(deps_path.iterdir()):
+            if dep.is_file() and dep.suffix.lower() in (".appx", ".msix"):
+                files.append((dep.name, dep))
+
+    csrf = _csrf(host_url, auth_header, csrf_headers)
+    body, ctype = _encode_multipart(files)
+    query = urllib.parse.urlencode({"package": package_path.name})
+    status, reason, resp, _ = _request(
+        host_url,
+        "POST",
+        f"/api/app/packagemanager/package?{query}",
+        auth_header,
+        body=body,
+        content_type=ctype,
+        extra_headers=csrf,
+        timeout=900.0,
+    )
+    if progress:
+        progress(f"POST /api/app/packagemanager/package -> HTTP {status} {reason}".strip())
+    if status not in (200, 202, 204):
+        raise RuntimeError(f"Package upload failed (HTTP {status} {reason}): {resp.strip()}")
+
+    for attempt in range(1, 301):
+        st_code, st_reason, st_body, _ = _request(
+            host_url,
+            "GET",
+            "/api/app/packagemanager/state",
+            auth_header,
+            extra_headers=csrf,
+            timeout=30.0,
+        )
+        if st_code == 200:
+            return st_body
+        if st_code in (202, 204):
+            if progress and attempt % 5 == 1:
+                progress(f"Installing package... [{attempt}]")
+            time.sleep(1.0)
+            continue
+        raise RuntimeError(
+            f"Unexpected package state HTTP {st_code} {st_reason}: {st_body.strip()}"
+        )
+    raise RuntimeError("Timed out waiting for package installation state.")
+
+
+def launch_installed_package(
+    host_url: str,
+    auth_header: str | None,
+    package_full_name: str,
+    app_id: str = "App",
+    csrf_headers: dict[str, str] | None = None,
+) -> tuple[int, str, str]:
+    csrf = _csrf(host_url, auth_header, csrf_headers)
+    params = {
+        "appid": base64.b64encode(app_id.encode("utf-8")).decode("ascii"),
+        "package": base64.b64encode(package_full_name.encode("utf-8")).decode("ascii"),
+    }
+    status, reason, body, _ = _request(
+        host_url,
+        "POST",
+        f"/api/taskmanager/app?{urllib.parse.urlencode(params)}",
+        auth_header,
+        extra_headers=csrf,
+        timeout=30.0,
+    )
+    if status not in (200, 202, 204):
+        raise RuntimeError(f"Launch failed (HTTP {status} {reason}): {body.strip()}")
+    return status, reason, body
+
+
+def stop_installed_package(
+    host_url: str,
+    auth_header: str | None,
+    package_full_name: str,
+    csrf_headers: dict[str, str] | None = None,
+) -> tuple[int, str, str]:
+    csrf = _csrf(host_url, auth_header, csrf_headers)
+    query = urllib.parse.urlencode(
+        {
+            "package": base64.b64encode(package_full_name.encode("utf-8")).decode("ascii"),
+            "forcestop": "yes",
+        }
+    )
+    status, reason, body, _ = _request(
+        host_url,
+        "DELETE",
+        f"/api/taskmanager/app?{query}",
+        auth_header,
+        extra_headers=csrf,
+        timeout=30.0,
+    )
+    return status, reason, body
+
+
+def list_local_items(
+    host_url: str,
+    auth_header: str | None,
+    package_full_name: str,
+    path_segments: list[str] | str | None,
+) -> list[dict]:
+    query = _local_query(package_full_name, path_segments)
+    status, reason, body, _ = _request(
+        host_url,
+        "GET",
+        f"/api/filesystem/apps/files?{query}",
+        auth_header,
+        timeout=30.0,
+    )
+    if status == 401:
+        raise RuntimeError("Authentication failed (HTTP 401). Check Device Portal credentials.")
+    if status != 200:
+        raise RuntimeError(f"List files failed (HTTP {status} {reason}): {body.strip()}")
+    try:
+        return json.loads(body).get("Items", [])
+    except Exception as exc:
+        raise RuntimeError(f"Invalid filesystem listing JSON: {exc}") from exc
+
+
+def ensure_local_folder(
+    host_url: str,
+    auth_header: str | None,
+    package_full_name: str,
+    parent_segments: list[str],
+    folder_name: str,
+    csrf_headers: dict[str, str] | None = None,
+) -> bool:
+    items = list_local_items(host_url, auth_header, package_full_name, parent_segments)
+    for item in items:
+        name = str(item.get("Name", ""))
+        is_dir = (int(item.get("Type", 0)) & 0x10) != 0
+        if is_dir and name.casefold() == folder_name.casefold():
+            return False
+
+    csrf = _csrf(host_url, auth_header, csrf_headers)
+    query = urllib.parse.urlencode(
+        {
+            "knownfolderid": "LocalAppData",
+            "packagefullname": package_full_name,
+            "newfoldername": folder_name,
+            "path": _portal_path(parent_segments),
+        }
+    )
+    status, reason, body, _ = _request(
+        host_url,
+        "POST",
+        f"/api/filesystem/apps/folder?{query}",
+        auth_header,
+        extra_headers=csrf,
+        timeout=60.0,
+    )
+    if status in (200, 201, 204):
+        return True
+    if status == 409:
+        return False
+    raise RuntimeError(f"Create folder failed (HTTP {status} {reason}): {body.strip()}")
+
+
+def delete_local_file(
+    host_url: str,
+    auth_header: str | None,
+    package_full_name: str,
+    folder_segments: list[str],
+    filename: str,
+    csrf_headers: dict[str, str] | None = None,
+) -> int:
+    csrf = _csrf(host_url, auth_header, csrf_headers)
+    query = _local_query(package_full_name, folder_segments, filename=filename)
+    status, reason, body, _ = _request(
+        host_url,
+        "DELETE",
+        f"/api/filesystem/apps/file?{query}",
+        auth_header,
+        extra_headers=csrf,
+        timeout=30.0,
+    )
+    if status not in (200, 202, 204, 404):
+        raise RuntimeError(f"Delete file failed (HTTP {status} {reason}): {body.strip()}")
+    return status
+
+
+def download_local_file(
+    host_url: str,
+    auth_header: str | None,
+    package_full_name: str,
+    folder_segments: list[str],
+    filename: str,
+    timeout: float = 60.0,
+) -> bytes | None:
+    query = _local_query(package_full_name, folder_segments, filename=filename)
+    status, reason, raw, _ = _request_raw(
+        host_url,
+        "GET",
+        f"/api/filesystem/apps/file?{query}",
+        auth_header,
+        timeout=timeout,
+    )
+    if status == 404:
+        return None
+    if status != 200:
+        raise RuntimeError(
+            f"Download failed (HTTP {status} {reason}): {raw.decode('utf-8', errors='replace').strip()}"
+        )
+    return raw
+
+
+def upload_local_file(
+    host_url: str,
+    auth_header: str | None,
+    package_full_name: str,
+    folder_segments: list[str],
+    local_path: pathlib.Path,
+    remote_name: str | None = None,
+    csrf_headers: dict[str, str] | None = None,
+    timeout: float = 900.0,
+) -> tuple[int, str, str]:
+    local_path = local_path.expanduser().resolve()
+    if not local_path.is_file():
+        raise FileNotFoundError(f"Local upload file not found: {local_path}")
+    remote = (remote_name or local_path.name).replace("\\", "_").replace('"', "_")
+    remote = remote.replace("\r", "").replace("\n", "")
+    csrf = _csrf(host_url, auth_header, csrf_headers)
+    boundary = f"----XenonStudioUpload{uuid.uuid4().hex}"
+    part_header = (
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="file"; filename="{remote}"\r\n'
+        "Content-Type: application/octet-stream\r\n\r\n"
+    ).encode("utf-8")
+    footer = f"\r\n--{boundary}--\r\n".encode("utf-8")
+    total = len(part_header) + local_path.stat().st_size + len(footer)
+    query = _local_query(package_full_name, folder_segments, extract="false")
+    req_path = f"/api/filesystem/apps/file?{query}"
+    headers: dict[str, str] = {
+        "Content-Type": f"multipart/form-data; boundary={boundary}",
+        "Content-Length": str(total),
+    }
+    if auth_header:
+        headers["Authorization"] = auth_header
+    headers.update(csrf)
+
+    conn = _verify_and_connect(host_url, timeout=timeout)
+    try:
+        conn.putrequest("POST", req_path)
+        for key, value in headers.items():
+            conn.putheader(key, value)
+        conn.endheaders()
+        conn.send(part_header)
+        with local_path.open("rb") as fh:
+            while True:
+                chunk = fh.read(1024 * 1024)
+                if not chunk:
+                    break
+                conn.send(chunk)
+        conn.send(footer)
+        resp = conn.getresponse()
+        body = resp.read().decode("utf-8", errors="replace")
+        status = resp.status
+        reason = resp.reason or ""
+    finally:
+        conn.close()
+    if status not in (200, 201, 202, 204):
+        raise RuntimeError(f"Upload failed (HTTP {status} {reason}): {body.strip()}")
+    return status, reason, body
 
 
 def cmd_config(args: argparse.Namespace) -> int:
@@ -265,90 +623,50 @@ def cmd_apps(args: argparse.Namespace) -> int:
 def cmd_deploy(args: argparse.Namespace) -> int:
     host = _resolve_host(args.host)
     package_path = pathlib.Path(args.package).expanduser().resolve()
-    if not package_path.is_file():
-        print(f"Package file not found: {package_path}", file=sys.stderr)
-        return 1
-
-    files: list[tuple[str, pathlib.Path]] = [(package_path.name, package_path)]
-    if args.deps_dir:
-        deps_path = pathlib.Path(args.deps_dir).expanduser().resolve()
-        if not deps_path.is_dir():
-            print(f"Dependencies directory not found: {deps_path}", file=sys.stderr)
-            return 1
-        for dep in sorted(deps_path.iterdir()):
-            if dep.is_file() and dep.suffix.lower() in (".appx", ".msix"):
-                files.append((dep.name, dep))
-
+    deps_dir = pathlib.Path(args.deps_dir).expanduser().resolve() if args.deps_dir else None
     auth = _get_auth_header()
-    csrf_headers = _acquire_csrf_session(host, auth)
-
-    print(f"Uploading {len(files)} file(s) to {host}...")
-    body, ctype = _encode_multipart(files)
-    query = urllib.parse.urlencode({"package": package_path.name})
-    status, reason, resp, _ = _request(
+    print(f"Uploading package to {host}...")
+    result = deploy_package(
         host,
-        "POST",
-        f"/api/app/packagemanager/package?{query}",
         auth,
-        body=body,
-        content_type=ctype,
-        extra_headers=csrf_headers,
-        timeout=300.0,
+        package_path,
+        deps_dir,
+        progress=lambda msg: print(msg),
     )
-    print(f"POST /api/app/packagemanager/package -> HTTP {status} {reason}".rstrip())
-    if status not in (200, 202, 204):
-        print(resp, file=sys.stderr)
-        return 1
-
-    print("Polling installation status...")
-    for attempt in range(1, 61):
-        st_code, st_reason, st_body, _ = _request(
-            host, "GET", "/api/app/packagemanager/state", auth, extra_headers=csrf_headers
-        )
-        if st_code == 200:
-            print(f"Installation finished (attempt {attempt}): {st_body}")
-            return 0
-        if st_code == 204:
-            print(f"  [{attempt}/60] Installing...")
-            time.sleep(2.0)
-            continue
-        print(f"Unexpected state HTTP {st_code} {st_reason}: {st_body}", file=sys.stderr)
-        return 1
-
-    print("Timed out waiting for installation state.", file=sys.stderr)
-    return 1
+    print(f"Installation finished: {result}")
+    return 0
 
 
 def cmd_launch(args: argparse.Namespace) -> int:
     host = _resolve_host(args.host)
     auth = _get_auth_header()
     csrf_headers = _acquire_csrf_session(host, auth)
-    params = {"appid": base64.b64encode(args.appid.encode("utf-8")).decode("ascii")}
-    if args.package:
-        params["package"] = base64.b64encode(args.package.encode("utf-8")).decode("ascii")
-    query = urllib.parse.urlencode(params)
-    status, reason, body, _ = _request(
-        host, "POST", f"/api/taskmanager/app?{query}", auth, extra_headers=csrf_headers
+    app_id = args.appid
+    package_full_name = args.package
+    if not package_full_name:
+        packages = list_installed_packages(host, auth)
+        pkg = find_installed_package(packages, args.name)
+        if not pkg:
+            print(f"App not found on Xbox: {args.name}", file=sys.stderr)
+            return 1
+        package_full_name = pkg.get("PackageFullName", "")
+        if not app_id:
+            app_id = pkg.get("PackageRelativeId", "App")
+    if not app_id:
+        app_id = "App"
+    status, reason, body = launch_installed_package(
+        host, auth, package_full_name, app_id, csrf_headers=csrf_headers
     )
     print(f"POST /api/taskmanager/app -> HTTP {status} {reason} {body}".strip())
-    return 0 if status in (200, 204) else 1
+    return 0
 
 
 def cmd_stop(args: argparse.Namespace) -> int:
     host = _resolve_host(args.host)
     auth = _get_auth_header()
-    csrf_headers = _acquire_csrf_session(host, auth)
-    query = urllib.parse.urlencode(
-        {
-            "package": base64.b64encode(args.package.encode("utf-8")).decode("ascii"),
-            "forcestop": "yes",
-        }
-    )
-    status, reason, body, _ = _request(
-        host, "DELETE", f"/api/taskmanager/app?{query}", auth, extra_headers=csrf_headers
-    )
+    status, reason, body = stop_installed_package(host, auth, args.package)
     print(f"DELETE /api/taskmanager/app -> HTTP {status} {reason} {body}".strip())
-    return 0 if status in (200, 204) else 1
+    return 0 if status in (200, 202, 204) else 1
 
 
 def cmd_uninstall(args: argparse.Namespace) -> int:
@@ -403,8 +721,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_dep.set_defaults(func=cmd_deploy)
 
     p_launch = sub.add_parser("launch", help="Launch an installed app on Xbox")
-    p_launch.add_argument("--appid", required=True, help="Package Relative Application ID (e.g. App)")
+    p_launch.add_argument("--appid", help="Package Relative Application ID (default: App, or discovered with --name)")
     p_launch.add_argument("--package", help="Optional PackageFullName")
+    p_launch.add_argument("--name", default="XENONStudio.Xbox", help="Installed package Name to resolve when --package is omitted")
     p_launch.set_defaults(func=cmd_launch)
 
     p_stop = sub.add_parser("stop", help="Force-stop a running app on Xbox")

@@ -249,6 +249,7 @@ namespace XenonStudio.Xbox
                 await RunDiagnosticsAsync();
                 await RefreshTelemetryStripAsync();
                 App.WriteBootLog("[BOOT 9] Diagnostics ready");
+                _ = RunPendingRaxValidationAsync();
 
                 List<RecoveryDraftInfo> drafts = await WorkspaceService.ListRecoveryDraftsAsync();
                 if (drafts.Count > 0)

@@ -61,10 +61,13 @@ case "$cmd" in
     ;;
   launch)
     if [[ $# -lt 1 ]]; then
-      echo "Usage: ./xbox launch <PackageFullName>" >&2
-      exit 1
+      python3 "$DEPLOY_PY" launch
+    else
+      python3 "$DEPLOY_PY" launch --appid App --package "$1"
     fi
-    python3 "$DEPLOY_PY" launch --appid App --package "$1"
+    ;;
+  validate)
+    python3 "$SCRIPT_DIR/scripts/xbox_validate.py" "$@"
     ;;
   stop)
     if [[ $# -lt 1 ]]; then
@@ -89,7 +92,8 @@ XENON Studio — mobile CLI
   ./xbox apps          List installed apps
   ./xbox pull          Download latest CI build
   ./xbox deploy [dir]  Install MSIX + deps
-  ./xbox launch <pkg>  Launch installed app
+  ./xbox launch [pkg]  Launch installed app (auto-detects package if omitted)
+  ./xbox validate ...  Run real RA-X validation on Xbox
   ./xbox stop <pkg>      Stop running app
   ./xbox uninstall <pkg> Uninstall package
 EOF

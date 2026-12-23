@@ -239,7 +239,11 @@ namespace XenonStudio.Xbox.Services.AI
                     CandidatesTokenCount = gen.GeneratedTokens,
                     TotalTokenCount = gen.PromptTokens + gen.GeneratedTokens,
                     ElapsedMs = gen.ElapsedMs,
+                    PrefillMs = gen.PrefillMs,
+                    DecodeMs = gen.DecodeMs,
+                    PrefillTokensPerSecond = gen.PrefillTokPerSec,
                     TokensPerSecond = gen.DecodeTokPerSec,
+                    GpuUsed = gen.GpuUsed,
                     ErrorMessage = gen.Error ?? string.Empty
                 };
             }, ct);

@@ -11,6 +11,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Sem
 - Replaced greedy tokenization with byte-level GPT-2 **BPE merges** (`tokenizer.ggml.merges` ranks), special-token matching, tokenizer `add_bos_token` handling, and UTF-8-safe streaming decode.
 - Added **ChatML** auto-detection (`chat_format` in engine status) and ChatML prompt formatting in `RaxLocalProvider` / CLI; EOS (`<|im_end|>`) stops generation cleanly.
 - Validated on Desktop with real `Qwen2.5-0.5B-Instruct-Q4_K_M.gguf` (24 layers, dim 896, vocab 151,936, mixed Q8_0/Q5_0/Q6_K/Q4_K): coherent completion at `prefill 12.0 tok/s`, `decode 10.7 tok/s` on Intel UHD (`docs/RA_X_BENCHMARKS.md`, Desktop only — NOT Xbox Series S).
+- Added automated Xbox validation pipeline: startup `RaxValidationService` consumes `LocalState/run_rax_validation.json`, runs real GPU generation on a GGUF in `LocalState/models/`, and writes strict-checked `LocalState/rax_validation_result.json`; `scripts/xbox_validate.py` and `./xbox validate` handle preflight, deployment, streaming model upload, launch, polling, and evidence download.
+- Extended RA-X stream telemetry with `prefill_ms`, `decode_ms`, and `prefill_tok_s`, and surfaced `GpuUsed` plus prefill/decode timings through the bridge and `RaxLocalProvider`.
+- Extended `scripts/xbox_deploy.py` with raw/streaming HTTP, LocalAppData folder/file helpers, installed-package resolution, and deployment/launch/stop primitives (stdlib only).
+- Local Release x64 `.NET Native` MSIX build verified with `TargetPlatformVersion=10.0.26100.0`; package inspection confirmed `xenon_core.dll`, `rax_probe.dll`, and `rax_engine.dll` at package root (local package is unsigned; use the signed CI artifact for Device Portal deployment).
 
 ### Added — RA-X-2.1 Hybrid Q4_K/Q6_K Support
 - Added Q4_K and Q6_K DP4A shaders + backend dispatch, Qwen2 attention biases (`attn_q/k/v.bias`) and NeoX split-half RoPE, tied `token_embd` output GPU offload, and Qwen2 architecture metadata (context/heads/embedding) parsing.
