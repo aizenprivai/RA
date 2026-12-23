@@ -308,6 +308,24 @@ namespace XenonStudio.Xbox
             ChatEmptyHero.Visibility = hasMessages ? Visibility.Collapsed : Visibility.Visible;
             ActiveChatHeader.Visibility = hasMessages ? Visibility.Visible : Visibility.Collapsed;
             ConversationScroll.Visibility = hasMessages ? Visibility.Visible : Visibility.Collapsed;
+
+            // Gestalt Proximity + Fitts's Law: in empty state, group Hero + Composer tightly in the vertical center;
+            // once a conversation is active, dock the Composer cleanly to the bottom.
+            if (ChatFeedRow != null && ChatComposerRow != null && ChatComposerHost != null)
+            {
+                if (hasMessages)
+                {
+                    ChatFeedRow.Height = new GridLength(1, GridUnitType.Star);
+                    ChatComposerRow.Height = GridLength.Auto;
+                    ChatComposerHost.VerticalAlignment = VerticalAlignment.Bottom;
+                }
+                else
+                {
+                    ChatFeedRow.Height = new GridLength(1, GridUnitType.Star);
+                    ChatComposerRow.Height = new GridLength(1.15, GridUnitType.Star);
+                    ChatComposerHost.VerticalAlignment = VerticalAlignment.Top;
+                }
+            }
         }
 
         // ---- Unified Model Picker (Local RA-X First, Cloud API Below) ----
@@ -399,18 +417,27 @@ namespace XenonStudio.Xbox
                 RaxEngineStatus st = RaxEngineBridge.GetEngineStatus();
                 if (st.Ok && st.Loaded)
                 {
-                    ActiveBackendText.Text = st.GpuEnabled ? "LOCAL · GPU" : "LOCAL · CPU";
+                    if (st.GpuEnabled)
+                    {
+                        ActiveBackendText.Text = st.GpuCurrentUsageMb > 0
+                            ? string.Format("GPU · {0} Mo", st.GpuCurrentUsageMb)
+                            : "LOCAL · GPU";
+                    }
+                    else
+                    {
+                        ActiveBackendText.Text = Loc("CPU · chargé", "CPU · loaded");
+                    }
                     ActiveBackendText.Foreground = GetResourceBrush("RaVoltBrush");
                 }
                 else
                 {
-                    ActiveBackendText.Text = "LOCAL · RA-X";
+                    ActiveBackendText.Text = Loc("Non chargé (auto)", "Not loaded (auto)");
                     ActiveBackendText.Foreground = GetResourceBrush("RaTextSecondaryBrush");
                 }
             }
             else
             {
-                ActiveBackendText.Text = "CLOUD · GEMINI";
+                ActiveBackendText.Text = "Cloud · Gemini";
                 ActiveBackendText.Foreground = GetResourceBrush("RaInfoBrush");
             }
         }

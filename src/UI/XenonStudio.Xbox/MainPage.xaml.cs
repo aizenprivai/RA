@@ -72,6 +72,7 @@ namespace XenonStudio.Xbox
         private CancellationTokenSource _githubCts;
         private CancellationTokenSource _hfDownloadCts;
         private int _busyCount;
+        private int _toastSeq;
 
         public MainPage()
         {
@@ -304,8 +305,9 @@ namespace XenonStudio.Xbox
             if (AutonomyPillBtn != null)
             {
                 AutonomyPillBtn.Content = autonomous
-                    ? Loc("Autonome (tout autorisé)", "Autonomous (always allow)")
-                    : Loc("Permissions : Demander", "Permissions: Ask");
+                    ? Loc("Autonome (révoquer)", "Autonomous (revoke)")
+                    : Loc("Demander", "Ask");
+                AutonomyPillBtn.Opacity = autonomous ? 1.0 : 0.72;
                 AutonomyPillBtn.BorderBrush = autonomous ? volt : subtle;
                 AutonomyPillBtn.Foreground = autonomous ? volt : GetResourceBrush("RaTextSecondaryBrush");
             }
@@ -405,6 +407,52 @@ namespace XenonStudio.Xbox
             if (lineBrush != null && HorizonRibbon != null) HorizonRibbon.Background = lineBrush;
             Brush washBrush = GetResourceBrush(washKey);
             if (washBrush != null && HorizonAtmosphericWash != null) HorizonAtmosphericWash.Fill = washBrush;
+
+            // Visibility of System Status: surface non-trivial action feedback as a brief, color-independent toast
+            if (!string.IsNullOrWhiteSpace(text) && kind != "busy")
+            {
+                bool isMundaneReady = kind == "ready" &&
+                    (string.Equals(text, "Prêt", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(text, "Ready", StringComparison.OrdinalIgnoreCase));
+                if (!isMundaneReady)
+                {
+                    ShowStatusToast(kind, text, lineBrush);
+                }
+            }
+        }
+
+        private void ShowStatusToast(string kind, string text, Brush accentBrush)
+        {
+            if (StatusToastBanner == null || StatusToastText == null || StatusToastIcon == null) return;
+            string glyph = "●";
+            if (kind == "ok") glyph = "✓";
+            else if (kind == "warn") glyph = "⚠";
+            else if (kind == "error") glyph = "✕";
+
+            StatusToastIcon.Text = glyph;
+            if (accentBrush != null)
+            {
+                StatusToastIcon.Foreground = accentBrush;
+                StatusToastBanner.BorderBrush = accentBrush;
+            }
+            StatusToastText.Text = text;
+            StatusToastBanner.Visibility = Visibility.Visible;
+            CompositionEffects.AnimateEntrance(StatusToastBanner, _settings.ReducedMotion, -8f, 160);
+
+            int seq = ++_toastSeq;
+            int delayMs = kind == "error" ? 4500 : 3000;
+            var _ = DismissStatusToastAsync(seq, delayMs);
+        }
+
+        private async Task DismissStatusToastAsync(int seq, int delayMs)
+        {
+            try
+            {
+                await Task.Delay(delayMs);
+                if (_isUnloaded || _toastSeq != seq || StatusToastBanner == null) return;
+                StatusToastBanner.Visibility = Visibility.Collapsed;
+            }
+            catch { }
         }
 
         private static Brush GetResourceBrush(string key)
