@@ -1,159 +1,235 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Text;
-using System.Threading;
 using System.Threading.Tasks;
-using Windows.ApplicationModel.DataTransfer;
-using Windows.Storage;
 using Windows.System;
-using Windows.System.Profile;
 using Windows.UI;
 using Windows.UI.Core;
-using Windows.UI.Text;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
-using Windows.UI.Xaml.Documents;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
-using Windows.UI.Xaml.Shapes;
-using XenonStudio.Xbox.Interop;
 using XenonStudio.Xbox.Models;
 using XenonStudio.Xbox.Services;
-using XenonStudio.Xbox.Services.AI;
 
 namespace XenonStudio.Xbox
 {
     public sealed partial class MainPage : Page
     {
-        // ---- Pro Mode Navigation ----
+        // ---- Flat 3-Pillar Navigation (Chat · Terminal · Local AI + Settings) ----
 
-        private void OnNavClick(object sender, RoutedEventArgs e)
+        private void OnSelectPillarClick(object sender, RoutedEventArgs e)
         {
             Button btn = sender as Button;
-            if (btn != null && btn.Tag is string)
-            {
-                NavigateToSection((string)btn.Tag, true);
-            }
+            string pillar = btn != null ? (btn.Tag as string ?? "chat") : "chat";
+            SelectPillar(pillar, true);
         }
 
-        private FrameworkElement GetProViewElement(string section)
+        private void SelectPillar(string pillar, bool moveFocus)
         {
-            switch (section)
+            if (pillar != "chat" && pillar != "terminal" && pillar != "local_ai" && pillar != "settings")
             {
-                case "projects": return ProjectsView;
-                case "code": return CodeView;
-                case "terminal": return TerminalView;
-                case "agents": return AgentsView;
-                case "github": return GitHubView;
-                case "ai": return AIView;
-                case "console": return ConsoleView;
-                case "settings": return SettingsView;
-                default: return ProjectsView;
+                pillar = "chat";
             }
-        }
+            _activePillar = pillar;
+            _settings.ActiveSection = pillar;
 
-        private Button GetNavButton(string section)
-        {
-            switch (section)
-            {
-                case "projects": return NavProjectsBtn;
-                case "code": return NavCodeBtn;
-                case "terminal": return NavTerminalBtn;
-                case "agents": return NavAgentsBtn;
-                case "github": return NavGitHubBtn;
-                case "ai": return NavAIBtn;
-                case "console": return NavConsoleBtn;
-                case "settings": return NavSettingsBtn;
-                default: return NavProjectsBtn;
-            }
-        }
-
-        private void NavigateToSection(string section, bool moveFocus)
-        {
-            if (!ProSectionOrder.Contains(section)) section = "projects";
-            _activeSection = section;
-            _settings.ActiveSection = section;
-
-            for (int i = 0; i < ProSectionOrder.Length; i++)
-            {
-                FrameworkElement view = GetProViewElement(ProSectionOrder[i]);
-                if (view != null)
-                {
-                    view.Visibility = ProSectionOrder[i] == section ? Visibility.Visible : Visibility.Collapsed;
-                }
-            }
-
-            CompositionEffects.AnimateEntrance(GetProViewElement(section), _settings.ReducedMotion, 8f, 150);
+            ChatPillarView.Visibility = pillar == "chat" ? Visibility.Visible : Visibility.Collapsed;
+            TerminalPillarView.Visibility = pillar == "terminal" ? Visibility.Visible : Visibility.Collapsed;
+            LocalAiPillarView.Visibility = pillar == "local_ai" ? Visibility.Visible : Visibility.Collapsed;
+            SettingsPillarView.Visibility = pillar == "settings" ? Visibility.Visible : Visibility.Collapsed;
 
             Brush volt = GetResourceBrush("RaVoltBrush");
-            Brush voltTint = GetResourceBrush("RaVoltTintBrush");
-            Brush primary = GetResourceBrush("RaTextPrimaryBrush");
+            Brush voltInk = GetResourceBrush("RaVoltInkBrush");
             Brush secondary = GetResourceBrush("RaTextSecondaryBrush");
+            Brush subtle = GetResourceBrush("RaBorderSubtleBrush");
             Brush transparent = new SolidColorBrush(Colors.Transparent);
 
-            for (int i = 0; i < ProSectionOrder.Length; i++)
+            PillarChatBtn.Background = pillar == "chat" ? volt : transparent;
+            PillarChatBtn.Foreground = pillar == "chat" ? voltInk : secondary;
+
+            PillarTerminalBtn.Background = pillar == "terminal" ? volt : transparent;
+            PillarTerminalBtn.Foreground = pillar == "terminal" ? voltInk : secondary;
+
+            PillarLocalAiBtn.Background = pillar == "local_ai" ? volt : transparent;
+            PillarLocalAiBtn.Foreground = pillar == "local_ai" ? voltInk : secondary;
+
+            PillarSettingsBtn.BorderBrush = pillar == "settings" ? volt : subtle;
+            PillarSettingsBtn.Foreground = pillar == "settings" ? volt : secondary;
+
+            FrameworkElement activeView = pillar == "chat" ? (FrameworkElement)ChatPillarView
+                : (pillar == "terminal" ? (FrameworkElement)TerminalPillarView
+                : (pillar == "local_ai" ? (FrameworkElement)LocalAiPillarView : SettingsPillarView));
+            CompositionEffects.AnimateEntrance(activeView, _settings.ReducedMotion, 8f, 160);
+
+            if (pillar == "local_ai")
             {
-                Button b = GetNavButton(ProSectionOrder[i]);
-                bool active = ProSectionOrder[i] == section;
-                b.Background = active ? voltTint : transparent;
-                b.BorderBrush = active ? volt : transparent;
-                b.Foreground = active ? primary : secondary;
+                _ = RefreshLocalModelsAsync(false);
+            }
+            else if (pillar == "chat")
+            {
+                ApplyChatChromeLayout();
             }
 
             if (moveFocus)
             {
-                Button target = GetNavButton(section);
-                if (target != null) target.Focus(FocusState.Programmatic);
+                if (pillar == "chat") HomePromptBox.Focus(FocusState.Programmatic);
+                else if (pillar == "terminal") TerminalInputBox.Focus(FocusState.Programmatic);
+                else if (pillar == "local_ai") LocalLoadAndChatBtn.Focus(FocusState.Programmatic);
+                else LangFrBtn.Focus(FocusState.Programmatic);
             }
         }
 
-        // ---- Command Palette, Radial & Xbox Controller ----
-
-        private async void OnOpenPaletteClick(object sender, RoutedEventArgs e)
+        private void ApplyChatChromeLayout()
         {
-            await OpenPaletteAsync();
+            SessionsSidebar.Visibility = _sessionsSidebarOpen ? Visibility.Visible : Visibility.Collapsed;
+            SessionsCol.Width = _sessionsSidebarOpen ? new GridLength(264) : new GridLength(0);
+
+            RightDockPane.Visibility = _rightDockOpen ? Visibility.Visible : Visibility.Collapsed;
+            RightDockCol.Width = _rightDockOpen ? new GridLength(430) : new GridLength(0);
+
+            Brush volt = GetResourceBrush("RaVoltBrush");
+            Brush subtle = GetResourceBrush("RaBorderSubtleBrush");
+            Brush secondary = GetResourceBrush("RaTextSecondaryBrush");
+
+            SplitTerminalBtn.BorderBrush = (_rightDockOpen && _rightDockTab == "terminal") ? volt : subtle;
+            SplitTerminalBtn.Foreground = (_rightDockOpen && _rightDockTab == "terminal") ? volt : secondary;
+
+            DockTerminalView.Visibility = _rightDockTab == "terminal" ? Visibility.Visible : Visibility.Collapsed;
+            DockCodeViewer.Visibility = _rightDockTab == "code" ? Visibility.Visible : Visibility.Collapsed;
+
+            DockTabTerminalBtn.BorderBrush = _rightDockTab == "terminal" ? volt : subtle;
+            DockTabTerminalBtn.Foreground = _rightDockTab == "terminal" ? volt : secondary;
+            DockTabCodeBtn.BorderBrush = _rightDockTab == "code" ? volt : subtle;
+            DockTabCodeBtn.Foreground = _rightDockTab == "code" ? volt : secondary;
         }
 
-        private void OnOpenRadialClick(object sender, RoutedEventArgs e)
+        private async void OnToggleSplitTerminalClick(object sender, RoutedEventArgs e)
         {
-            OpenOverlay(RadialOverlay, RadialTopBtn, RadialCard);
+            if (_activePillar != "chat")
+            {
+                SelectPillar("chat", false);
+                _rightDockOpen = true;
+                _rightDockTab = "terminal";
+            }
+            else if (_rightDockOpen && _rightDockTab == "terminal")
+            {
+                _rightDockOpen = false;
+            }
+            else
+            {
+                _rightDockOpen = true;
+                _rightDockTab = "terminal";
+            }
+            _settings.SplitTerminalOpen = _rightDockOpen;
+            ApplyChatChromeLayout();
+            if (_rightDockOpen)
+            {
+                CompositionEffects.AnimateEntrance(RightDockPane, _settings.ReducedMotion, 8f, 150);
+                SplitTerminalInputBox.Focus(FocusState.Programmatic);
+            }
+            await SettingsService.SaveAsync(_settings);
+        }
+
+        private void OnToggleSessionsClick(object sender, RoutedEventArgs e)
+        {
+            if (_activePillar != "chat")
+            {
+                SelectPillar("chat", false);
+                _sessionsSidebarOpen = true;
+            }
+            else
+            {
+                _sessionsSidebarOpen = !_sessionsSidebarOpen;
+            }
+            ApplyChatChromeLayout();
+            if (_sessionsSidebarOpen)
+            {
+                CompositionEffects.AnimateEntrance(SessionsSidebar, _settings.ReducedMotion, 8f, 150);
+                SidebarNewSessionBtn.Focus(FocusState.Programmatic);
+            }
+        }
+
+        private void OnSelectDockTabClick(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            string tab = btn != null ? (btn.Tag as string ?? "terminal") : "terminal";
+            _rightDockTab = tab == "code" ? "code" : "terminal";
+            _rightDockOpen = true;
+            ApplyChatChromeLayout();
+        }
+
+        private async void OnCloseRightDockClick(object sender, RoutedEventArgs e)
+        {
+            _rightDockOpen = false;
+            _settings.SplitTerminalOpen = false;
+            ApplyChatChromeLayout();
+            await SettingsService.SaveAsync(_settings);
+        }
+
+        private void OnOpenCodeViewerClick(object sender, RoutedEventArgs e)
+        {
+            if (_activePillar != "chat") SelectPillar("chat", false);
+            _rightDockOpen = true;
+            _rightDockTab = "code";
+            ApplyChatChromeLayout();
+            CompositionEffects.AnimateEntrance(RightDockPane, _settings.ReducedMotion, 8f, 150);
+        }
+
+        // ---- Command Palette ([Y]), Radial Menu ([Menu]) & Project Picker ----
+
+        private void OnCloseOverlaysClick(object sender, RoutedEventArgs e)
+        {
+            CloseOverlays();
+        }
+
+        private void OpenOverlay(Grid overlay, Control firstFocus, UIElement animatedCard)
+        {
+            _overlayReturnFocus = FocusManager.GetFocusedElement() as Control;
+            PaletteOverlay.Visibility = Visibility.Collapsed;
+            RadialOverlay.Visibility = Visibility.Collapsed;
+            ProjectPickerOverlay.Visibility = Visibility.Collapsed;
+            overlay.Visibility = Visibility.Visible;
+            if (animatedCard != null) CompositionEffects.AnimateEntrance(animatedCard, _settings.ReducedMotion, 12f, 150);
+            if (firstFocus != null) firstFocus.Focus(FocusState.Programmatic);
+        }
+
+        private void CloseOverlays()
+        {
+            bool wasOpen = PaletteOverlay.Visibility == Visibility.Visible ||
+                           RadialOverlay.Visibility == Visibility.Visible ||
+                           ProjectPickerOverlay.Visibility == Visibility.Visible;
+            PaletteOverlay.Visibility = Visibility.Collapsed;
+            RadialOverlay.Visibility = Visibility.Collapsed;
+            ProjectPickerOverlay.Visibility = Visibility.Collapsed;
+            if (wasOpen && _overlayReturnFocus != null)
+            {
+                _overlayReturnFocus.Focus(FocusState.Programmatic);
+                _overlayReturnFocus = null;
+            }
         }
 
         private async Task OpenPaletteAsync()
         {
-            _overlayReturnFocus = FocusManager.GetFocusedElement() as Control;
-            RadialOverlay.Visibility = Visibility.Collapsed;
-            PaletteOverlay.Visibility = Visibility.Visible;
             await RebuildPaletteIndexAsync();
             PaletteSearchBox.Text = string.Empty;
             PaletteResultsList.ItemsSource = _paletteIndex;
-            CompositionEffects.AnimateEntrance(PaletteCard, _settings.ReducedMotion, 12f, 150);
-            PaletteSearchBox.Focus(FocusState.Programmatic);
+            OpenOverlay(PaletteOverlay, PaletteSearchBox, PaletteCard);
         }
 
         private async Task RebuildPaletteIndexAsync()
         {
             List<PaletteCommandItem> items = new List<PaletteCommandItem>
             {
-                new PaletteCommandItem { Id = "mode-chat", Category = "Mode", Title = Loc("Passer en Mode Chat", "Switch to Chat Mode"), Shortcut = "", Tag = "mode:chat" },
-                new PaletteCommandItem { Id = "mode-pro", Category = "Mode", Title = Loc("Passer en Mode Pro", "Switch to Pro Mode"), Shortcut = "", Tag = "mode:pro" },
-                new PaletteCommandItem { Id = "nav-proj", Category = "Pro", Title = Loc("Projets & Fichiers", "Projects & Files"), Shortcut = "", Tag = "nav:projects" },
-                new PaletteCommandItem { Id = "nav-code", Category = "Pro", Title = "Code Studio", Shortcut = "", Tag = "nav:code" },
-                new PaletteCommandItem { Id = "nav-term", Category = "Pro", Title = "Terminal", Shortcut = "", Tag = "nav:terminal" },
-                new PaletteCommandItem { Id = "nav-agents", Category = "Pro", Title = Loc("Agents & Graphe DAG", "Agents & DAG Graph"), Shortcut = "", Tag = "nav:agents" },
-                new PaletteCommandItem { Id = "nav-gh", Category = "Pro", Title = "GitHub & CI/CD", Shortcut = "", Tag = "nav:github" },
-                new PaletteCommandItem { Id = "nav-ai", Category = "Pro", Title = Loc("Fournisseurs IA (Gemini)", "AI Providers (Gemini)"), Shortcut = "", Tag = "nav:ai" },
-                new PaletteCommandItem { Id = "nav-con", Category = "Pro", Title = Loc("Console, Device Portal & Diagnostics", "Console, Device Portal & Diagnostics"), Shortcut = "", Tag = "nav:console" },
-                new PaletteCommandItem { Id = "nav-set", Category = "Pro", Title = Loc("Paramètres & Guide", "Settings & Guide"), Shortcut = "", Tag = "nav:settings" },
-                new PaletteCommandItem { Id = "act-new", Category = "Session", Title = Loc("Nouvelle conversation RA", "New RA conversation"), Shortcut = "", Tag = "action:newchat" },
-                new PaletteCommandItem { Id = "act-zen", Category = "Action", Title = Loc("Basculer mode Zen", "Toggle Zen mode"), Shortcut = "LT+RT", Tag = "action:zen" },
-                new PaletteCommandItem { Id = "act-save", Category = "Action", Title = Loc("Enregistrer le fichier actif", "Save active file"), Shortcut = "Ctrl+S", Tag = "action:save" },
-                new PaletteCommandItem { Id = "act-fmt", Category = "Action", Title = Loc("Formater le code actif", "Format active code"), Shortcut = "", Tag = "action:format" },
-                new PaletteCommandItem { Id = "act-zip", Category = "Action", Title = Loc("Exporter projet en ZIP", "Export project as ZIP"), Shortcut = "", Tag = "action:export" },
-                new PaletteCommandItem { Id = "act-diag", Category = "Action", Title = Loc("Relancer les diagnostics Rust", "Run Rust diagnostics"), Shortcut = "", Tag = "action:diag" },
-                new PaletteCommandItem { Id = "cmd-neo", Category = "Terminal", Title = "neofetch (RA · Ultraviolet Voltage)", Shortcut = "", Tag = "cmd:neofetch" }
+                new PaletteCommandItem { Id = "p-chat", Category = "Pilier", Title = "Chat", Tag = "pillar:chat" },
+                new PaletteCommandItem { Id = "p-term", Category = "Pilier", Title = "Terminal", Tag = "pillar:terminal" },
+                new PaletteCommandItem { Id = "p-local", Category = "Pilier", Title = "Local AI (RA-X & HuggingFace)", Tag = "pillar:local_ai" },
+                new PaletteCommandItem { Id = "p-set", Category = "Système", Title = Loc("Paramètres & Diagnostics", "Settings & Diagnostics"), Tag = "pillar:settings" },
+                new PaletteCommandItem { Id = "a-new", Category = "Chat", Title = Loc("Nouvelle conversation", "New conversation"), Tag = "action:newchat" },
+                new PaletteCommandItem { Id = "a-split", Category = "Chat", Title = Loc("Afficher / Masquer Split Terminal", "Toggle Split Terminal"), Tag = "action:split" },
+                new PaletteCommandItem { Id = "a-code", Category = "Code", Title = Loc("Ouvrir Code Viewer (lecture seule)", "Open Code Viewer (read-only)"), Tag = "action:codeviewer" },
+                new PaletteCommandItem { Id = "a-revoke", Category = "Sécurité", Title = Loc("Révoquer l'autonomie IA", "Revoke AI Autonomy"), Tag = "action:revoke" },
+                new PaletteCommandItem { Id = "a-diag", Category = "RA-X", Title = Loc("Sonder GPU D3D12 (rax_probe)", "Run D3D12 GPU Probe"), Tag = "action:probe" }
             };
 
             List<WorkspaceFileEntry> files = await WorkspaceService.ListProjectFilesAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName);
@@ -163,9 +239,8 @@ namespace XenonStudio.Xbox
                 items.Add(new PaletteCommandItem
                 {
                     Id = "file-" + i,
-                    Category = Loc("Fichier", "File"),
+                    Category = Loc("Code", "Code"),
                     Title = files[i].RelativePath,
-                    Shortcut = files[i].IsFavorite ? "★" : string.Empty,
                     Tag = "file:" + files[i].RelativePath
                 });
             }
@@ -181,9 +256,8 @@ namespace XenonStudio.Xbox
                 return;
             }
             PaletteResultsList.ItemsSource = _paletteIndex
-                .Where(item =>
-                    item.Title.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    item.Category.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
+                .Where(item => item.Title.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                               item.Category.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0)
                 .ToList();
         }
 
@@ -204,28 +278,6 @@ namespace XenonStudio.Xbox
             if (item != null) await ExecutePaletteTagAsync(item.Tag);
         }
 
-        private void OpenOverlay(Grid overlay, Control firstFocus, UIElement animatedCard)
-        {
-            _overlayReturnFocus = FocusManager.GetFocusedElement() as Control;
-            PaletteOverlay.Visibility = Visibility.Collapsed;
-            RadialOverlay.Visibility = Visibility.Collapsed;
-            overlay.Visibility = Visibility.Visible;
-            if (animatedCard != null) CompositionEffects.AnimateEntrance(animatedCard, _settings.ReducedMotion, 12f, 150);
-            if (firstFocus != null) firstFocus.Focus(FocusState.Programmatic);
-        }
-
-        private void CloseOverlays()
-        {
-            bool wasOpen = PaletteOverlay.Visibility == Visibility.Visible || RadialOverlay.Visibility == Visibility.Visible;
-            PaletteOverlay.Visibility = Visibility.Collapsed;
-            RadialOverlay.Visibility = Visibility.Collapsed;
-            if (wasOpen && _overlayReturnFocus != null)
-            {
-                _overlayReturnFocus.Focus(FocusState.Programmatic);
-                _overlayReturnFocus = null;
-            }
-        }
-
         private async void OnPaletteActionClick(object sender, RoutedEventArgs e)
         {
             Button btn = sender as Button;
@@ -237,77 +289,50 @@ namespace XenonStudio.Xbox
             CloseOverlays();
             if (string.IsNullOrEmpty(tag) || tag == "close") return;
 
-            if (tag.StartsWith("mode:", StringComparison.Ordinal))
+            if (tag.StartsWith("pillar:", StringComparison.Ordinal))
             {
-                SwitchMode(tag.Substring(5), true);
-            }
-            else if (tag.StartsWith("nav:", StringComparison.Ordinal))
-            {
-                SwitchMode("pro", false);
-                NavigateToSection(tag.Substring(4), true);
+                SelectPillar(tag.Substring(7), true);
             }
             else if (tag.StartsWith("file:", StringComparison.Ordinal))
             {
-                await OpenFileInEditorAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, tag.Substring(5), true);
-            }
-            else if (tag == "cmd:neofetch")
-            {
-                SwitchMode("pro", false);
-                NavigateToSection("terminal", true);
-                await ExecuteTerminalLineAsync("neofetch");
+                await OpenFileInCodeViewerAsync(tag.Substring(5));
             }
             else if (tag == "action:newchat")
             {
-                SwitchMode("chat", false);
+                SelectPillar("chat", false);
                 OnNewConversationClick(null, null);
             }
-            else if (tag == "action:zen")
+            else if (tag == "action:split")
             {
-                _zenActive = !_zenActive;
-                ApplyChatChromeLayout();
+                OnToggleSplitTerminalClick(null, null);
             }
-            else if (tag == "action:save")
+            else if (tag == "action:codeviewer")
             {
-                await SaveActiveTabAsync();
+                OnOpenCodeViewerClick(null, null);
             }
-            else if (tag == "action:format")
+            else if (tag == "action:revoke")
             {
-                SwitchMode("pro", false);
-                NavigateToSection("code", false);
-                OnFormatCodeClick(null, null);
+                await RevokeAutonomyAsync();
             }
-            else if (tag == "action:export")
+            else if (tag == "action:probe")
             {
-                OnExportZipClick(null, null);
-            }
-            else if (tag == "action:diag")
-            {
-                SwitchMode("pro", false);
-                NavigateToSection("console", true);
-                await RunDiagnosticsAsync();
+                SelectPillar("settings", false);
+                OnRunRaxProbeClick(null, null);
             }
         }
+
+        // ---- Global Xbox Controller & Keyboard Bindings ----
 
         private async void OnPageKeyDown(object sender, KeyRoutedEventArgs e)
         {
             bool ctrl = (Window.Current.CoreWindow.GetKeyState(VirtualKey.Control) & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
-            bool shift = (Window.Current.CoreWindow.GetKeyState(VirtualKey.Shift) & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
             bool alt = (Window.Current.CoreWindow.GetKeyState(VirtualKey.Menu) & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
-
-            bool lt = (Window.Current.CoreWindow.GetKeyState(VirtualKey.GamepadLeftTrigger) & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
-            bool rt = (Window.Current.CoreWindow.GetKeyState(VirtualKey.GamepadRightTrigger) & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
-            if (lt && rt && !_zenChordLatched)
-            {
-                _zenChordLatched = true;
-                _zenActive = !_zenActive;
-                ApplyChatChromeLayout();
-                e.Handled = true;
-                return;
-            }
 
             if (e.Key == VirtualKey.GamepadB || e.Key == VirtualKey.Escape)
             {
-                if (PaletteOverlay.Visibility == Visibility.Visible || RadialOverlay.Visibility == Visibility.Visible)
+                if (PaletteOverlay.Visibility == Visibility.Visible ||
+                    RadialOverlay.Visibility == Visibility.Visible ||
+                    ProjectPickerOverlay.Visibility == Visibility.Visible)
                 {
                     CloseOverlays();
                     e.Handled = true;
@@ -321,24 +346,16 @@ namespace XenonStudio.Xbox
                     e.Handled = true;
                     return;
                 }
-                if (FindReplaceBar.Visibility == Visibility.Visible)
+                if (_activePillar == "settings")
                 {
-                    FindReplaceBar.Visibility = Visibility.Collapsed;
-                    e.Handled = true;
-                    return;
-                }
-                if (_zenActive)
-                {
-                    _zenActive = false;
-                    ApplyChatChromeLayout();
+                    SelectPillar("chat", true);
                     e.Handled = true;
                     return;
                 }
             }
 
             bool inTextInput = FocusManager.GetFocusedElement() is TextBox ||
-                               FocusManager.GetFocusedElement() is PasswordBox ||
-                               FocusManager.GetFocusedElement() is RichEditBox;
+                               FocusManager.GetFocusedElement() is PasswordBox;
 
             if ((e.Key == VirtualKey.GamepadY && !inTextInput) || (ctrl && e.Key == VirtualKey.K))
             {
@@ -352,59 +369,22 @@ namespace XenonStudio.Xbox
                 e.Handled = true;
                 return;
             }
-            if (ctrl && shift && e.Key == VirtualKey.Z)
-            {
-                _zenActive = !_zenActive;
-                ApplyChatChromeLayout();
-                e.Handled = true;
-                return;
-            }
             if ((ctrl && e.Key == VirtualKey.B) || (e.Key == VirtualKey.GamepadView && !inTextInput))
             {
                 OnToggleSessionsClick(null, null);
                 e.Handled = true;
                 return;
             }
-            if (ctrl && e.Key == VirtualKey.S)
-            {
-                e.Handled = true;
-                await SaveActiveTabAsync();
-                return;
-            }
             if (e.Key == VirtualKey.GamepadLeftShoulder || e.Key == VirtualKey.GamepadRightShoulder)
             {
-                if (_activeMode == "chat")
-                {
-                    SwitchMode("pro", true);
-                }
-                else
-                {
-                    int idx = Array.IndexOf(ProSectionOrder, _activeSection);
-                    if (idx < 0) idx = 0;
-                    int next = e.Key == VirtualKey.GamepadRightShoulder
-                        ? (idx + 1) % ProSectionOrder.Length
-                        : (idx - 1 + ProSectionOrder.Length) % ProSectionOrder.Length;
-                    NavigateToSection(ProSectionOrder[next], true);
-                }
+                int idx = Array.IndexOf(PillarOrder, _activePillar);
+                if (idx < 0) idx = 0;
+                int next = e.Key == VirtualKey.GamepadRightShoulder
+                    ? (idx + 1) % PillarOrder.Length
+                    : (idx - 1 + PillarOrder.Length) % PillarOrder.Length;
+                SelectPillar(PillarOrder[next], true);
                 e.Handled = true;
             }
         }
-
-        private void OnPageKeyUp(object sender, KeyRoutedEventArgs e)
-        {
-            if (e.Key == VirtualKey.GamepadLeftTrigger || e.Key == VirtualKey.GamepadRightTrigger)
-            {
-                _zenChordLatched = false;
-            }
-        }
-
-        private void OnActivityBadgeClick(object sender, RoutedEventArgs e)
-        {
-            SwitchMode("pro", false);
-            NavigateToSection("console", true);
-        }
-
     }
-
 }
-

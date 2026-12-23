@@ -89,6 +89,7 @@
     <Compile Include="Services\AI\GeminiAiProvider.cs" />
     <Compile Include="Services\AI\IAiProvider.cs" />
     <Compile Include="Services\AI\RaxLocalProvider.cs" />
+    <Compile Include="Services\AI\RaxModelDownloadService.cs" />
     <Compile Include="Services\CompositionEffects.cs" />
     <Compile Include="Services\ConversationService.cs" />
     <Compile Include="Services\DevicePortalService.cs" />

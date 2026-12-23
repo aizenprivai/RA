@@ -19,8 +19,12 @@ namespace XenonStudio.Xbox.Models
         public string ActiveConversationId { get; set; } = string.Empty;
         public List<string> OpenFilePaths { get; set; } = new List<string>();
         public string SelectedGeminiModel { get; set; } = string.Empty;
-        public string ActiveAiProvider { get; set; } = "cloud_gemini";
+        public string ActiveAiProvider { get; set; } = "local_rax";
         public string SelectedLocalModel { get; set; } = string.Empty;
+        public string LocalExecutionMode { get; set; } = "auto";
+        public int LocalContextLength { get; set; } = 2048;
+        public bool AutoLoadLastModelOnStartup { get; set; } = false;
+        public bool SplitTerminalOpen { get; set; } = false;
         public string SelectedAgentId { get; set; } = "main";
         public string PermissionPosture { get; set; } = "ask";
         public double GeminiTemperature { get; set; } = 0.7;

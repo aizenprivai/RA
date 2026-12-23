@@ -23,6 +23,14 @@ namespace XenonStudio.Xbox.Services.AI
         public const string ModelsFolderName = "models";
         private const uint MaxHeaderReadBytes = 262144; // 256 KB leading GGUF header slice
 
+        public static int PreferredContextLength = 2048;
+        public static string PreferredExecutionMode = "auto"; // "auto", "gpu", "cpu"
+
+        public static bool ShouldUseGpu()
+        {
+            return !string.Equals(PreferredExecutionMode, "cpu", StringComparison.OrdinalIgnoreCase);
+        }
+
         public string ProviderId
         {
             get { return AiProviderIds.LocalRax; }
@@ -208,7 +216,7 @@ namespace XenonStudio.Xbox.Services.AI
                             ErrorMessage = "Aucun modèle .gguf sélectionné ou présent dans LocalState/models/. Scannez et chargez un modèle dans Fournisseurs IA → RA-X."
                         };
                     }
-                    RaxEngineStatus loaded = RaxEngineBridge.LoadModel(fullPath, 2048, true);
+                    RaxEngineStatus loaded = RaxEngineBridge.LoadModel(fullPath, PreferredContextLength, ShouldUseGpu());
                     if (!loaded.Ok || !loaded.Loaded)
                     {
                         return new AiGenerationResult

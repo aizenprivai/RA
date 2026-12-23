@@ -1,33 +1,23 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Text;
-using System.Threading;
 using System.Threading.Tasks;
 using Windows.ApplicationModel.DataTransfer;
-using Windows.Storage;
 using Windows.System;
-using Windows.System.Profile;
-using Windows.UI;
-using Windows.UI.Core;
-using Windows.UI.Text;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Documents;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
-using Windows.UI.Xaml.Shapes;
 using XenonStudio.Xbox.Interop;
 using XenonStudio.Xbox.Models;
 using XenonStudio.Xbox.Services;
-using XenonStudio.Xbox.Services.AI;
 
 namespace XenonStudio.Xbox
 {
     public sealed partial class MainPage : Page
     {
-        // ---- Terminal ----
+        // ---- Terminal Pillar & Live Split Terminal Mirror ----
 
         private async void OnQuickTerminalCmdClick(object sender, RoutedEventArgs e)
         {
@@ -43,6 +33,24 @@ namespace XenonStudio.Xbox
             string line = TerminalInputBox.Text;
             TerminalInputBox.Text = string.Empty;
             await ExecuteTerminalLineAsync(line);
+        }
+
+        private async void OnSplitTerminalRunClick(object sender, RoutedEventArgs e)
+        {
+            string line = SplitTerminalInputBox.Text;
+            SplitTerminalInputBox.Text = string.Empty;
+            await ExecuteTerminalLineAsync(line);
+        }
+
+        private async void OnSplitTerminalKeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            if (e.Key == VirtualKey.Enter)
+            {
+                e.Handled = true;
+                string line = SplitTerminalInputBox.Text;
+                SplitTerminalInputBox.Text = string.Empty;
+                await ExecuteTerminalLineAsync(line);
+            }
         }
 
         private async void OnTerminalInputKeyDown(object sender, KeyRoutedEventArgs e)
@@ -112,77 +120,87 @@ namespace XenonStudio.Xbox
             _terminalHistory.Add(line.Trim());
             _terminalHistoryIdx = -1;
 
-            List<TaskViewModel> tasks = XenonCoreBridge.ListTasks();
-            string stateJson = await WorkspaceService.BuildTerminalStateJsonAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, _terminalCwd, tasks);
-            TerminalExecResult res = XenonCoreBridge.ExecuteTerminalWithState(line, stateJson);
-
-            if (res.Action == "clear")
+            SetAgentPulseState(false, false, true, false, "Exec");
+            try
             {
-                TerminalOutputRich.Blocks.Clear();
-                _terminalPlainText.Clear();
-                return;
-            }
+                List<TaskViewModel> tasks = XenonCoreBridge.ListTasks();
+                string stateJson = await WorkspaceService.BuildTerminalStateJsonAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, _terminalCwd, tasks);
+                TerminalExecResult res = XenonCoreBridge.ExecuteTerminalWithState(line, stateJson);
 
-            AppendTerminalPlainLine("ra:" + _terminalCwd + "$ " + line, "volt");
-
-            if (res.Action == "mkdir" && !string.IsNullOrEmpty(res.TargetPath))
-            {
-                if (await EnsurePermissionAsync(
-                    "create_file",
-                    res.TargetPath,
-                    "Créer le dossier via le terminal ?",
-                    "Create folder via terminal?"))
+                if (res.Action == "clear")
                 {
-                    await WorkspaceService.CreateFolderAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, res.TargetPath);
-                    await RefreshFilesListAsync();
-                }
-                else
-                {
-                    AppendTerminalPlainLine(Loc("[Permission refusée] mkdir bloqué.", "[Permission denied] mkdir blocked."), "warning");
-                    TerminalScroll.UpdateLayout();
-                    TerminalScroll.ChangeView(null, TerminalScroll.ScrollableHeight, null);
+                    TerminalOutputRich.Blocks.Clear();
+                    _terminalPlainText.Clear();
+                    SyncSplitTerminalMirror();
                     return;
                 }
-            }
-            else if (res.Action == "touch" && !string.IsNullOrEmpty(res.TargetPath))
-            {
-                if (await EnsurePermissionAsync(
-                    "create_file",
-                    res.TargetPath,
-                    "Créer le fichier via le terminal ?",
-                    "Create file via terminal?"))
-                {
-                    await WorkspaceService.WriteFileAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, res.TargetPath, string.Empty, false);
-                    await RefreshFilesListAsync();
-                }
-                else
-                {
-                    AppendTerminalPlainLine(Loc("[Permission refusée] touch bloqué.", "[Permission denied] touch blocked."), "warning");
-                    TerminalScroll.UpdateLayout();
-                    TerminalScroll.ChangeView(null, TerminalScroll.ScrollableHeight, null);
-                    return;
-                }
-            }
-            else if (res.Action == "cd" && !string.IsNullOrEmpty(res.TargetPath))
-            {
-                _terminalCwd = res.TargetPath;
-                TerminalCwdText.Text = _terminalCwd;
-            }
 
-            if (res.StyledLines != null && res.StyledLines.Count > 0)
-            {
-                for (int i = 0; i < res.StyledLines.Count; i++)
-                {
-                    AppendTerminalStyledRow(res.StyledLines[i]);
-                }
-            }
-            else if (!string.IsNullOrEmpty(res.Output))
-            {
-                AppendTerminalPlainLine(res.Output, res.Ok ? "primary" : "danger");
-            }
+                AppendTerminalPlainLine("ra:" + _terminalCwd + "$ " + line, "volt");
 
-            TerminalScroll.UpdateLayout();
-            TerminalScroll.ChangeView(null, TerminalScroll.ScrollableHeight, null);
+                if (res.Action == "mkdir" && !string.IsNullOrEmpty(res.TargetPath))
+                {
+                    if (await EnsurePermissionAsync("create_file", res.TargetPath,
+                        "Créer le dossier via le terminal ?", "Create folder via terminal?"))
+                    {
+                        await WorkspaceService.CreateFolderAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, res.TargetPath);
+                        await RefreshProjectFilesCacheAsync();
+                    }
+                    else
+                    {
+                        AppendTerminalPlainLine(Loc("[Permission refusée] mkdir bloqué.", "[Permission denied] mkdir blocked."), "warning");
+                        ScrollTerminalsToEnd();
+                        return;
+                    }
+                }
+                else if (res.Action == "touch" && !string.IsNullOrEmpty(res.TargetPath))
+                {
+                    if (await EnsurePermissionAsync("create_file", res.TargetPath,
+                        "Créer le fichier via le terminal ?", "Create file via terminal?"))
+                    {
+                        await WorkspaceService.WriteFileAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, res.TargetPath, string.Empty, false);
+                        await RefreshProjectFilesCacheAsync();
+                    }
+                    else
+                    {
+                        AppendTerminalPlainLine(Loc("[Permission refusée] touch bloqué.", "[Permission denied] touch blocked."), "warning");
+                        ScrollTerminalsToEnd();
+                        return;
+                    }
+                }
+                else if (res.Action == "cd" && !string.IsNullOrEmpty(res.TargetPath))
+                {
+                    _terminalCwd = res.TargetPath;
+                    TerminalCwdText.Text = _terminalCwd;
+                }
+                else if (res.Action == "cat" && !string.IsNullOrEmpty(res.TargetPath))
+                {
+                    string fileText = await WorkspaceService.ReadFileAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, res.TargetPath);
+                    if (fileText != null)
+                    {
+                        AppendTerminalPlainLine(fileText, "primary");
+                        ScrollTerminalsToEnd();
+                        return;
+                    }
+                }
+
+                if (res.StyledLines != null && res.StyledLines.Count > 0)
+                {
+                    for (int i = 0; i < res.StyledLines.Count; i++)
+                    {
+                        AppendTerminalStyledRow(res.StyledLines[i]);
+                    }
+                }
+                else if (!string.IsNullOrEmpty(res.Output))
+                {
+                    AppendTerminalPlainLine(res.Output, res.Ok ? "primary" : "danger");
+                }
+
+                ScrollTerminalsToEnd();
+            }
+            finally
+            {
+                SetAgentPulseState(false, false, false, false, string.Empty);
+            }
         }
 
         private void AppendTerminalPlainLine(string text, string tone)
@@ -191,6 +209,7 @@ namespace XenonStudio.Xbox
             p.Inlines.Add(new Run { Text = text, Foreground = ResolveTerminalToneBrush(tone) });
             TerminalOutputRich.Blocks.Add(p);
             _terminalPlainText.AppendLine(text);
+            SyncSplitTerminalMirror();
         }
 
         private void AppendTerminalStyledRow(List<StyledTerminalSpan> row)
@@ -205,6 +224,28 @@ namespace XenonStudio.Xbox
             }
             TerminalOutputRich.Blocks.Add(p);
             _terminalPlainText.AppendLine(lineBuf.ToString());
+            SyncSplitTerminalMirror();
+        }
+
+        private void SyncSplitTerminalMirror()
+        {
+            if (SplitTerminalOutputText != null)
+            {
+                string all = _terminalPlainText.ToString();
+                if (all.Length > 12000) all = all.Substring(all.Length - 12000);
+                SplitTerminalOutputText.Text = all;
+            }
+        }
+
+        private void ScrollTerminalsToEnd()
+        {
+            TerminalScroll.UpdateLayout();
+            TerminalScroll.ChangeView(null, TerminalScroll.ScrollableHeight, null);
+            if (SplitTerminalScroll != null && _rightDockOpen)
+            {
+                SplitTerminalScroll.UpdateLayout();
+                SplitTerminalScroll.ChangeView(null, SplitTerminalScroll.ScrollableHeight, null);
+            }
         }
 
         private Brush ResolveTerminalToneBrush(string tone)
@@ -223,32 +264,5 @@ namespace XenonStudio.Xbox
                 default: return GetResourceBrush("RaTextPrimaryBrush");
             }
         }
-
-        private void OnClearTerminalClick(object sender, RoutedEventArgs e)
-        {
-            TerminalOutputRich.Blocks.Clear();
-            _terminalPlainText.Clear();
-        }
-
-        private void OnCopyTerminalOutputClick(object sender, RoutedEventArgs e)
-        {
-            DataPackage pkg = new DataPackage();
-            pkg.SetText(_terminalPlainText.ToString());
-            Clipboard.SetContent(pkg);
-            SetHorizonState("ok", Loc("Sortie copiée", "Output copied"));
-        }
-
-        private void OnTerminalScrollUpClick(object sender, RoutedEventArgs e)
-        {
-            TerminalScroll.ChangeView(null, Math.Max(0, TerminalScroll.VerticalOffset - 160), null);
-        }
-
-        private void OnTerminalScrollDownClick(object sender, RoutedEventArgs e)
-        {
-            TerminalScroll.ChangeView(null, Math.Min(TerminalScroll.ScrollableHeight, TerminalScroll.VerticalOffset + 160), null);
-        }
-
     }
-
 }
-

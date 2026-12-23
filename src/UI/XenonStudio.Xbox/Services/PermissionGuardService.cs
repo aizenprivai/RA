@@ -10,6 +10,7 @@ namespace XenonStudio.Xbox.Services
         public bool Allowed { get; set; }
         public string Decision { get; set; }
         public string Reason { get; set; }
+        public bool GrantedGlobalAlways { get; set; }
     }
 
     /// <summary>
@@ -45,6 +46,17 @@ namespace XenonStudio.Xbox.Services
                     Reason = isEnglish
                         ? "Credential access is always blocked by security policy."
                         : "L'accès aux identifiants est toujours bloqué par la politique de sécurité."
+                };
+            }
+
+            // Global "always" (autonomous workspace) posture bypasses per-command prompts while keeping credentials hard-blocked.
+            if (string.Equals(posture, "always", StringComparison.OrdinalIgnoreCase))
+            {
+                return new PermissionEnforcementResult
+                {
+                    Allowed = true,
+                    Decision = "allow_always",
+                    Reason = string.Empty
                 };
             }
 
@@ -100,8 +112,8 @@ namespace XenonStudio.Xbox.Services
                 Title = isEnglish ? "Permission required" : "Autorisation requise",
                 Content = body,
                 PrimaryButtonText = isEnglish ? "Allow once" : "Autoriser une fois",
-                SecondaryButtonText = isEnglish ? "Allow (session)" : "Autoriser (session)",
-                CloseButtonText = isEnglish ? "Cancel" : "Refuser",
+                SecondaryButtonText = isEnglish ? "Always allow all" : "Tout autoriser (autonome)",
+                CloseButtonText = isEnglish ? "Deny" : "Refuser",
                 DefaultButton = ContentDialogButton.Primary
             };
 
@@ -140,6 +152,7 @@ namespace XenonStudio.Xbox.Services
 
             if (choice == ContentDialogResult.Secondary)
             {
+                XenonCoreBridge.ApplyPermissionPosture("session");
                 XenonCoreBridge.DecidePermission(normalizedKind, "allow_session");
                 if (onPolicyChanged != null)
                 {
@@ -148,13 +161,14 @@ namespace XenonStudio.Xbox.Services
                 await ActivityService.RecordAsync(
                     "security",
                     "info",
-                    isEnglish ? "Session grant added" : "Autorisation de session accordée",
+                    isEnglish ? "Autonomous mode enabled (always allow all)" : "Mode autonome activé (tout autoriser)",
                     normalizedKind,
                     "agents");
                 return new PermissionEnforcementResult
                 {
                     Allowed = true,
-                    Decision = "allow_session",
+                    Decision = "allow_always",
+                    GrantedGlobalAlways = true,
                     Reason = string.Empty
                 };
             }

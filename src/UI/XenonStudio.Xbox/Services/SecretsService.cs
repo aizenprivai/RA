@@ -13,6 +13,7 @@ namespace XenonStudio.Xbox.Services
         public const string ResourceGemini = "XENON.GeminiApiKey";
         public const string ResourceGitHub = "XENON.GitHubToken";
         public const string ResourceDevicePortal = "XENON.DevicePortal";
+        public const string ResourceHuggingFace = "XENON.HuggingFaceToken";
 
         public static bool SaveSecret(string resource, string userName, string secretValue)
         {

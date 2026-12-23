@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Pure stdlib PNG asset generator for RA (Solar Aperture · Ultraviolet Voltage).
+"""Pure stdlib PNG asset generator for RA — Smoked Glass Observatory App Icon.
 
 Generates all required Xbox UWP tile, logo, and splash screen PNGs without
 requiring Pillow or any external image libraries.
 
 Design language:
-  - Ink Navy base (#171C2C) with deep vignette (#0E121E) and elevated core (#1F263D)
-  - Muted Indigo (#45465F) broken orbital solar aperture ring + corner calibration ticks
-  - Toxic Chartreuse (#B5FF00) upper eclipse arc, cantilevered diagonal monolith, and solar core
+  - Deep Ink Navy obsidian glass backdrop (#0E121E -> #171C2C)
+  - Elevated smoked-glass squircle monolith with crisp Muted Indigo (#45465F)
+    specular bevel and subtle upper-left optical reflection
+  - Bold geometric "RA" architectural monogram in crisp lunar white (#F2F4F8)
+    intersected by a signature Toxic Chartreuse (#B5FF00) solar aperture slash
+    and precision zenith prism dot
 """
 
 from __future__ import annotations
@@ -25,14 +28,16 @@ ASSETS_DIR = (
     / "Assets"
 )
 
-# Official Ultraviolet Voltage palette
-INK_VOID = (14, 18, 30)          # #0E121E deep vignette
-INK_NAVY = (23, 28, 44)          # #171C2C primary quiet base
-INK_CORE = (31, 38, 61)          # #1F263D subtle radial elevation
-MUTED_INDIGO = (69, 70, 95)      # #45465F secondary quiet structural ring
-INDIGO_LIGHT = (104, 107, 145)   # #686B91 calibration ticks & rim hint
-TOXIC_VOLT = (181, 255, 0)       # #B5FF00 dominant signature accent
-VOLT_GLOW = (150, 224, 0)        # controlled halo tint
+# Official Smoked Glass Observatory palette
+INK_VOID = (11, 14, 24)          # #0B0E18 deep atmospheric base
+INK_NAVY = (23, 28, 44)          # #171C2C primary quiet navy
+GLASS_TOP = (38, 44, 70)         # #262C46 smoked glass top sheen
+GLASS_BOT = (18, 22, 36)         # #121624 smoked glass lower depth
+MUTED_INDIGO = (69, 70, 95)      # #45465F structural glass rim
+SPECULAR_RIM = (138, 142, 184)   # #8A8EB8 subtle top-left optical rim
+LUNAR_WHITE = (242, 244, 248)    # #F2F4F8 crisp geometric monogram
+TOXIC_VOLT = (181, 255, 0)       # #B5FF00 signature chartreuse accent
+VOLT_GLOW = (156, 232, 0)        # restrained optical glow
 
 TARGETS: list[tuple[str, int, int, bool]] = [
     ("Square44x44Logo.scale-200.png", 88, 88, False),
@@ -66,6 +71,12 @@ def _blend(
     )
 
 
+def _sd_round_box(px: float, py: float, bx: float, by: float, r: float) -> float:
+    qx = abs(px) - bx + r
+    qy = abs(py) - by + r
+    return math.hypot(max(qx, 0.0), max(qy, 0.0)) + min(max(qx, qy), 0.0) - r
+
+
 def _seg_dist(px: float, py: float, x1: float, y1: float, x2: float, y2: float) -> float:
     dx = x2 - x1
     dy = y2 - y1
@@ -76,146 +87,154 @@ def _seg_dist(px: float, py: float, x1: float, y1: float, x2: float, y2: float) 
     return math.hypot(px - (x1 + t * dx), py - (y1 + t * dy))
 
 
-def _angle_diff(a: float, b: float) -> float:
-    """Smallest signed angular distance in radians [-pi, pi]."""
-    d = (a - b + math.pi) % (2.0 * math.pi) - math.pi
-    return d
+def _arc_dist(px: float, py: float, cx: float, cy: float, r: float, a_min: float, a_max: float) -> float:
+    dx = px - cx
+    dy = py - cy
+    ang = math.atan2(dy, dx)
+    if a_min <= ang <= a_max:
+        return abs(math.hypot(dx, dy) - r)
+    x1, y1 = cx + r * math.cos(a_min), cy + r * math.sin(a_min)
+    x2, y2 = cx + r * math.cos(a_max), cy + r * math.sin(a_max)
+    return min(math.hypot(px - x1, py - y1), math.hypot(px - x2, py - y2))
 
 
-def _render_asset(width: int, height: int, draw_frame: bool) -> bytes:
+def _render_asset(width: int, height: int, is_large: bool) -> bytes:
     cx = (width - 1) * 0.5
     cy = (height - 1) * 0.5
     min_dim = float(min(width, height))
-    aa = max(1.0, min_dim * 0.009)
-    if min_dim <= 32:
-        aa = 0.9
+    aa = max(0.85, min_dim * 0.008)
+    max_r = math.hypot(width * 0.54, height * 0.54)
 
-    max_r = math.hypot(width * 0.52, height * 0.52)
+    # Smoked glass squircle emblem box
+    emblem_half = min_dim * (0.37 if is_large else 0.43)
+    emblem_rad = emblem_half * 0.44
+    rim_w = max(1.1, min_dim * 0.014)
 
-    # Solar Aperture geometry scaled proportionally
-    outer_r = min_dim * 0.295
-    outer_w = max(1.4, min_dim * 0.030)
+    # Normalized unit scale for the geometric "RA" monogram inside the squircle
+    u = emblem_half * 0.56
+    stroke = max(1.45, u * 0.205)
 
-    arc_r = min_dim * 0.215
-    arc_w = max(1.5, min_dim * 0.034)
+    # "R" geometry (left side: x in [-1.12u .. -0.16u], y in [-0.66u .. +0.66u])
+    rx_l = -1.04 * u
+    rx_m = -0.52 * u
+    ry_t = -0.60 * u
+    ry_m = 0.02 * u
+    ry_b = 0.62 * u
+    r_bowl_r = (ry_m - ry_t) * 0.5
+    r_bowl_cy = (ry_t + ry_m) * 0.5
+    r_leg_x2 = -0.18 * u
 
-    # Cantilevered diagonal monolith ascending lower-left -> upper-right (RA ray)
-    m_x1, m_y1 = -min_dim * 0.215, min_dim * 0.220
-    m_x2, m_y2 = min_dim * 0.095, -min_dim * 0.145
-    monolith_w = max(1.6, min_dim * 0.056)
+    # "A" geometry (right side: apex at (+0.58u, -0.60u), base legs at (+0.08u..+1.08u, +0.62u))
+    ax_top = 0.58 * u
+    ax_l = 0.08 * u
+    ax_r = 1.08 * u
+    ay_t = -0.60 * u
+    ay_b = 0.62 * u
 
-    # Crisp centered solar core dot
-    core_x, core_y = min_dim * 0.020, -min_dim * 0.015
-    core_r = max(1.6, min_dim * 0.052)
+    # Signature Toxic Chartreuse diagonal solar slash & zenith dot
+    slash_x1, slash_y1 = 0.25 * u, 0.22 * u
+    slash_x2, slash_y2 = 0.90 * u, 0.22 * u
+    slash_w = max(1.3, stroke * 0.88)
 
-    # Subtle architectural calibration frame (large tiles & splash only)
-    frame_hw = width * 0.43 if width > height * 1.4 else min_dim * 0.41
-    frame_hh = min_dim * 0.40
-    tick_len = min_dim * 0.055
-    tick_w = max(1.0, min_dim * 0.008)
+    dot_x, dot_y = 0.96 * u, -0.56 * u
+    dot_r = max(1.3, u * 0.145)
 
     rows = bytearray()
     for y in range(height):
-        rows.append(0)  # PNG filter type: None
+        rows.append(0)
         dy = y - cy
         for x in range(width):
             dx = x - cx
             dist = math.hypot(dx, dy)
-            angle = math.atan2(dy, dx)
 
-            # Deep Ink Navy architectural gradient + controlled vignette
+            # 1) Atmospheric Ink Navy observatory background
             r_norm = _clamp(dist / max_r)
-            if r_norm < 0.45:
-                t = r_norm / 0.45
-                col = (
-                    _lerp(INK_CORE[0], INK_NAVY[0], t),
-                    _lerp(INK_CORE[1], INK_NAVY[1], t),
-                    _lerp(INK_CORE[2], INK_NAVY[2], t),
+            col = (
+                _lerp(INK_NAVY[0], INK_VOID[0], r_norm * r_norm),
+                _lerp(INK_NAVY[1], INK_VOID[1], r_norm * r_norm),
+                _lerp(INK_NAVY[2], INK_VOID[2], r_norm * r_norm),
+            )
+
+            # Subtle upper-left indigo horizon wash + restrained chartreuse corner aura
+            indigo_wash = _clamp(1.0 - math.hypot(dx + min_dim * 0.22, dy + min_dim * 0.26) / (min_dim * 0.85))
+            if indigo_wash > 0.0:
+                col = _blend(col, MUTED_INDIGO, indigo_wash * indigo_wash * 0.24)
+            volt_wash = _clamp(1.0 - math.hypot(dx - min_dim * 0.22, dy + min_dim * 0.20) / (min_dim * 0.55))
+            if volt_wash > 0.0:
+                col = _blend(col, VOLT_GLOW, volt_wash * volt_wash * 0.08)
+
+            # 2) Smoked-glass squircle chassis (elevation shadow + glass fill + optical specular rim)
+            sd_shadow = _sd_round_box(dx, dy - min_dim * 0.022, emblem_half, emblem_half, emblem_rad)
+            if sd_shadow < min_dim * 0.09:
+                sh_a = _clamp(1.0 - max(sd_shadow, 0.0) / (min_dim * 0.09))
+                col = _blend(col, INK_VOID, sh_a * sh_a * 0.62)
+
+            sd_box = _sd_round_box(dx, dy, emblem_half, emblem_half, emblem_rad)
+            if sd_box < aa:
+                in_box = _clamp((aa * 0.5 - sd_box) / aa)
+                # Vertical smoked-glass gradient + diagonal top-left sheen
+                gy = _clamp((dy + emblem_half) / (2.0 * emblem_half))
+                glass_c = (
+                    _lerp(GLASS_TOP[0], GLASS_BOT[0], gy),
+                    _lerp(GLASS_TOP[1], GLASS_BOT[1], gy),
+                    _lerp(GLASS_TOP[2], GLASS_BOT[2], gy),
                 )
-            else:
-                t = _clamp((r_norm - 0.45) / 0.55)
+                sheen = _clamp(1.0 - ((dx + emblem_half) + (dy + emblem_half)) / (emblem_half * 1.65))
+                if sheen > 0.0:
+                    glass_c = _blend(glass_c, SPECULAR_RIM, sheen * sheen * 0.14)
                 col = (
-                    _lerp(INK_NAVY[0], INK_VOID[0], t * t),
-                    _lerp(INK_NAVY[1], INK_VOID[1], t * t),
-                    _lerp(INK_NAVY[2], INK_VOID[2], t * t),
+                    _lerp(col[0], glass_c[0], in_box),
+                    _lerp(col[1], glass_c[1], in_box),
+                    _lerp(col[2], glass_c[2], in_box),
                 )
 
-            # Subtle directional solar light wash from upper-left
-            sun_wash = _clamp(1.0 - math.hypot(dx + min_dim * 0.14, dy + min_dim * 0.18) / (min_dim * 0.72))
-            if sun_wash > 0.0:
-                col = _blend(col, MUTED_INDIGO, sun_wash * sun_wash * 0.18)
+            # Specular glass rim around the squircle (brighter on top-left, subtle chartreuse highlight on top-right)
+            rim_d = abs(sd_box)
+            if rim_d < rim_w + aa:
+                rim_a = _clamp((rim_w * 0.5 + aa * 0.5 - rim_d) / aa)
+                diag = _clamp((-(dx + dy)) / (emblem_half * 1.4) * 0.5 + 0.5)
+                rim_col = (
+                    int(_lerp(MUTED_INDIGO[0], SPECULAR_RIM[0], diag)),
+                    int(_lerp(MUTED_INDIGO[1], SPECULAR_RIM[1], diag)),
+                    int(_lerp(MUTED_INDIGO[2], SPECULAR_RIM[2], diag)),
+                )
+                col = _blend(col, rim_col, rim_a * 0.85)
+                # Subtle chartreuse glint near top-right corner of the rim
+                glint = _clamp(1.0 - math.hypot(dx - emblem_half * 0.72, dy + emblem_half * 0.72) / (emblem_half * 0.65))
+                if glint > 0.0:
+                    col = _blend(col, TOXIC_VOLT, rim_a * glint * glint * 0.75)
 
-            # Corner calibration ticks on wide/large assets
-            if draw_frame:
-                adx = abs(dx)
-                ady = abs(dy)
-                near_h_edge = abs(ady - frame_hh)
-                near_v_edge = abs(adx - frame_hw)
-                in_h_tick = (frame_hw - tick_len) <= adx <= frame_hw + tick_w
-                in_v_tick = (frame_hh - tick_len) <= ady <= frame_hh + tick_w
-                if in_h_tick and near_h_edge < tick_w + aa:
-                    a_tick = _clamp((tick_w * 0.5 + aa * 0.5 - near_h_edge) / aa)
-                    col = _blend(col, INDIGO_LIGHT, a_tick * 0.55)
-                if in_v_tick and near_v_edge < tick_w + aa:
-                    a_tick = _clamp((tick_w * 0.5 + aa * 0.5 - near_v_edge) / aa)
-                    col = _blend(col, INDIGO_LIGHT, a_tick * 0.55)
+            # 3) Geometric "RA" monogram (crisp Lunar White)
+            d_r_stem = _seg_dist(dx, dy, rx_l, ry_t, rx_l, ry_b)
+            d_r_top = _seg_dist(dx, dy, rx_l, ry_t, rx_m, ry_t)
+            d_r_mid = _seg_dist(dx, dy, rx_l, ry_m, rx_m, ry_m)
+            d_r_arc = _arc_dist(dx, dy, rx_m, r_bowl_cy, r_bowl_r, -math.pi * 0.5, math.pi * 0.5)
+            d_r_leg = _seg_dist(dx, dy, rx_m + r_bowl_r * 0.15, ry_m + stroke * 0.1, r_leg_x2, ry_b)
 
-            # 1) Muted Indigo broken orbital aperture ring (aperture gap at upper-right ~ -42 deg)
-            ring_dist = abs(dist - outer_r)
-            gap_center = -0.73  # ~ -42 deg
-            gap_half = 0.52     # ~ 60 deg clean opening
-            ang_to_gap = abs(_angle_diff(angle, gap_center))
-            if ring_dist < outer_w + aa and ang_to_gap > gap_half - 0.08:
-                radial_a = _clamp((outer_w * 0.5 + aa * 0.5 - ring_dist) / aa)
-                gap_fade = _clamp((ang_to_gap - (gap_half - 0.04)) / 0.10)
-                col = _blend(col, MUTED_INDIGO, radial_a * gap_fade * 0.96)
+            d_a_left = _seg_dist(dx, dy, ax_top, ay_t, ax_l, ay_b)
+            d_a_right = _seg_dist(dx, dy, ax_top, ay_t, ax_r, ay_b)
 
-            # 2) Subtle inner zenith rim line (ultra-thin architectural precision ring)
-            inner_rim = abs(dist - (outer_r * 0.72))
-            if min_dim >= 48 and inner_rim < 1.2:
-                rim_a = _clamp((0.65 - inner_rim) / 0.9) * 0.22
-                col = _blend(col, INDIGO_LIGHT, rim_a)
+            d_mono = min(d_r_stem, d_r_top, d_r_mid, d_r_arc, d_r_leg, d_a_left, d_a_right)
+            if d_mono < stroke * 0.5 + aa:
+                a_mono = _clamp((stroke * 0.5 + aa * 0.5 - d_mono) / aa)
+                col = _blend(col, LUNAR_WHITE, a_mono)
 
-            # 3) Toxic Chartreuse upper eclipse crescent arc (centered at top-left zenith ~ -2.0 rad)
-            eclipse_center = -1.96
-            eclipse_half = 0.88
-            ang_to_arc = abs(_angle_diff(angle, eclipse_center))
-            arc_dist = abs(dist - arc_r)
-            if arc_dist < arc_w + aa * 2.5 and ang_to_arc < eclipse_half + 0.12:
-                # Restrained solar aura strictly along the eclipse arc
-                aura = _clamp(1.0 - arc_dist / (arc_w * 2.6)) * _clamp(1.0 - ang_to_arc / (eclipse_half + 0.1))
-                col = _blend(col, VOLT_GLOW, aura * 0.14)
-                arc_a = _clamp((arc_w * 0.5 + aa * 0.5 - arc_dist) / aa)
-                end_a = _clamp((eclipse_half - ang_to_arc) / 0.09 + 0.5)
-                if arc_a > 0.0 and end_a > 0.0:
-                    col = _blend(col, TOXIC_VOLT, arc_a * end_a)
+            # 4) Signature Toxic Chartreuse crossbar on "A" + zenith solar dot (with restrained optical halo)
+            d_slash = _seg_dist(dx, dy, slash_x1, slash_y1, slash_x2, slash_y2)
+            if d_slash < slash_w * 2.4:
+                halo = _clamp(1.0 - d_slash / (slash_w * 2.4))
+                col = _blend(col, VOLT_GLOW, halo * halo * 0.22)
+            if d_slash < slash_w * 0.5 + aa:
+                a_sl = _clamp((slash_w * 0.5 + aa * 0.5 - d_slash) / aa)
+                col = _blend(col, TOXIC_VOLT, a_sl)
 
-            # 4) Cantilevered diagonal monolith bar (Ink Navy beveled shadow + Toxic Chartreuse face)
-            d_shadow = _seg_dist(dx - min_dim * 0.008, dy - min_dim * 0.012, m_x1, m_y1, m_x2, m_y2)
-            a_shadow = _clamp((monolith_w * 0.5 + aa - d_shadow) / (aa * 1.4)) * 0.55
-            if a_shadow > 0.0:
-                col = _blend(col, INK_VOID, a_shadow)
-
-            d_mono = _seg_dist(dx, dy, m_x1, m_y1, m_x2, m_y2)
-            a_mono = _clamp((monolith_w * 0.5 + aa * 0.5 - d_mono) / aa)
-            # Clean diagonal bevel cut: fade top cleanly into the aperture gap
-            if a_mono > 0.0:
-                col = _blend(col, TOXIC_VOLT, a_mono)
-
-            # 5) Dark optical cutout separating solar core from monolith for crisp legibility
-            d_core = math.hypot(dx - core_x, dy - core_y)
-            cut_r = core_r * 1.58
-            if d_core < cut_r + aa:
-                a_cut = _clamp((cut_r + aa * 0.5 - d_core) / aa)
-                col = _blend(col, INK_NAVY, a_cut * 0.96)
-
-            # 6) Luminous Toxic Chartreuse solar core
-            if d_core < core_r * 2.8:
-                core_halo = _clamp(1.0 - d_core / (core_r * 2.8)) * 0.20
-                col = _blend(col, VOLT_GLOW, core_halo)
-            if d_core < core_r + aa:
-                a_core = _clamp((core_r + aa * 0.5 - d_core) / aa)
-                col = _blend(col, TOXIC_VOLT, a_core)
+            d_dot = math.hypot(dx - dot_x, dy - dot_y)
+            if d_dot < dot_r * 3.0:
+                d_halo = _clamp(1.0 - d_dot / (dot_r * 3.0))
+                col = _blend(col, VOLT_GLOW, d_halo * d_halo * 0.28)
+            if d_dot < dot_r + aa:
+                a_dot = _clamp((dot_r + aa * 0.5 - d_dot) / aa)
+                col = _blend(col, TOXIC_VOLT, a_dot)
 
             rows.append(int(_clamp(col[0], 0, 255)))
             rows.append(int(_clamp(col[1], 0, 255)))
@@ -231,7 +250,7 @@ def _png_chunk(chunk_type: bytes, data: bytes) -> bytes:
 
 
 def _encode_png(width: int, height: int, rgba_rows: bytes) -> bytes:
-    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)  # 8-bit RGBA
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
     idat = zlib.compress(rgba_rows, level=9)
     return (
         b"\x89PNG\r\n\x1a\n"
@@ -243,10 +262,10 @@ def _encode_png(width: int, height: int, rgba_rows: bytes) -> bytes:
 
 def main() -> None:
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
-    for filename, w, h, draw_frame in TARGETS:
+    for filename, w, h, is_large in TARGETS:
         out_path = ASSETS_DIR / filename
-        out_path.write_bytes(_render_asset(w, h, draw_frame))
-        print(f"Generated RA Solar Aperture {filename} ({w}x{h}) -> {out_path.stat().st_size} bytes")
+        out_path.write_bytes(_render_asset(w, h, is_large))
+        print(f"Generated Smoked Glass RA icon {filename} ({w}x{h}) -> {out_path.stat().st_size} bytes")
 
 
 if __name__ == "__main__":
