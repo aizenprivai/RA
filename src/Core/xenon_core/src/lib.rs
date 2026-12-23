@@ -9,6 +9,7 @@ pub mod diff;
 pub mod ffi;
 pub mod permissions;
 pub mod syntax;
+pub mod templates;
 pub mod terminal;
 
 use serde::{Deserialize, Serialize};
@@ -49,8 +50,8 @@ pub fn run_health_check() -> Value {
         ),
     });
 
-    // 2. Syntax tokenizer
-    let tokens = syntax::tokenize("rust", "pub fn xenon() -> bool { true } // ok");
+    // 2. Syntax tokenizer (with UTF-16 span verification)
+    let tokens = syntax::tokenize("rust", "pub fn xenon() -> bool { true } // café");
     let has_kw = tokens.iter().any(|t| t.kind == syntax::TokenKind::Keyword);
     let has_comment = tokens.iter().any(|t| t.kind == syntax::TokenKind::Comment);
     checks.push(HealthSubsystem {
@@ -119,6 +120,14 @@ pub fn run_health_check() -> Value {
         detail: "internal interpreter ready".to_string(),
     });
 
+    // 7. Project templates
+    let tpls = templates::list_templates();
+    checks.push(HealthSubsystem {
+        name: "templates",
+        ok: tpls.len() == 5,
+        detail: format!("{} templates ready", tpls.len()),
+    });
+
     let all_ok = checks.iter().all(|c| c.ok);
     json!({
         "ok": all_ok,
@@ -169,6 +178,34 @@ pub fn dispatch_command(json_input: &str) -> String {
                 .unwrap_or("");
             let tokens = syntax::tokenize(language, source);
             json!({ "ok": true, "language": language, "tokens": tokens })
+        }
+        "syntax.detect" => {
+            let path = req
+                .payload
+                .get("path")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            json!({ "ok": true, "language": syntax::language_from_extension(path) })
+        }
+        "templates.list" => json!({
+            "ok": true,
+            "templates": templates::list_templates()
+        }),
+        "templates.generate" => {
+            let tid = req
+                .payload
+                .get("template_id")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let pname = req
+                .payload
+                .get("project_name")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            match templates::generate_template_files(tid, pname) {
+                Ok(gen) => json!({ "ok": true, "result": gen }),
+                Err(msg) => json!({ "ok": false, "error": msg }),
+            }
         }
         "agents.list" => {
             let registry = agents::AgentRegistry::with_defaults();
@@ -235,7 +272,12 @@ pub fn dispatch_command(json_input: &str) -> String {
                 .get("line")
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            let state = terminal::TerminalState::sample_phase1();
+            let state = req
+                .payload
+                .get("state")
+                .cloned()
+                .and_then(|v| serde_json::from_value::<terminal::TerminalState>(v).ok())
+                .unwrap_or_else(terminal::TerminalState::sample_phase1);
             let exec_res = terminal::execute_command(cmd, &state);
             json!({ "ok": exec_res.ok, "result": exec_res })
         }

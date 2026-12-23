@@ -9,25 +9,34 @@
     <Page.Resources>
         <!-- Gentle pulsing animation for discreet active agent pills -->
         <Storyboard x:Name="AgentPulseStoryboard" RepeatBehavior="Forever" AutoReverse="True">
-            <DoubleAnimation Storyboard.TargetName="PillArchDot" Storyboard.TargetProperty="Opacity" From="0.35" To="1.0" Duration="0:0:1.3" />
-            <DoubleAnimation Storyboard.TargetName="PillDevDot" Storyboard.TargetProperty="Opacity" From="0.45" To="1.0" Duration="0:0:1.6" />
-            <DoubleAnimation Storyboard.TargetName="PillRevDot" Storyboard.TargetProperty="Opacity" From="0.30" To="0.90" Duration="0:0:1.9" />
+            <DoubleAnimation Storyboard.TargetName="PillArchDot" Storyboard.TargetProperty="Opacity" From="0.35" To="1.0" Duration="0:0:1.4" />
+            <DoubleAnimation Storyboard.TargetName="PillDevDot" Storyboard.TargetProperty="Opacity" From="0.45" To="1.0" Duration="0:0:1.7" />
+            <DoubleAnimation Storyboard.TargetName="PillRevDot" Storyboard.TargetProperty="Opacity" From="0.30" To="0.90" Duration="0:0:2.1" />
+        </Storyboard>
+
+        <!-- Horizon Synchrone calm breathing line -->
+        <Storyboard x:Name="HorizonBreathStoryboard" RepeatBehavior="Forever" AutoReverse="True">
+            <DoubleAnimation Storyboard.TargetName="HorizonBar" Storyboard.TargetProperty="Opacity" From="0.42" To="0.92" Duration="0:0:2.4" />
         </Storyboard>
     </Page.Resources>
 
     <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="52" />
+            <RowDefinition Height="2" />
+            <RowDefinition x:Name="TopBarRow" Height="50" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="34" />
+            <RowDefinition x:Name="BottomBarRow" Height="32" />
         </Grid.RowDefinitions>
 
-        <!-- TOP STATUS BAR: Workspace · Discreet Pulsing Agent Pills · Status -->
-        <Border Grid.Row="0"
+        <!-- HORIZON SYNCHRONE: 2px living telemetry ribbon -->
+        <Rectangle x:Name="HorizonBar" Grid.Row="0" Fill="{StaticResource XenonAccentBlueBrush}" Opacity="0.7" />
+
+        <!-- TOP STATUS BAR: Brand · Workspace · Quick Tabs · Discreet Pulsing Agent Pills · Status -->
+        <Border x:Name="TopStatusBar" Grid.Row="1"
                 Background="{StaticResource XenonPanelAcrylicBrush}"
                 BorderBrush="{StaticResource XenonBorderSubtleBrush}"
                 BorderThickness="0,0,0,1"
-                Padding="16,0">
+                Padding="14,0">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -36,57 +45,59 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <!-- Brand + Workspace -->
-                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                <!-- Brand + Active Workspace/Project -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                     <Border Width="24" Height="24" CornerRadius="6"
                             Background="#2438A1FF" BorderBrush="{StaticResource XenonAccentBlueBrush}" BorderThickness="1">
                         <TextBlock Text="X" FontWeight="Bold" FontSize="13"
                                    Foreground="{StaticResource XenonAccentBlueBrush}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
-                    <TextBlock x:Uid="AppTitle" Text="XENON Studio" FontWeight="SemiBold" FontSize="14"
+                    <TextBlock x:Uid="AppTitle" Text="XENON Studio" FontWeight="SemiBold" FontSize="13"
                                Foreground="{StaticResource XenonTextPrimaryBrush}" VerticalAlignment="Center" />
-                    <Rectangle Width="1" Height="16" Fill="{StaticResource XenonBorderStrongBrush}" />
-                    <TextBlock x:Uid="WorkspaceBadge" Text="XENON-Studio · main" FontSize="12"
+                    <Rectangle Width="1" Height="14" Fill="{StaticResource XenonBorderStrongBrush}" />
+                    <TextBlock x:Name="ActiveProjectBadge" Text="default · XENON-Starter" FontSize="12"
                                Foreground="{StaticResource XenonTextSecondaryBrush}" VerticalAlignment="Center" />
                 </StackPanel>
 
-                <!-- Open View Tabs -->
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" Margin="28,0,0,0" VerticalAlignment="Stretch">
-                    <Button x:Name="TabCockpitBtn" x:Uid="TabCockpit" Content="Validation Phase 1"
-                            Style="{StaticResource XenonTabButtonStyle}"
-                            Click="OnSelectCockpitTab" />
-                    <Button x:Name="TabTerminalBtn" x:Uid="TabTerminal" Content="Terminal interne"
-                            Style="{StaticResource XenonTabButtonStyle}"
-                            Click="OnSelectTerminalTab" />
-                    <Button x:Name="TabCodeBtn" x:Uid="TabCodePreview" Content="Code Studio"
-                            Style="{StaticResource XenonTabButtonStyle}"
-                            Click="OnSelectCodeTab" />
+                <!-- Primary View Tabs -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" Margin="20,0,0,0" VerticalAlignment="Stretch">
+                    <Button x:Name="TabHomeBtn" x:Uid="NavHome" Content="Centre IA" Style="{StaticResource XenonTabButtonStyle}" Tag="home" Click="OnNavClicked" />
+                    <Button x:Name="TabWorkspaceBtn" x:Uid="NavWorkspace" Content="Workspaces" Style="{StaticResource XenonTabButtonStyle}" Tag="workspace" Click="OnNavClicked" />
+                    <Button x:Name="TabCodeBtn" x:Uid="NavCode" Content="Code Studio" Style="{StaticResource XenonTabButtonStyle}" Tag="code" Click="OnNavClicked" />
+                    <Button x:Name="TabAgentsBtn" x:Uid="NavAgents" Content="Agents" Style="{StaticResource XenonTabButtonStyle}" Tag="agents" Click="OnNavClicked" />
+                    <Button x:Name="TabTerminalBtn" x:Uid="NavTerminal" Content="Terminal" Style="{StaticResource XenonTabButtonStyle}" Tag="terminal" Click="OnNavClicked" />
                 </StackPanel>
 
                 <!-- Discreet Top-Bar Agent Pills (always present, gently pulsing) -->
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,18,0">
-                    <Border Style="{StaticResource XenonAgentPillStyle}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <Ellipse x:Name="PillArchDot" Width="6" Height="6" Fill="{StaticResource XenonAccentVioletBrush}" />
-                            <TextBlock Text="Arch" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
-                        </StackPanel>
-                    </Border>
-                    <Border Style="{StaticResource XenonAgentPillStyle}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <Ellipse x:Name="PillDevDot" Width="6" Height="6" Fill="{StaticResource XenonAccentBlueBrush}" />
-                            <TextBlock Text="Dev" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
-                        </StackPanel>
-                    </Border>
-                    <Border Style="{StaticResource XenonAgentPillStyle}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <Ellipse x:Name="PillRevDot" Width="6" Height="6" Fill="{StaticResource XenonSuccessBrush}" />
-                            <TextBlock Text="Rev" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
-                        </StackPanel>
-                    </Border>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center" Margin="0,0,14,0">
+                    <Button Background="Transparent" BorderThickness="0" Padding="0" Click="OnAgentPillClicked">
+                        <Border Style="{StaticResource XenonAgentPillStyle}">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <Ellipse x:Name="PillArchDot" Width="6" Height="6" Fill="{StaticResource XenonAccentVioletBrush}" />
+                                <TextBlock Text="Arch" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                            </StackPanel>
+                        </Border>
+                    </Button>
+                    <Button Background="Transparent" BorderThickness="0" Padding="0" Click="OnAgentPillClicked">
+                        <Border Style="{StaticResource XenonAgentPillStyle}">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <Ellipse x:Name="PillDevDot" Width="6" Height="6" Fill="{StaticResource XenonAccentBlueBrush}" />
+                                <TextBlock Text="Dev" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                            </StackPanel>
+                        </Border>
+                    </Button>
+                    <Button Background="Transparent" BorderThickness="0" Padding="0" Click="OnAgentPillClicked">
+                        <Border Style="{StaticResource XenonAgentPillStyle}">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <Ellipse x:Name="PillRevDot" Width="6" Height="6" Fill="{StaticResource XenonSuccessBrush}" />
+                                <TextBlock Text="Rev" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                            </StackPanel>
+                        </Border>
+                    </Button>
                 </StackPanel>
 
-                <!-- Network / Gemini Badge -->
+                <!-- Network / Gemini Status Badge -->
                 <Border Grid.Column="3" VerticalAlignment="Center"
                         Background="{StaticResource XenonBgElevatedBrush}"
                         BorderBrush="{StaticResource XenonBorderSubtleBrush}"
@@ -98,68 +109,456 @@
             </Grid>
         </Border>
 
-        <!-- MAIN BODY: Left Rail · Center AI-First Canvas · Right Collapsible Context Panel -->
-        <Grid Grid.Row="1">
+        <!-- MAIN BODY: Left Rail · Center Workspace · Right Collapsible Context Panel -->
+        <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="64" />
+                <ColumnDefinition x:Name="LeftRailColumn" Width="60" />
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition x:Name="ContextPanelColumn" Width="284" />
+                <ColumnDefinition x:Name="ContextPanelColumn" Width="264" />
             </Grid.ColumnDefinitions>
 
-            <!-- LEFT ICON RAIL -->
-            <Border Grid.Column="0"
+            <!-- LEFT ICON RAIL (9 Sections + Zen Mode) -->
+            <Border x:Name="LeftRailBorder" Grid.Column="0"
                     Background="{StaticResource XenonPanelAcrylicBrush}"
                     BorderBrush="{StaticResource XenonBorderSubtleBrush}"
                     BorderThickness="0,0,1,0"
-                    Padding="8,14">
-                <StackPanel Spacing="10">
-                    <Button Style="{StaticResource XenonRailButtonStyle}" ToolTipService.ToolTip="AI Center" Click="OnSelectCockpitTab">
-                        <FontIcon Glyph="&#xE8F1;" FontSize="16" />
-                    </Button>
-                    <Button Style="{StaticResource XenonRailButtonStyle}" ToolTipService.ToolTip="Code Studio" Click="OnSelectCodeTab">
-                        <FontIcon Glyph="&#xE943;" FontSize="16" />
-                    </Button>
-                    <Button Style="{StaticResource XenonRailButtonStyle}" ToolTipService.ToolTip="Terminal" Click="OnSelectTerminalTab">
-                        <FontIcon Glyph="&#xE756;" FontSize="16" />
-                    </Button>
-                    <Button Style="{StaticResource XenonRailButtonStyle}" ToolTipService.ToolTip="Context Panel" Click="OnToggleContextPanel">
-                        <FontIcon Glyph="&#xE90D;" FontSize="16" />
-                    </Button>
-                    <Button Style="{StaticResource XenonRailButtonStyle}" ToolTipService.ToolTip="Command Palette (Y)" Click="OnTogglePalette">
-                        <FontIcon Glyph="&#xE721;" FontSize="16" />
-                    </Button>
-                </StackPanel>
+                    Padding="7,12">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Spacing="6">
+                        <Button x:Name="RailHomeBtn" Style="{StaticResource XenonRailButtonStyle}" ToolTipService.ToolTip="AI Center" Tag="home" Click="OnNavClicked">
+                            <FontIcon Glyph="&#xE80F;" FontSize="15" />
+                        </Button>
+                        <Button x:Name="RailWorkspaceBtn" Style="{StaticResource XenonRailButtonStyle}" ToolTipService.ToolTip="Workspaces &amp; Projects" Tag="workspace" Click="OnNavClicked">
+                            <FontIcon Glyph="&#xE8B7;" FontSize="15" />
+                        </Button>
+                        <Button x:Name="RailCodeBtn" Style="{StaticResource XenonRailButtonStyle}" ToolTipService.ToolTip="Code Studio" Tag="code" Click="OnNavClicked">
+                            <FontIcon Glyph="&#xE943;" FontSize="15" />
+                        </Button>
+                        <Button x:Name="RailAgentsBtn" Style="{StaticResource XenonRailButtonStyle}" ToolTipService.ToolTip="Agent Center" Tag="agents" Click="OnNavClicked">
+                            <FontIcon Glyph="&#xE99A;" FontSize="15" />
+                        </Button>
+                        <Button x:Name="RailTerminalBtn" Style="{StaticResource XenonRailButtonStyle}" ToolTipService.ToolTip="Internal Terminal" Tag="terminal" Click="OnNavClicked">
+                            <FontIcon Glyph="&#xE756;" FontSize="15" />
+                        </Button>
+                        <Button x:Name="RailAiBtn" Style="{StaticResource XenonRailButtonStyle}" ToolTipService.ToolTip="AI Providers (Gemini)" Tag="ai" Click="OnNavClicked">
+                            <FontIcon Glyph="&#xE945;" FontSize="15" />
+                        </Button>
+                        <Button x:Name="RailGitHubBtn" Style="{StaticResource XenonRailButtonStyle}" ToolTipService.ToolTip="GitHub" Tag="github" Click="OnNavClicked">
+                            <FontIcon Glyph="&#xE8A7;" FontSize="15" />
+                        </Button>
+                        <Button x:Name="RailDiagnosticsBtn" Style="{StaticResource XenonRailButtonStyle}" ToolTipService.ToolTip="Diagnostics" Tag="diagnostics" Click="OnNavClicked">
+                            <FontIcon Glyph="&#xE9D9;" FontSize="15" />
+                        </Button>
+                        <Button x:Name="RailSettingsBtn" Style="{StaticResource XenonRailButtonStyle}" ToolTipService.ToolTip="Settings" Tag="settings" Click="OnNavClicked">
+                            <FontIcon Glyph="&#xE713;" FontSize="15" />
+                        </Button>
+                    </StackPanel>
+                    <StackPanel Grid.Row="1" Spacing="6">
+                        <Button Style="{StaticResource XenonRailButtonStyle}" ToolTipService.ToolTip="Cockpit Zen (LT+RT / Ctrl+Shift+Z)" Click="OnToggleZenMode">
+                            <FontIcon Glyph="&#xE740;" FontSize="14" />
+                        </Button>
+                        <Button Style="{StaticResource XenonRailButtonStyle}" ToolTipService.ToolTip="Context Panel (Ctrl+B)" Click="OnToggleContextPanel">
+                            <FontIcon Glyph="&#xE90D;" FontSize="14" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
             </Border>
 
             <!-- CENTER WORKSPACE -->
-            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="28,24">
-                <StackPanel Spacing="20" MaxWidth="980">
+            <Grid x:Name="CenterWorkspaceGrid" Grid.Column="1" Padding="24,20">
 
-                    <!-- VIEW 1: PHASE 1 VALIDATION COCKPIT -->
-                    <StackPanel x:Name="CockpitView" Spacing="20">
+                <!-- 1. AI CENTER / HOME -->
+                <ScrollViewer x:Name="HomeView" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="18" MaxWidth="980">
                         <StackPanel Spacing="6">
-                            <TextBlock x:Uid="HeroTitle" Text="Cockpit de validation Xbox"
-                                       FontSize="28" FontWeight="SemiBold"
+                            <TextBlock x:Name="HomeGreetingText" Text="XENON Cockpit" FontSize="28" FontWeight="SemiBold"
                                        Foreground="{StaticResource XenonTextPrimaryBrush}" />
-                            <TextBlock x:Uid="HeroSubtitle"
-                                       Text="Environnement autonome IA pour Xbox Series S/X — moteur natif Rust + interface UWP WinUI 2.8 sans PC requis."
-                                       FontSize="14" TextWrapping="Wrap"
+                            <TextBlock Text="Environnement IA autonome · Xbox Series S/X · v0.2.0-alpha" FontSize="14"
                                        Foreground="{StaticResource XenonTextSecondaryBrush}" />
                         </StackPanel>
 
+                        <Grid ColumnSpacing="14" RowSpacing="14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Style="{StaticResource XenonCardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="Active project" FontSize="12" Foreground="{StaticResource XenonTextSecondaryBrush}" />
+                                    <TextBlock x:Name="HomeProjectText" Text="default / XENON-Starter" FontSize="20" FontWeight="SemiBold"
+                                               Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button Content="Open Code Studio" Style="{StaticResource XenonPrimaryButtonStyle}" Tag="code" Click="OnNavClicked" />
+                                        <Button Content="Browse files" Style="{StaticResource XenonGhostButtonStyle}" Tag="workspace" Click="OnNavClicked" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="1" Style="{StaticResource XenonCardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="Quick cockpit actions" FontSize="12" Foreground="{StaticResource XenonTextSecondaryBrush}" />
+                                    <TextBlock Text="Rust core + WinUI 2.8 + Gemini API" FontSize="16" FontWeight="SemiBold"
+                                               Foreground="{StaticResource XenonAccentVioletBrush}" />
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button Content="Run neofetch" Style="{StaticResource XenonGhostButtonStyle}" Click="OnRunNeofetchShortcut" />
+                                        <Button Content="Cockpit Zen" Style="{StaticResource XenonGhostButtonStyle}" Click="OnToggleZenMode" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <Border Style="{StaticResource XenonCardBorderStyle}">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="Quick shortcuts" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <Button Content="Agent Center" Style="{StaticResource XenonGhostButtonStyle}" Tag="agents" Click="OnNavClicked" />
+                                    <Button Content="AI Providers" Style="{StaticResource XenonGhostButtonStyle}" Tag="ai" Click="OnNavClicked" />
+                                    <Button Content="Diagnostics" Style="{StaticResource XenonGhostButtonStyle}" Tag="diagnostics" Click="OnNavClicked" />
+                                    <Button Content="Settings" Style="{StaticResource XenonGhostButtonStyle}" Tag="settings" Click="OnNavClicked" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- 2. WORKSPACE & PROJECTS -->
+                <ScrollViewer x:Name="WorkspaceView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="16" MaxWidth="1040">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="Workspaces &amp; Projects" FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                <Button x:Uid="ExportZipBtn" Content="Exporter ZIP" Style="{StaticResource XenonGhostButtonStyle}" Click="OnExportZipClicked" />
+                                <Button x:Uid="ImportZipBtn" Content="Importer ZIP" Style="{StaticResource XenonGhostButtonStyle}" Click="OnImportZipClicked" />
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock x:Name="WorkspaceStatusText" Text="LocalFolder sandbox ready." FontSize="12" Foreground="{StaticResource XenonAccentBlueBrush}" />
+
+                        <!-- Workspace + Project creation row -->
+                        <Grid ColumnSpacing="14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <Border Grid.Column="0" Style="{StaticResource XenonCardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="Workspaces" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                                    <ComboBox x:Name="WorkspaceCombo" HorizontalAlignment="Stretch" SelectionChanged="OnWorkspaceSelectionChanged" />
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="NewWorkspaceBox" Grid.Column="0" PlaceholderText="new-workspace" />
+                                        <Button Grid.Column="1" Content="Create" Style="{StaticResource XenonPrimaryButtonStyle}" Click="OnCreateWorkspaceClicked" />
+                                        <Button Grid.Column="2" Content="Delete" Style="{StaticResource XenonDangerButtonStyle}" Click="OnDeleteWorkspaceClicked" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Grid.Column="1" Style="{StaticResource XenonCardBorderStyle}">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="Projects &amp; Rust Templates" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                                    <ComboBox x:Name="ProjectCombo" HorizontalAlignment="Stretch" SelectionChanged="OnProjectSelectionChanged" />
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="150" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="NewProjectBox" Grid.Column="0" PlaceholderText="project-name" />
+                                        <ComboBox x:Name="TemplateCombo" Grid.Column="1" HorizontalAlignment="Stretch" />
+                                        <Button Grid.Column="2" Content="Create" Style="{StaticResource XenonPrimaryButtonStyle}" Click="OnCreateProjectClicked" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <!-- Files browser + Search -->
+                        <Border Style="{StaticResource XenonCardBorderStyle}">
+                            <StackPanel Spacing="10">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="220" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="NewEntryPathBox" Grid.Column="0" PlaceholderText="src/hello.rs or docs/notes" />
+                                    <TextBox x:Name="SearchProjectBox" Grid.Column="1" PlaceholderText="Search project..." KeyDown="OnSearchProjectKeyDown" />
+                                    <Button Grid.Column="2" Content="New file" Style="{StaticResource XenonGhostButtonStyle}" Click="OnCreateFileClicked" />
+                                    <Button Grid.Column="3" Content="New folder" Style="{StaticResource XenonGhostButtonStyle}" Click="OnCreateFolderClicked" />
+                                </Grid>
+
+                                <ListView x:Name="ProjectFilesList" MaxHeight="260" SelectionMode="Single" DoubleTapped="OnFileDoubleTapped">
+                                    <ListView.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding RelativePath}" FontFamily="Cascadia Code, Consolas" FontSize="12"
+                                                       Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                                        </DataTemplate>
+                                    </ListView.ItemTemplate>
+                                </ListView>
+
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Content="Open in Code Studio" Style="{StaticResource XenonPrimaryButtonStyle}" Click="OnOpenSelectedFileClicked" />
+                                    <Button Content="Search" Style="{StaticResource XenonGhostButtonStyle}" Click="OnSearchProjectClicked" />
+                                    <Button Content="Delete selected" Style="{StaticResource XenonDangerButtonStyle}" Click="OnDeleteSelectedFileClicked" />
+                                </StackPanel>
+
+                                <TextBlock x:Name="SearchResultsText" Text="" FontFamily="Cascadia Code, Consolas" FontSize="11"
+                                           TextWrapping="Wrap" Foreground="{StaticResource XenonTextSecondaryBrush}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- 3. NATIVE CODE STUDIO (Zero WebView2 · Rust UTF-16 highlighting) -->
+                <Grid x:Name="CodeView" Visibility="Collapsed" RowSpacing="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Open Tabs Strip -->
+                    <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="EditorTabsBar" Orientation="Horizontal" Spacing="4" />
+                    </ScrollViewer>
+
+                    <!-- Toolbar -->
+                    <Grid Grid.Row="1" ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" x:Uid="SaveBtn" Content="Enregistrer [Ctrl+S]" Style="{StaticResource XenonPrimaryButtonStyle}" Click="OnSaveFileClicked" />
+                        <Button Grid.Column="1" x:Uid="UndoBtn" Content="Annuler" Style="{StaticResource XenonGhostButtonStyle}" Click="OnUndoClicked" />
+                        <Button Grid.Column="2" x:Uid="RedoBtn" Content="Rétablir" Style="{StaticResource XenonGhostButtonStyle}" Click="OnRedoClicked" />
+                        <Button Grid.Column="3" Content="Find" Style="{StaticResource XenonGhostButtonStyle}" Click="OnToggleFindBarClicked" />
+                        <TextBlock x:Name="EditorFileLabel" Grid.Column="4" VerticalAlignment="Center" Margin="10,0,0,0"
+                                   FontFamily="Cascadia Code, Consolas" FontSize="12" Foreground="{StaticResource XenonTextSecondaryBrush}" Text="No file open" />
+                        <Border Grid.Column="5" Background="#1FA371F7" BorderBrush="#48A371F7" BorderThickness="1" CornerRadius="10" Padding="10,3">
+                            <TextBlock x:Name="EditorLangBadge" Text="plain" FontSize="11" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                        </Border>
+                    </Grid>
+
+                    <!-- Find & Replace Bar -->
+                    <Border x:Name="FindBar" Grid.Row="2" Visibility="Collapsed" Style="{StaticResource XenonCardBorderStyle}" Padding="10,8">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="FindBox" Grid.Column="0" PlaceholderText="Find..." />
+                            <TextBox x:Name="ReplaceBox" Grid.Column="1" PlaceholderText="Replace with..." />
+                            <Button Grid.Column="2" Content="Replace all" Style="{StaticResource XenonPrimaryButtonStyle}" Click="OnReplaceAllClicked" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Editor Body: Line Numbers Gutter + Native RichEditBox -->
+                    <Border Grid.Row="3" Background="{StaticResource XenonBgPanelBrush}"
+                            BorderBrush="{StaticResource XenonBorderSubtleBrush}" BorderThickness="1" CornerRadius="8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="52" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Hidden"
+                                          Background="#0D1017" Padding="6,10">
+                                <TextBlock x:Name="LineNumbersText" Text="1" FontFamily="Cascadia Code, Consolas" FontSize="13"
+                                           LineHeight="20" TextAlignment="Right" Foreground="{StaticResource XenonTextMutedBrush}" />
+                            </ScrollViewer>
+                            <RichEditBox x:Name="CodeEditorBox" Grid.Column="1"
+                                         FontFamily="Cascadia Code, Consolas" FontSize="13"
+                                         Background="Transparent" BorderThickness="0"
+                                         Foreground="{StaticResource XenonTextPrimaryBrush}"
+                                         AcceptsReturn="True"
+                                         TextChanged="OnEditorTextChanged"
+                                         KeyDown="OnEditorKeyDown" />
+                        </Grid>
+                    </Border>
+
+                    <TextBlock x:Name="EditorStatusText" Grid.Row="4" FontSize="11" Foreground="{StaticResource XenonTextMutedBrush}" Text="Ready" />
+                </Grid>
+
+                <!-- 4. AGENT CENTER -->
+                <ScrollViewer x:Name="AgentsView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="16" MaxWidth="980">
+                        <TextBlock Text="Agent Center" FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+
+                        <Border Style="{StaticResource XenonCardBorderStyle}">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="Active Rust agent roster" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource XenonAccentVioletBrush}" />
+                                <ListView x:Name="AgentsRosterList" MaxHeight="220">
+                                    <ListView.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Spacing="2" Padding="0,4">
+                                                <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="13" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                                                <TextBlock Text="{Binding Role}" FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource XenonTextSecondaryBrush}" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ListView.ItemTemplate>
+                                </ListView>
+                            </StackPanel>
+                        </Border>
+
+                        <Grid ColumnSpacing="14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Custom Agent Creator -->
+                            <Border Grid.Column="0" Style="{StaticResource XenonCardBorderStyle}">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="Create custom agent" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                                    <TextBox x:Name="CustomAgentIdBox" PlaceholderText="id (e.g. perf-coach)" />
+                                    <TextBox x:Name="CustomAgentNameBox" PlaceholderText="Display name" />
+                                    <TextBox x:Name="CustomAgentRoleBox" PlaceholderText="Specialized role" />
+                                    <Button Content="Validate &amp; register" Style="{StaticResource XenonPrimaryButtonStyle}" Click="OnCreateCustomAgentClicked" />
+                                    <TextBlock x:Name="CustomAgentStatusText" Text="" FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource XenonTextSecondaryBrush}" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Plugin / Skill Manifest Validator -->
+                            <Border Grid.Column="1" Style="{StaticResource XenonCardBorderStyle}">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="Skill / Plugin manifest validator" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                                    <TextBox x:Name="PluginJsonBox" AcceptsReturn="True" MinHeight="110" FontFamily="Cascadia Code, Consolas" FontSize="11"
+                                             Text="{&quot;id&quot;:&quot;xenon-rust-pack&quot;,&quot;name&quot;:&quot;Rust Pack&quot;,&quot;version&quot;:&quot;1.0.0&quot;,&quot;skills&quot;:[{&quot;id&quot;:&quot;lint-tips&quot;,&quot;name&quot;:&quot;Lint Tips&quot;,&quot;description&quot;:&quot;Clippy help&quot;,&quot;instructions&quot;:&quot;Suggest clean idiomatic fixes.&quot;}]}" />
+                                    <Button Content="Validate manifest" Style="{StaticResource XenonGhostButtonStyle}" Click="OnValidatePluginClicked" />
+                                    <TextBlock x:Name="PluginStatusText" Text="" FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource XenonTextSecondaryBrush}" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- 5. INTERNAL TERMINAL (RichTextBlock for colored neofetch!) -->
+                <Grid x:Name="TerminalView" Visibility="Collapsed" RowSpacing="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" x:Uid="NavTerminal" Text="Terminal" FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                            <Button Content="neofetch" Style="{StaticResource XenonGhostButtonStyle}" Click="OnRunNeofetchShortcut" />
+                            <Button Content="help" Style="{StaticResource XenonGhostButtonStyle}" Click="OnRunHelpShortcut" />
+                            <Button Content="clear" Style="{StaticResource XenonGhostButtonStyle}" Click="OnRunClearShortcut" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Grid.Row="1" Background="#090B10" BorderBrush="{StaticResource XenonBorderSubtleBrush}" BorderThickness="1" CornerRadius="8" Padding="18,14">
+                        <ScrollViewer x:Name="TerminalScroll" VerticalScrollBarVisibility="Auto">
+                            <RichTextBlock x:Name="TerminalRichOutput" FontFamily="Cascadia Code, Consolas" FontSize="14"
+                                           IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+                        </ScrollViewer>
+                    </Border>
+
+                    <Grid Grid.Row="2" ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="TerminalInputBox" Grid.Column="0"
+                                 FontFamily="Cascadia Code, Consolas" FontSize="13"
+                                 PlaceholderText="neofetch | help | ls | cat | mkdir | touch | find | grep | project info"
+                                 KeyDown="OnTerminalInputKeyDown" />
+                        <Button Grid.Column="1" x:Uid="TerminalRunBtn" Content="Exécuter" Style="{StaticResource XenonPrimaryButtonStyle}" Click="OnTerminalRunClicked" />
+                    </Grid>
+                </Grid>
+
+                <!-- 6. AI PROVIDERS (PasswordVault + Live Gemini Model Discovery) -->
+                <ScrollViewer x:Name="AiView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="16" MaxWidth="920">
+                        <TextBlock Text="AI Providers · Google Gemini" FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+
+                        <Border Style="{StaticResource XenonCardBorderStyle}">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="API key (stored securely in Xbox PasswordVault)" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                                <TextBlock x:Name="GeminiKeyStatusText" Text="No key stored." FontSize="12" Foreground="{StaticResource XenonTextSecondaryBrush}" />
+                                <PasswordBox x:Name="GeminiKeyBox" PlaceholderText="Paste Gemini API key..." />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Content="Save key in Vault" Style="{StaticResource XenonPrimaryButtonStyle}" Click="OnSaveGeminiKeyClicked" />
+                                    <Button Content="Remove key" Style="{StaticResource XenonDangerButtonStyle}" Click="OnClearGeminiKeyClicked" />
+                                    <Button x:Uid="DiscoverModelsBtn" Content="Découvrir les modèles Gemini" Style="{StaticResource XenonGhostButtonStyle}" Click="OnDiscoverModelsClicked" />
+                                </StackPanel>
+                                <TextBlock x:Name="GeminiDiscoveryStatusText" Text="" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource XenonAccentBlueBrush}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource XenonCardBorderStyle}">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="Discovered models (live GET /v1beta/models)" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                                <ListView x:Name="GeminiModelsList" MaxHeight="260" SelectionChanged="OnGeminiModelSelected">
+                                    <ListView.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Spacing="2" Padding="0,4">
+                                                <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="13" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                                                <TextBlock Text="{Binding Name}" FontFamily="Cascadia Code, Consolas" FontSize="11" Foreground="{StaticResource XenonAccentVioletBrush}" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ListView.ItemTemplate>
+                                </ListView>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- 7. GITHUB -->
+                <ScrollViewer x:Name="GitHubView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="16" MaxWidth="920">
+                        <TextBlock Text="GitHub Integration" FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                        <Border Style="{StaticResource XenonCardBorderStyle}">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="Repository: aizenprivai/XENON-Studio" FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                                <TextBlock x:Name="GitHubTokenStatusText" Text="No token stored in PasswordVault." FontSize="12" Foreground="{StaticResource XenonTextSecondaryBrush}" />
+                                <PasswordBox x:Name="GitHubTokenBox" PlaceholderText="Optional PAT for Phase 6 preview..." />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Content="Save token in Vault" Style="{StaticResource XenonPrimaryButtonStyle}" Click="OnSaveGitHubTokenClicked" />
+                                    <Button Content="Remove token" Style="{StaticResource XenonDangerButtonStyle}" Click="OnClearGitHubTokenClicked" />
+                                </StackPanel>
+                                <TextBlock Text="Full OAuth Device Flow, branches, diffs, PRs, Issues, and GitHub Actions monitoring arrive in Phase 6."
+                                           FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource XenonTextMutedBrush}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- 8. DIAGNOSTICS -->
+                <ScrollViewer x:Name="DiagnosticsView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="16" MaxWidth="980">
                         <StackPanel Orientation="Horizontal" Spacing="12">
-                            <Button x:Name="RunChecksBtn" x:Uid="RunHealthCheckBtn"
-                                    Content="Relancer les tests locaux"
-                                    Style="{StaticResource XenonPrimaryButtonStyle}"
-                                    Click="OnRunChecksClicked" />
-                            <Button x:Uid="ToggleContextBtn"
-                                    Content="Panneau contexte"
-                                    Style="{StaticResource XenonGhostButtonStyle}"
-                                    Click="OnToggleContextPanel" />
+                            <TextBlock Text="Diagnostics" FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                            <Button x:Uid="RunHealthCheckBtn" Content="Relancer les diagnostics" Style="{StaticResource XenonPrimaryButtonStyle}" Click="OnRunChecksClicked" />
+                            <Button Content="Clear log" Style="{StaticResource XenonGhostButtonStyle}" Click="OnClearDiagLogClicked" />
                         </StackPanel>
 
-                        <!-- 2x2 Diagnostic Status Grid -->
-                        <Grid ColumnSpacing="14" RowSpacing="14">
+                        <Grid ColumnSpacing="12" RowSpacing="12">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="*" />
@@ -170,165 +569,141 @@
                             </Grid.RowDefinitions>
 
                             <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource XenonCardBorderStyle}">
-                                <StackPanel Spacing="6">
-                                    <TextBlock x:Uid="CardDeviceFamily" Text="Plateforme runtime" FontSize="12"
-                                               Foreground="{StaticResource XenonTextSecondaryBrush}" />
-                                    <TextBlock x:Name="DeviceFamilyText" Text="—" FontSize="20" FontWeight="SemiBold"
-                                               Foreground="{StaticResource XenonTextPrimaryBrush}" />
-                                    <TextBlock x:Name="DeviceDetailText" Text="UWP x64 · WinUI 2.8" FontSize="12"
-                                               Foreground="{StaticResource XenonTextMutedBrush}" />
+                                <StackPanel Spacing="4">
+                                    <TextBlock x:Uid="CardDeviceFamily" Text="Plateforme runtime" FontSize="12" Foreground="{StaticResource XenonTextSecondaryBrush}" />
+                                    <TextBlock x:Name="DeviceFamilyText" Text="—" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                                    <TextBlock x:Name="DeviceDetailText" Text="UWP x64 · WinUI 2.8" FontSize="11" Foreground="{StaticResource XenonTextMutedBrush}" />
                                 </StackPanel>
                             </Border>
 
                             <Border Grid.Row="0" Grid.Column="1" Style="{StaticResource XenonCardBorderStyle}">
-                                <StackPanel Spacing="6">
-                                    <TextBlock x:Uid="CardLocalStorage" Text="Stockage LocalFolder" FontSize="12"
-                                               Foreground="{StaticResource XenonTextSecondaryBrush}" />
-                                    <TextBlock x:Name="StorageStatusText" Text="—" FontSize="20" FontWeight="SemiBold"
-                                               Foreground="{StaticResource XenonTextPrimaryBrush}" />
-                                    <TextBlock x:Name="StorageDetailText" Text="—" FontSize="12"
-                                               Foreground="{StaticResource XenonTextMutedBrush}" />
+                                <StackPanel Spacing="4">
+                                    <TextBlock x:Uid="CardLocalStorage" Text="Stockage LocalFolder" FontSize="12" Foreground="{StaticResource XenonTextSecondaryBrush}" />
+                                    <TextBlock x:Name="StorageStatusText" Text="—" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                                    <TextBlock x:Name="StorageDetailText" Text="—" FontSize="11" Foreground="{StaticResource XenonTextMutedBrush}" />
                                 </StackPanel>
                             </Border>
 
                             <Border Grid.Row="1" Grid.Column="0" Style="{StaticResource XenonCardBorderStyle}">
-                                <StackPanel Spacing="6">
-                                    <TextBlock x:Uid="CardVault" Text="Coffre PasswordVault" FontSize="12"
-                                               Foreground="{StaticResource XenonTextSecondaryBrush}" />
-                                    <TextBlock x:Name="VaultStatusText" Text="—" FontSize="20" FontWeight="SemiBold"
-                                               Foreground="{StaticResource XenonTextPrimaryBrush}" />
-                                    <TextBlock x:Name="VaultDetailText" Text="—" FontSize="12"
-                                               Foreground="{StaticResource XenonTextMutedBrush}" />
+                                <StackPanel Spacing="4">
+                                    <TextBlock x:Uid="CardVault" Text="Coffre PasswordVault" FontSize="12" Foreground="{StaticResource XenonTextSecondaryBrush}" />
+                                    <TextBlock x:Name="VaultStatusText" Text="—" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                                    <TextBlock x:Name="VaultDetailText" Text="—" FontSize="11" Foreground="{StaticResource XenonTextMutedBrush}" />
                                 </StackPanel>
                             </Border>
 
                             <Border Grid.Row="1" Grid.Column="1" Style="{StaticResource XenonCardBorderStyle}">
-                                <StackPanel Spacing="6">
-                                    <TextBlock x:Uid="CardRustCore" Text="Moteur xenon_core.dll" FontSize="12"
-                                               Foreground="{StaticResource XenonTextSecondaryBrush}" />
-                                    <TextBlock x:Name="RustStatusText" Text="—" FontSize="20" FontWeight="SemiBold"
-                                               Foreground="{StaticResource XenonTextPrimaryBrush}" />
-                                    <TextBlock x:Name="RustDetailText" Text="—" FontSize="12" TextWrapping="Wrap"
-                                               Foreground="{StaticResource XenonTextMutedBrush}" />
+                                <StackPanel Spacing="4">
+                                    <TextBlock x:Uid="CardRustCore" Text="Moteur xenon_core.dll" FontSize="12" Foreground="{StaticResource XenonTextSecondaryBrush}" />
+                                    <TextBlock x:Name="RustStatusText" Text="—" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                                    <TextBlock x:Name="RustDetailText" Text="—" FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource XenonTextMutedBrush}" />
                                 </StackPanel>
                             </Border>
                         </Grid>
 
-                        <!-- Raw JSON Diagnostic Output -->
                         <Border Style="{StaticResource XenonCardBorderStyle}">
-                            <StackPanel Spacing="8">
-                                <TextBlock Text="xenon_core_health_check()" FontFamily="Cascadia Code, Consolas" FontSize="12"
-                                           Foreground="{StaticResource XenonAccentVioletBrush}" />
-                                <TextBox x:Name="HealthJsonBox"
-                                         IsReadOnly="True"
-                                         AcceptsReturn="True"
-                                         TextWrapping="Wrap"
-                                         FontFamily="Cascadia Code, Consolas"
-                                         FontSize="12"
-                                         Background="{StaticResource XenonBgBaseBrush}"
-                                         Foreground="{StaticResource XenonTextSecondaryBrush}"
-                                         BorderBrush="{StaticResource XenonBorderSubtleBrush}"
-                                         MinHeight="120" />
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="xenon_core_health_check()" FontFamily="Cascadia Code, Consolas" FontSize="12" Foreground="{StaticResource XenonAccentVioletBrush}" />
+                                <TextBox x:Name="HealthJsonBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                                         FontFamily="Cascadia Code, Consolas" FontSize="11"
+                                         Background="{StaticResource XenonBgBaseBrush}" Foreground="{StaticResource XenonTextSecondaryBrush}" MinHeight="110" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource XenonCardBorderStyle}">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="diagnostics.log" FontFamily="Cascadia Code, Consolas" FontSize="12" Foreground="{StaticResource XenonTextSecondaryBrush}" />
+                                <TextBox x:Name="DiagLogBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                                         FontFamily="Cascadia Code, Consolas" FontSize="11"
+                                         Background="{StaticResource XenonBgBaseBrush}" Foreground="{StaticResource XenonTextSecondaryBrush}" MinHeight="90" />
                             </StackPanel>
                         </Border>
                     </StackPanel>
+                </ScrollViewer>
 
-                    <!-- VIEW 2: INTERNAL TERMINAL -->
-                    <StackPanel x:Name="TerminalView" Visibility="Collapsed" Spacing="14">
-                        <TextBlock x:Uid="TabTerminal" Text="Terminal interne" FontSize="24" FontWeight="SemiBold"
-                                   Foreground="{StaticResource XenonTextPrimaryBrush}" />
-                        <Border Style="{StaticResource XenonCardBorderStyle}" Padding="16">
+                <!-- 9. SETTINGS -->
+                <ScrollViewer x:Name="SettingsView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="16" MaxWidth="820">
+                        <TextBlock Text="Settings" FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+
+                        <Border Style="{StaticResource XenonCardBorderStyle}">
                             <StackPanel Spacing="12">
-                                <TextBox x:Name="TerminalOutputBox"
-                                         IsReadOnly="True"
-                                         AcceptsReturn="True"
-                                         TextWrapping="Wrap"
-                                         FontFamily="Cascadia Code, Consolas"
-                                         FontSize="13"
-                                         Background="{StaticResource XenonBgBaseBrush}"
-                                         Foreground="{StaticResource XenonTextPrimaryBrush}"
-                                         BorderBrush="{StaticResource XenonBorderSubtleBrush}"
-                                         MinHeight="300" />
-                                <Grid ColumnSpacing="10">
+                                <TextBlock Text="Language (restart app to apply everywhere)" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Content="Français (fr-FR)" Style="{StaticResource XenonGhostButtonStyle}" Tag="fr-FR" Click="OnSetLanguageClicked" />
+                                    <Button Content="English (en-US)" Style="{StaticResource XenonGhostButtonStyle}" Tag="en-US" Click="OnSetLanguageClicked" />
+                                </StackPanel>
+
+                                <Rectangle Height="1" Fill="{StaticResource XenonBorderSubtleBrush}" />
+
+                                <TextBlock Text="Interface density" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Content="TV (Comfortable)" Style="{StaticResource XenonGhostButtonStyle}" Tag="TV" Click="OnSetDensityClicked" />
+                                    <Button Content="Compact (Monitor)" Style="{StaticResource XenonGhostButtonStyle}" Tag="Compact" Click="OnSetDensityClicked" />
+                                </StackPanel>
+
+                                <Rectangle Height="1" Fill="{StaticResource XenonBorderSubtleBrush}" />
+
+                                <ToggleSwitch x:Name="AcrylicToggle" Header="Acrylic translucency" IsOn="True" Toggled="OnAcrylicToggled" />
+
+                                <Rectangle Height="1" Fill="{StaticResource XenonBorderSubtleBrush}" />
+
+                                <TextBlock Text="Xbox Device Portal endpoint (LAN only)" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                                <Grid ColumnSpacing="8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBox x:Name="TerminalInputBox"
-                                             Grid.Column="0"
-                                             FontFamily="Cascadia Code, Consolas"
-                                             FontSize="13"
-                                             PlaceholderText="help | pwd | ls | project info | diagnostics"
-                                             KeyDown="OnTerminalInputKeyDown" />
-                                    <Button Grid.Column="1" x:Uid="TerminalRunBtn" Content="Exécuter"
-                                            Style="{StaticResource XenonPrimaryButtonStyle}"
-                                            Click="OnTerminalRunClicked" />
+                                    <TextBox x:Name="DevicePortalUrlBox" Grid.Column="0" PlaceholderText="https://192.168.1.16:11443" />
+                                    <Button Grid.Column="1" Content="Save" Style="{StaticResource XenonPrimaryButtonStyle}" Click="OnSavePortalUrlClicked" />
                                 </Grid>
+                                <TextBlock x:Name="SettingsStatusText" Text="" FontSize="12" Foreground="{StaticResource XenonSuccessBrush}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource XenonCardBorderStyle}">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="Privacy &amp; Security" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource XenonWarningBrush}" />
+                                <TextBlock Text="Projects stay local in Xbox LocalFolder. No files are ever sent to Gemini or GitHub without your explicit action. API keys and tokens are kept exclusively inside PasswordVault."
+                                           FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource XenonTextSecondaryBrush}" />
                             </StackPanel>
                         </Border>
                     </StackPanel>
+                </ScrollViewer>
 
-                    <!-- VIEW 3: CODE STUDIO PREVIEW -->
-                    <StackPanel x:Name="CodeView" Visibility="Collapsed" Spacing="14">
-                        <TextBlock x:Uid="CodePreviewTitle" Text="Aperçu Code Studio (ouvert à la demande)"
-                                   FontSize="24" FontWeight="SemiBold"
-                                   Foreground="{StaticResource XenonTextPrimaryBrush}" />
-                        <Border Style="{StaticResource XenonCardBorderStyle}">
-                            <TextBlock FontFamily="Cascadia Code, Consolas" FontSize="13" TextWrapping="Wrap"
-                                       Foreground="{StaticResource XenonTextSecondaryBrush}"
-                                       Text="// src/Core/xenon_core/src/lib.rs&#x0a;pub fn dispatch_command(json_input: &amp;str) -&gt; String {&#x0a;    // Wired natively to XAML Code Studio in Phase 3&#x0a;    // Zero WebView2 · Pure UWP XAML + Rust tokenizer&#x0a;}" />
-                        </Border>
-                    </StackPanel>
-                </StackPanel>
-            </ScrollViewer>
+                <!-- Floating Zen Mode Exit Pill -->
+                <Button x:Name="ZenExitPill" Visibility="Collapsed"
+                        x:Uid="ZenExitBtn" Content="Quitter Zen [B]"
+                        HorizontalAlignment="Right" VerticalAlignment="Top"
+                        Opacity="0.72"
+                        Style="{StaticResource XenonGhostButtonStyle}"
+                        Click="OnToggleZenMode" />
+            </Grid>
 
             <!-- RIGHT COLLAPSIBLE CONTEXT & PLAN PANEL -->
             <Border x:Name="ContextPanel" Grid.Column="2"
                     Background="{StaticResource XenonPanelAcrylicBrush}"
                     BorderBrush="{StaticResource XenonBorderSubtleBrush}"
                     BorderThickness="1,0,0,0"
-                    Padding="18,20">
-                <StackPanel Spacing="18">
-                    <TextBlock x:Uid="ContextPanelTitle" Text="Plan &amp; Contexte"
-                               FontSize="14" FontWeight="SemiBold"
-                               Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                    Padding="16,18">
+                <StackPanel Spacing="16">
+                    <TextBlock x:Uid="ContextPanelTitle" Text="Plan &amp; Contexte" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
 
-                    <StackPanel Spacing="10">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Ellipse Width="7" Height="7" Fill="{StaticResource XenonSuccessBrush}" />
-                            <TextBlock x:Uid="ContextStep1" Text="Validation Rust UWP x64" FontSize="12"
-                                       Foreground="{StaticResource XenonTextSecondaryBrush}" />
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Ellipse Width="7" Height="7" Fill="{StaticResource XenonSuccessBrush}" />
-                            <TextBlock x:Uid="ContextStep2" Text="Shell Xenon Cockpit WinUI 2" FontSize="12"
-                                       Foreground="{StaticResource XenonTextSecondaryBrush}" />
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Ellipse Width="7" Height="7" Fill="{StaticResource XenonAccentBlueBrush}" />
-                            <TextBlock x:Uid="ContextStep3" Text="Workflow GitHub Actions" FontSize="12"
-                                       Foreground="{StaticResource XenonTextSecondaryBrush}" />
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Ellipse Width="7" Height="7" Fill="{StaticResource XenonWarningBrush}" />
-                            <TextBlock x:Uid="ContextStep4" Text="Déploiement Device Portal" FontSize="12"
-                                       Foreground="{StaticResource XenonTextSecondaryBrush}" />
-                        </StackPanel>
+                    <StackPanel Spacing="6">
+                        <TextBlock x:Name="CtxWorkspaceText" Text="Workspace: default" FontSize="12" Foreground="{StaticResource XenonTextSecondaryBrush}" />
+                        <TextBlock x:Name="CtxProjectText" Text="Project: XENON-Starter" FontSize="12" Foreground="{StaticResource XenonTextSecondaryBrush}" />
+                        <TextBlock x:Name="CtxCheckpointsText" Text="Checkpoints: 0" FontSize="12" Foreground="{StaticResource XenonSuccessBrush}" />
+                        <TextBlock x:Name="CtxModelText" Text="Gemini: not set" FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource XenonTextMutedBrush}" />
                     </StackPanel>
 
                     <Rectangle Height="1" Fill="{StaticResource XenonBorderSubtleBrush}" />
 
-                    <Border Background="{StaticResource XenonBgElevatedBrush}"
-                            BorderBrush="{StaticResource XenonBorderSubtleBrush}"
-                            BorderThickness="1" CornerRadius="6" Padding="12">
-                        <StackPanel Spacing="6">
-                            <TextBlock x:Uid="SandboxNoticeTitle" Text="Limites sandbox Xbox"
-                                       FontSize="12" FontWeight="SemiBold"
-                                       Foreground="{StaticResource XenonWarningBrush}" />
+                    <Border Background="{StaticResource XenonBgElevatedBrush}" BorderBrush="{StaticResource XenonBorderSubtleBrush}" BorderThickness="1" CornerRadius="6" Padding="12">
+                        <StackPanel Spacing="5">
+                            <TextBlock x:Uid="SandboxNoticeTitle" Text="Limites sandbox Xbox" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource XenonWarningBrush}" />
                             <TextBlock x:Uid="SandboxNoticeBody"
                                        Text="broadFileSystemAccess et les compilateurs OS locaux sont désactivés sur Xbox. Les builds passent par GitHub Actions et les fichiers par LocalFolder / USB."
-                                       FontSize="11" TextWrapping="Wrap"
-                                       Foreground="{StaticResource XenonTextSecondaryBrush}" />
+                                       FontSize="11" TextWrapping="Wrap" Foreground="{StaticResource XenonTextSecondaryBrush}" />
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -336,50 +711,50 @@
         </Grid>
 
         <!-- BOTTOM CONTROLLER LEGEND -->
-        <Border Grid.Row="2"
+        <Border x:Name="BottomLegendBar" Grid.Row="3"
                 Background="{StaticResource XenonBgPanelBrush}"
                 BorderBrush="{StaticResource XenonBorderSubtleBrush}"
                 BorderThickness="0,1,0,0"
-                Padding="16,0">
+                Padding="14,0">
             <TextBlock x:Uid="ControllerLegend"
-                       Text="[Stick G / D-Pad] Naviguer   ·   [LB / RB] Onglets   ·   [Y] Palette   ·   [Menu] Radial   ·   [A] Valider   ·   [B] Fermer"
-                       FontSize="11"
-                       Foreground="{StaticResource XenonTextMutedBrush}"
-                       VerticalAlignment="Center" />
+                       Text="[Stick G / D-Pad] Naviguer · [LB/RB] Onglets · [Y] Palette · [Menu] Radial · [LT+RT] Zen · [A] Valider"
+                       FontSize="11" Foreground="{StaticResource XenonTextMutedBrush}" VerticalAlignment="Center" />
         </Border>
 
         <!-- COMMAND PALETTE OVERLAY (Y / Ctrl+K) -->
-        <Grid x:Name="CommandPaletteOverlay" Grid.RowSpan="3" Visibility="Collapsed" Background="#9905070B">
-            <Border MaxWidth="520" VerticalAlignment="Top" Margin="0,90,0,0"
+        <Grid x:Name="CommandPaletteOverlay" Grid.RowSpan="4" Visibility="Collapsed" Background="#9905070B">
+            <Border MaxWidth="520" VerticalAlignment="Top" Margin="0,78,0,0"
                     Background="{StaticResource XenonOverlayAcrylicBrush}"
                     BorderBrush="{StaticResource XenonAccentBlueBrush}"
                     BorderThickness="1" CornerRadius="10" Padding="18">
-                <StackPanel Spacing="12">
-                    <TextBlock x:Uid="PaletteTitle" Text="Palette de commandes" FontSize="15" FontWeight="SemiBold"
-                               Foreground="{StaticResource XenonTextPrimaryBrush}" />
-                    <Button Content="Validation Phase 1" Style="{StaticResource XenonGhostButtonStyle}" HorizontalAlignment="Stretch" Click="OnPaletteCockpit" />
-                    <Button Content="Terminal interne" Style="{StaticResource XenonGhostButtonStyle}" HorizontalAlignment="Stretch" Click="OnPaletteTerminal" />
-                    <Button Content="Code Studio" Style="{StaticResource XenonGhostButtonStyle}" HorizontalAlignment="Stretch" Click="OnPaletteCode" />
-                    <Button Content="Re-run diagnostics" Style="{StaticResource XenonPrimaryButtonStyle}" HorizontalAlignment="Stretch" Click="OnPaletteRunChecks" />
+                <StackPanel Spacing="8">
+                    <TextBlock x:Uid="PaletteTitle" Text="Palette de commandes" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource XenonTextPrimaryBrush}" />
+                    <Button Content="AI Center" Style="{StaticResource XenonGhostButtonStyle}" HorizontalAlignment="Stretch" Tag="home" Click="OnPaletteNavigate" />
+                    <Button Content="Workspaces &amp; Projects" Style="{StaticResource XenonGhostButtonStyle}" HorizontalAlignment="Stretch" Tag="workspace" Click="OnPaletteNavigate" />
+                    <Button Content="Code Studio" Style="{StaticResource XenonGhostButtonStyle}" HorizontalAlignment="Stretch" Tag="code" Click="OnPaletteNavigate" />
+                    <Button Content="Agent Center" Style="{StaticResource XenonGhostButtonStyle}" HorizontalAlignment="Stretch" Tag="agents" Click="OnPaletteNavigate" />
+                    <Button Content="Terminal (neofetch)" Style="{StaticResource XenonGhostButtonStyle}" HorizontalAlignment="Stretch" Click="OnPaletteNeofetch" />
+                    <Button Content="AI Providers (Gemini)" Style="{StaticResource XenonGhostButtonStyle}" HorizontalAlignment="Stretch" Tag="ai" Click="OnPaletteNavigate" />
+                    <Button Content="Diagnostics" Style="{StaticResource XenonGhostButtonStyle}" HorizontalAlignment="Stretch" Tag="diagnostics" Click="OnPaletteNavigate" />
+                    <Button Content="Toggle Cockpit Zen" Style="{StaticResource XenonPrimaryButtonStyle}" HorizontalAlignment="Stretch" Click="OnPaletteZen" />
                     <Button x:Uid="RadialClose" Content="Fermer [B]" Style="{StaticResource XenonGhostButtonStyle}" HorizontalAlignment="Stretch" Click="OnCloseOverlays" />
                 </StackPanel>
             </Border>
         </Grid>
 
         <!-- RADIAL QUICK-ACTIONS OVERLAY (Menu / Ctrl+M) -->
-        <Grid x:Name="RadialOverlay" Grid.RowSpan="3" Visibility="Collapsed" Background="#A605070B">
-            <Border Width="360" Height="360" CornerRadius="180"
+        <Grid x:Name="RadialOverlay" Grid.RowSpan="4" Visibility="Collapsed" Background="#A605070B">
+            <Border Width="370" Height="370" CornerRadius="185"
                     HorizontalAlignment="Center" VerticalAlignment="Center"
                     Background="{StaticResource XenonOverlayAcrylicBrush}"
                     BorderBrush="{StaticResource XenonAccentVioletBrush}"
                     BorderThickness="1">
-                <Grid Padding="24">
+                <Grid Padding="22">
                     <TextBlock x:Uid="RadialTitle" Text="Actions rapides" FontSize="14" FontWeight="SemiBold"
-                               Foreground="{StaticResource XenonTextPrimaryBrush}"
-                               HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    <Button Content="Cockpit" Style="{StaticResource XenonGhostButtonStyle}" HorizontalAlignment="Center" VerticalAlignment="Top" Click="OnPaletteCockpit" />
-                    <Button Content="Terminal" Style="{StaticResource XenonGhostButtonStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="OnPaletteTerminal" />
-                    <Button Content="Code" Style="{StaticResource XenonGhostButtonStyle}" HorizontalAlignment="Left" VerticalAlignment="Center" Click="OnPaletteCode" />
+                               Foreground="{StaticResource XenonTextPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <Button Content="Code" Style="{StaticResource XenonGhostButtonStyle}" HorizontalAlignment="Center" VerticalAlignment="Top" Tag="code" Click="OnPaletteNavigate" />
+                    <Button Content="neofetch" Style="{StaticResource XenonGhostButtonStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" Click="OnPaletteNeofetch" />
+                    <Button Content="Zen" Style="{StaticResource XenonGhostButtonStyle}" HorizontalAlignment="Left" VerticalAlignment="Center" Click="OnPaletteZen" />
                     <Button x:Uid="RadialClose" Content="Fermer [B]" Style="{StaticResource XenonPrimaryButtonStyle}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Click="OnCloseOverlays" />
                 </Grid>
             </Border>

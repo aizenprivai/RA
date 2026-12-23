@@ -58,7 +58,6 @@ namespace XenonStudio.Xbox.Services
             }
             catch (Exception ex)
             {
-                // Empty vault throws ElementNotFound on some builds; handle gracefully.
                 if (ex.HResult == unchecked((int)0x80070490))
                 {
                     snap.PasswordVaultOk = true;
@@ -112,6 +111,40 @@ namespace XenonStudio.Xbox.Services
             catch
             {
                 // Never throw from error logging.
+            }
+        }
+
+        public static async Task<string> ReadDiagnosticsLogAsync()
+        {
+            try
+            {
+                StorageFolder folder = ApplicationData.Current.LocalFolder;
+                IStorageItem item = await folder.TryGetItemAsync(LogFileName);
+                StorageFile file = item as StorageFile;
+                if (file == null)
+                {
+                    return "No diagnostic errors recorded.";
+                }
+                string text = await FileIO.ReadTextAsync(file);
+                return string.IsNullOrWhiteSpace(text) ? "No diagnostic errors recorded." : text;
+            }
+            catch (Exception ex)
+            {
+                return "Unable to read diagnostics log: " + ex.Message;
+            }
+        }
+
+        public static async Task ClearDiagnosticsLogAsync()
+        {
+            try
+            {
+                StorageFolder folder = ApplicationData.Current.LocalFolder;
+                StorageFile file = await folder.CreateFileAsync(LogFileName, CreationCollisionOption.ReplaceExisting);
+                await FileIO.WriteTextAsync(file, string.Empty);
+            }
+            catch
+            {
+                // Safe ignore.
             }
         }
     }

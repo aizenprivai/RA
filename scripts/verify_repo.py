@@ -148,6 +148,24 @@ def check_secrets(errors: list[str]) -> int:
     return scanned
 
 
+def check_csproj_compiles_all_cs(errors: list[str]) -> int:
+    csproj_path = UWP_DIR / "XenonStudio.Xbox.csproj"
+    csproj_text = csproj_path.read_text(encoding="utf-8")
+    listed = {
+        m.replace("\\", "/")
+        for m in re.findall(r'<Compile\s+Include="([^"]+)"', csproj_text)
+    }
+    count = 0
+    for cs in sorted(UWP_DIR.rglob("*.cs")):
+        if "obj" in cs.parts or "bin" in cs.parts:
+            continue
+        rel = cs.relative_to(UWP_DIR).as_posix()
+        count += 1
+        if rel not in listed:
+            errors.append(f"C# file not listed in XenonStudio.Xbox.csproj: {rel}")
+    return count
+
+
 def check_python_scripts(errors: list[str]) -> int:
     scripts = sorted((ROOT / "scripts").glob("*.py"))
     for script in scripts:
@@ -166,6 +184,7 @@ def main() -> int:
     n_wf = check_workflows(errors)
     check_manifest_publisher_consistency(errors)
     n_sec = check_secrets(errors)
+    n_cs = check_csproj_compiles_all_cs(errors)
     n_py = check_python_scripts(errors)
 
     print("XENON Studio Static Verification Report")
@@ -173,6 +192,7 @@ def main() -> int:
     print(f"  FR/EN localized keys (parity)  : {n_resw}")
     print(f"  PNG assets verified            : {n_assets}")
     print(f"  GitHub Actions workflows       : {n_wf}")
+    print(f"  C# files wired in csproj       : {n_cs}")
     print(f"  Files scanned for secrets      : {n_sec}")
     print(f"  Python scripts compiled        : {n_py}")
 

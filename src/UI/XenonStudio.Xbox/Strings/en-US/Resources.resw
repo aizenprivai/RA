@@ -15,44 +15,53 @@
   <data name="AppTitle" xml:space="preserve">
     <value>XENON Studio</value>
   </data>
-  <data name="WorkspaceBadge" xml:space="preserve">
-    <value>XENON-Studio · main</value>
-  </data>
   <data name="GeminiStatusOffline" xml:space="preserve">
     <value>Gemini · Offline</value>
   </data>
   <data name="NavHome" xml:space="preserve">
     <value>AI Center</value>
   </data>
+  <data name="NavWorkspace" xml:space="preserve">
+    <value>Workspaces</value>
+  </data>
   <data name="NavCode" xml:space="preserve">
     <value>Code Studio</value>
+  </data>
+  <data name="NavAgents" xml:space="preserve">
+    <value>Agents</value>
   </data>
   <data name="NavTerminal" xml:space="preserve">
     <value>Terminal</value>
   </data>
+  <data name="NavAI" xml:space="preserve">
+    <value>AI Providers</value>
+  </data>
+  <data name="NavGitHub" xml:space="preserve">
+    <value>GitHub</value>
+  </data>
   <data name="NavDiagnostics" xml:space="preserve">
     <value>Diagnostics</value>
   </data>
-  <data name="TabCockpit" xml:space="preserve">
-    <value>Phase 1 Validation</value>
+  <data name="NavSettings" xml:space="preserve">
+    <value>Settings</value>
   </data>
-  <data name="TabTerminal" xml:space="preserve">
-    <value>Internal Terminal</value>
+  <data name="StatusOk" xml:space="preserve">
+    <value>OK</value>
   </data>
-  <data name="TabCodePreview" xml:space="preserve">
-    <value>Code Studio</value>
-  </data>
-  <data name="HeroTitle" xml:space="preserve">
-    <value>Xbox Validation Cockpit</value>
-  </data>
-  <data name="HeroSubtitle" xml:space="preserve">
-    <value>Autonomous AI IDE for Xbox Series S/X — native Rust core engine + UWP WinUI 2.8 shell with zero required PC.</value>
+  <data name="StatusWarn" xml:space="preserve">
+    <value>Warning</value>
   </data>
   <data name="RunHealthCheckBtn" xml:space="preserve">
-    <value>Re-run local checks</value>
+    <value>Re-run diagnostics</value>
   </data>
   <data name="ToggleContextBtn" xml:space="preserve">
-    <value>Context panel</value>
+    <value>Context</value>
+  </data>
+  <data name="ZenModeBtn" xml:space="preserve">
+    <value>Cockpit Zen</value>
+  </data>
+  <data name="ZenExitBtn" xml:space="preserve">
+    <value>Exit Zen [B]</value>
   </data>
   <data name="CardDeviceFamily" xml:space="preserve">
     <value>Runtime platform</value>
@@ -66,35 +75,8 @@
   <data name="CardRustCore" xml:space="preserve">
     <value>xenon_core.dll engine</value>
   </data>
-  <data name="StatusOk" xml:space="preserve">
-    <value>OK</value>
-  </data>
-  <data name="StatusWarn" xml:space="preserve">
-    <value>Warning</value>
-  </data>
-  <data name="StatusPending" xml:space="preserve">
-    <value>Pending</value>
-  </data>
-  <data name="TerminalPlaceholder" xml:space="preserve">
-    <value>Enter an internal command (help, pwd, ls, project info, diagnostics)...</value>
-  </data>
-  <data name="TerminalRunBtn" xml:space="preserve">
-    <value>Run</value>
-  </data>
   <data name="ContextPanelTitle" xml:space="preserve">
     <value>Plan &amp; Context</value>
-  </data>
-  <data name="ContextStep1" xml:space="preserve">
-    <value>Rust UWP x64 validation</value>
-  </data>
-  <data name="ContextStep2" xml:space="preserve">
-    <value>Xenon Cockpit WinUI 2 shell</value>
-  </data>
-  <data name="ContextStep3" xml:space="preserve">
-    <value>GitHub Actions workflow</value>
-  </data>
-  <data name="ContextStep4" xml:space="preserve">
-    <value>Device Portal deployment</value>
   </data>
   <data name="SandboxNoticeTitle" xml:space="preserve">
     <value>Xbox sandbox limits</value>
@@ -111,10 +93,28 @@
   <data name="RadialClose" xml:space="preserve">
     <value>Close [B]</value>
   </data>
-  <data name="CodePreviewTitle" xml:space="preserve">
-    <value>Code Studio Preview (opened on demand)</value>
+  <data name="TerminalRunBtn" xml:space="preserve">
+    <value>Run</value>
+  </data>
+  <data name="SaveBtn" xml:space="preserve">
+    <value>Save [Ctrl+S]</value>
+  </data>
+  <data name="UndoBtn" xml:space="preserve">
+    <value>Undo</value>
+  </data>
+  <data name="RedoBtn" xml:space="preserve">
+    <value>Redo</value>
+  </data>
+  <data name="ExportZipBtn" xml:space="preserve">
+    <value>Export ZIP</value>
+  </data>
+  <data name="ImportZipBtn" xml:space="preserve">
+    <value>Import ZIP</value>
+  </data>
+  <data name="DiscoverModelsBtn" xml:space="preserve">
+    <value>Discover Gemini Models</value>
   </data>
   <data name="ControllerLegend" xml:space="preserve">
-    <value>[L-Stick / D-Pad] Navigate   ·   [LB / RB] Tabs   ·   [Y] Palette   ·   [Menu] Radial   ·   [A] Confirm   ·   [B] Close</value>
+    <value>[L-Stick / D-Pad] Navigate · [LB/RB] Tabs · [Y] Palette · [Menu] Radial · [LT+RT] Zen · [A] Confirm</value>
   </data>
 </root>

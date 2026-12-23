@@ -1,4 +1,8 @@
 //! Fast multi-language syntax tokenizer for native XAML Code Studio rendering.
+//!
+//! Emits both UTF-8 byte spans and UTF-16 code-unit spans so WinRT/UWP
+//! `RichEditBox.Document.GetRange(start, end)` aligns accurately with accented
+//! characters and Unicode symbols.
 
 use serde::{Deserialize, Serialize};
 
@@ -20,9 +24,55 @@ pub struct Token {
     pub kind: TokenKind,
     pub start: usize,
     pub len: usize,
+    pub utf16_start: usize,
+    pub utf16_len: usize,
 }
 
-/// Tokenizes `source` into exact UTF-8 byte spans for the requested `language`.
+/// Detects the tokenizer language identifier from a file path or extension.
+pub fn language_from_extension(path: &str) -> &'static str {
+    let ext = path
+        .rsplit('.')
+        .next()
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if path == ext {
+        return "plain";
+    }
+    match ext.as_str() {
+        "rs" => "rust",
+        "cs" => "csharp",
+        "xaml" | "xml" | "csproj" | "appxmanifest" | "resw" => "xaml",
+        "html" | "htm" => "html",
+        "css" => "css",
+        "js" | "mjs" | "cjs" => "javascript",
+        "ts" | "tsx" => "typescript",
+        "py" => "python",
+        "json" => "json",
+        "toml" => "toml",
+        "yml" | "yaml" => "yaml",
+        "sh" => "sh",
+        "md" => "markdown",
+        _ => "plain",
+    }
+}
+
+fn push_token(tokens: &mut Vec<Token>, source: &str, kind: TokenKind, start: usize, end: usize) {
+    let slice = &source[start..end];
+    let utf16_start = tokens
+        .last()
+        .map(|t| t.utf16_start + t.utf16_len)
+        .unwrap_or(0);
+    let utf16_len = slice.encode_utf16().count();
+    tokens.push(Token {
+        kind,
+        start,
+        len: end - start,
+        utf16_start,
+        utf16_len,
+    });
+}
+
+/// Tokenizes `source` into exact UTF-8 and UTF-16 spans for `language`.
 pub fn tokenize(language: &str, source: &str) -> Vec<Token> {
     let lang = language.to_ascii_lowercase();
     let hash_comments = matches!(
@@ -55,11 +105,7 @@ pub fn tokenize(language: &str, source: &str) -> Vec<Token> {
                 }
                 i += c.len_utf8();
             }
-            tokens.push(Token {
-                kind: TokenKind::Whitespace,
-                start,
-                len: i - start,
-            });
+            push_token(&mut tokens, source, TokenKind::Whitespace, start, i);
             continue;
         }
 
@@ -72,11 +118,7 @@ pub fn tokenize(language: &str, source: &str) -> Vec<Token> {
             } else {
                 i = bytes.len();
             }
-            tokens.push(Token {
-                kind: TokenKind::Comment,
-                start,
-                len: i - start,
-            });
+            push_token(&mut tokens, source, TokenKind::Comment, start, i);
             continue;
         }
 
@@ -86,11 +128,7 @@ pub fn tokenize(language: &str, source: &str) -> Vec<Token> {
             while i < bytes.len() && bytes[i] != b'\n' {
                 i += 1;
             }
-            tokens.push(Token {
-                kind: TokenKind::Comment,
-                start,
-                len: i - start,
-            });
+            push_token(&mut tokens, source, TokenKind::Comment, start, i);
             continue;
         }
 
@@ -103,11 +141,7 @@ pub fn tokenize(language: &str, source: &str) -> Vec<Token> {
             } else {
                 i = bytes.len();
             }
-            tokens.push(Token {
-                kind: TokenKind::Comment,
-                start,
-                len: i - start,
-            });
+            push_token(&mut tokens, source, TokenKind::Comment, start, i);
             continue;
         }
 
@@ -129,11 +163,7 @@ pub fn tokenize(language: &str, source: &str) -> Vec<Token> {
                     break;
                 }
             }
-            tokens.push(Token {
-                kind: TokenKind::StringLiteral,
-                start,
-                len: i - start,
-            });
+            push_token(&mut tokens, source, TokenKind::StringLiteral, start, i);
             continue;
         }
 
@@ -148,11 +178,7 @@ pub fn tokenize(language: &str, source: &str) -> Vec<Token> {
                     break;
                 }
             }
-            tokens.push(Token {
-                kind: TokenKind::Number,
-                start,
-                len: i - start,
-            });
+            push_token(&mut tokens, source, TokenKind::Number, start, i);
             continue;
         }
 
@@ -181,21 +207,13 @@ pub fn tokenize(language: &str, source: &str) -> Vec<Token> {
             } else {
                 TokenKind::Identifier
             };
-            tokens.push(Token {
-                kind,
-                start,
-                len: i - start,
-            });
+            push_token(&mut tokens, source, kind, start, i);
             continue;
         }
 
         // Punctuation
         i += ch_len;
-        tokens.push(Token {
-            kind: TokenKind::Punctuation,
-            start: i - ch_len,
-            len: ch_len,
-        });
+        push_token(&mut tokens, source, TokenKind::Punctuation, i - ch_len, i);
     }
 
     tokens
@@ -338,6 +356,28 @@ mod tests {
             .iter()
             .any(|t| t.kind == TokenKind::Number && &src[t.start..t.start + t.len] == "42"));
         assert!(tokens.iter().any(|t| t.kind == TokenKind::Comment));
+    }
+
+    #[test]
+    fn computes_accurate_utf16_spans_with_accents() {
+        let src = "let clé = \"étoile\"; // café";
+        let tokens = tokenize("rust", src);
+        let total_utf16: usize = tokens.iter().map(|t| t.utf16_len).sum();
+        assert_eq!(total_utf16, src.encode_utf16().count());
+        let comment = tokens
+            .iter()
+            .find(|t| t.kind == TokenKind::Comment)
+            .expect("comment token");
+        let expected_start = src[..comment.start].encode_utf16().count();
+        assert_eq!(comment.utf16_start, expected_start);
+    }
+
+    #[test]
+    fn detects_language_from_extension() {
+        assert_eq!(language_from_extension("src/lib.rs"), "rust");
+        assert_eq!(language_from_extension("MainPage.xaml"), "xaml");
+        assert_eq!(language_from_extension("README"), "plain");
+        assert_eq!(language_from_extension("app.ts"), "typescript");
     }
 
     #[test]
