@@ -1,37 +1,70 @@
-# RA — Roadmap
+# RA — Roadmap Ambitieuse (v0.4 → v1.0)
 
-Every milestone tracks honest, verifiable status labels: `Implemented`, `Compiled`, `Tested on Xbox Series S`, `Prototype`, `Planned`.
+> **Vision** : Faire de la **Xbox Series S & Series X** la première station de travail IA locale grand public — un environnement unifié (**Chat · Terminal · IA Locale**) capable de réfléchir, coder, exécuter et accélérer des LLM nativement sur GPU RDNA 2 sans dépendre du cloud.
+
+### Règle de versionnage (stricte)
+Chaque nouvelle build/version publiée ou déployée sur Xbox incrémente systématiquement le numéro de version de **`+1`** dans `Package.appxmanifest` et `AssemblyInfo.cs` (ex. `0.4.0.0` → `0.4.1.0` → `0.4.2.0`, et `0.5.0.0` / `0.6.0.0` / `1.0.0.0` pour les jalons majeurs).
+
+### Légende des statuts (honnêteté technique)
+`Verified live on Xbox Series S` · `Implemented` · `Prototype` · `Planned` · `Research`
 
 ---
 
-## Phase 1 — Foundation, Signing & Xbox Series S Runtime *(Verified live on Xbox Series S)*
-- [x] Official repository structure, architecture docs, design tokens, and Git hygiene (`scripts/verify_repo.py`).
-- [x] UWP-safe Rust core engine (`xenon_core` `v0.4.0`) with `catch_unwind` FFI contract and unit/integration tests.
-- [x] Conditional MSIX code signing (`CN=XENON-Studio-Dev`, external dev PFX outside Git) and automated Xbox Device Portal CLI (`scripts/xbox_deploy.py`, `scripts/xbox_validate.py`).
-- [x] Clean boot & runtime verified on physical **Xbox Series S** (`[BOOT 1..10]` in ~2.9s, 0 errors in `diagnostics.log`).
+## Acquis vérifiés — Fondation `v0.4.0` *(Verified live on Xbox Series S)*
+- [x] **Shell 3 piliers Smoked Glass Observatory** (`Chat` · `Terminal` · `IA Locale` + `Paramètres` secondaires), centrage mathématique `* | Auto | *`, arborescence `Projets → Conversations`, menu `+` déroulant vers le bas, visionneuse de code, 4 bannières ASCII RA, toast de statut WCAG.
+- [x] **Moteur natif `RA-X 2.2`** (`rax_engine.dll` + `rax_probe.dll`) : Direct3D 12 `FL 11_0` sur `SraKmd_arden`, Shader Model 6.4 **DP4A** (`Q4_0`, `Q5_0`, `Q8_0`, `Q4_K`, `Q6_K`), **100 % GPU offload**, bande passante `DEFAULT` mesurée à **145,2 GB/s**.
+- [x] **Benchmarks réels sur Xbox Series S physique (`ctx=2048`)** :
+  - `Qwen2.5-0.5B-Instruct (Q4_K_M)` : **41,21** prefill / **34,29** decode tok/s (`390 Mo` GPU, `1 077 Mo` RAM) — **PASS 11/11**.
+  - `Qwen2.5-Coder-1.5B-Instruct (Q4_K_M)` : **18,03** prefill / **16,36** decode tok/s (`954 Mo` GPU, `2 303 Mo` RAM) — **PASS 11/11**.
+- [x] **Catalogue & téléchargeur HuggingFace GGUF** intégré + présets Series S / Series X + signatures MSIX propres (`CN=XENON-Studio-Dev`).
 
-## Phase 2 — RA-X Native Xbox D3D12 GPU Inference Engine *(Verified live on Xbox Series S)*
-- [x] Diagnosed and resolved Xbox Series S UWP D3D12 adapter creation (`SraKmd_arden` requires `D3D_FEATURE_LEVEL_11_0` with `nullptr` adapter fallback while exposing **SM 6.4 DP4A**, Wave64, Dedicated Compute Queue, UMA, **3,801 MB** GPU budget).
-- [x] Implemented `rax_probe.dll` and `rax_engine.dll` with HLSL `cs_6_4` DP4A quantized GEMV kernels (`Q4_0`, `Q5_0`, `Q8_0`, `Q4_K`, `Q6_K`), byte-level BPE + ChatML tokenizer, KV-cache, streaming tokens, and automatic CPU fallback.
-- [x] Real pretrained LLM validation on physical **Xbox Series S** (`ctx=2048`, 100% GPU offload):
-  - **`Qwen2.5-0.5B-Instruct (Q4_K_M)`**: **41.21** prefill / **34.29** decode tok/s, `390 MB` GPU, `1,077 MB` peak RAM — **PASS (11/11)**.
-  - **`Qwen2.5-Coder-1.5B-Instruct (Q4_K_M)`**: **18.03** prefill / **16.36** decode tok/s, `954 MB` GPU, `2,303 MB` peak RAM — **PASS (11/11)**.
-- [x] Real-time GPU/RAM telemetry (`gpu_offload_pct`, `gpu_uploaded_mb`, `gpu_current_usage_mb`, `first_token_ms`, UWP `MemoryManager`) recorded in [docs/RA_X_BENCHMARKS.md](docs/RA_X_BENCHMARKS.md).
+---
 
-## Phase 3 — 3-Pillar Product Refocus & Smoked Glass Observatory UX *(Verified live on Xbox Series S)*
-- [x] Refocused entire application around **3 integrated pillars** (**Chat · Terminal · Local AI**) + quiet secondary **Settings** (removed redundant 8-domain Pro split, Zen mode, and decorative dashboards).
-- [x] Modern **RA** Smoked Glass squircle icon (all 7 UWP PNG assets regenerated) and **RA Launch Intro** animation (`CompositionEffects.AnimateLaunchReveal`).
-- [x] **Chat Pillar**: minimal `Construisez le futur` entry, centered empty-state composer, downward `+` tools flyout (project context, split terminal, read-only code viewer, new session, quick system prompt), unified Local-first / Cloud model selector, collapsible top-left **Projects → Conversations** tree sidebar, 3-choice autonomy permissions (`Demander` / `Toujours autoriser` / `Refuser`), quiet bottom-left shortcut capsules, and tiny pulsing bottom-right agent indicators.
-- [x] **Terminal Pillar**: workspace-connected execution, live Split Terminal dock, and 4 selectable **RA ASCII Art** banners (`Observatory`, `Monolith`, `Aperture`, `Cybergrid`).
-- [x] **Local AI Pillar**: widened unclipped model cards, HuggingFace GGUF search & streaming downloader (`RaxModelDownloadService`), optional HuggingFace token in `PasswordVault`, and Xbox Series S / Series X curated compatibility catalog.
-- [x] **UX/UI Design Laws & Principles Audit**: mathematically centered `* | Auto | *` top nav, Gestalt Proximity empty-state & CTA grouping, Von Restorff 70/20/10 chartreuse discipline, WCAG 10-foot TV typography & hit targets, and floating color-independent `StatusToastBanner`.
+## Phase 1 (`v0.5.x`) — `RA-X 3.0` : Vitesse brute & Modèles 3B–4B sur Series S *(Planned)*
+L'objectif est de **doubler l'efficacité réelle sur RDNA 2** et de faire tourner des modèles de classe **3B–4B** confortablement dans l'enveloppe stricte de la Series S (`3 801 Mo` budget GPU / `5 120 Mo` RAM UWP).
 
-## Phase 4 — Next-Gen RA-X Optimizations & Larger Models *(Planned)*
-- [ ] Benchmark **3B–4B quantized models** (`Qwen2.5-3B-Instruct Q4_K_M` / `Phi-3.5-mini Q4_K_M`) on Xbox Series S (within the 3.8 GB GPU / 5.1 GB app RAM envelope) and validate **7B–8B** presets on physical **Xbox Series X**.
-- [ ] Batched prefill GEMM kernels and KV-cache quantization (`Q8_0` / `FP16`) in `rax_engine` to push prefill throughput and longer context windows (`4096+`).
-- [ ] In-app background model download pause/resume and SHA-256 verification.
+- [ ] **Kernels Prefill GEMM par lots (Tiled Matrix-Matrix `cs_6_4`)** : remplacer la boucle GEMV token-par-token en phase prefill par un GEMM tuilé sur mémoire partagée LDS (`groupshared`) pour viser **3× à 5× plus de débit prefill** sur les longs prompts et fichiers de code.
+- [ ] **Quantification du KV-Cache (`FP16` → `Q8_0` / `Q4_0`)** : diviser par 2× à 4× l'empreinte mémoire du contexte afin de débloquer **`ctx = 8192` et `16384`** sur Xbox Series S sans OOM.
+- [ ] **FlashAttention D3D12 fusionné** : réduire les allers-retours GDDR6 sur l'attention multi-têtes (GQA/MQA) et fusionner `RMSNorm + QKV` et `SiLU + Gate*Up`.
+- [ ] **Validation physique Series S des modèles 3B–4B** : `Qwen2.5-Coder-3B-Instruct (Q4_K_M)`, `Llama-3.2-3B-Instruct (Q4_K_M)` et `Phi-3.5-mini-instruct (Q4_K_M)` avec rapport de latence, débit et mémoire réelle.
+- [ ] **Prise en charge native des architectures modernes** : Gemma 2/3, DeepSeek-R1-Distill (balises `<think>` affichées dans un bloc de raisonnement repliable dans le Chat), Llama 3.x et Mistral.
 
-## Phase 5 — Autonomous Agent & Release Hardening *(Planned)*
-- [ ] Deepen local RA-X tool-calling integration (structured file edits + terminal execution loop driven directly by `Qwen2.5-Coder-1.5B` / `3B` offline on Xbox).
-- [ ] Automated Release `x64` `.NET Native` build & physical Xbox Series S memory/frame-pacing validation.
-- [ ] V1.0 public release packaging and contributor handover docs.
+---
+
+## Phase 2 (`v0.6.x`) — `RA-X` Autonome : Vrai Agent de Code 100 % Hors-Ligne *(Planned)*
+Transformer les trois piliers en une **boucle d'ingénierie autonome** capable d'agir sur tes projets même sans connexion Internet.
+
+- [ ] **Tool-Calling structuré natif (Local & Cloud)** : schéma d'outils unifié (`read_file`, `write_file`, `apply_patch`, `search_code`, `run_terminal`, `list_project`) utilisable directement par `Qwen2.5-Coder-1.5B/3B` en local via décodage contraint (GBNF / JSON grammar).
+- [ ] **Boucle Agentique multi-étapes visible** : planification → édition → exécution terminal → lecture d'erreur → correction automatique, pilotée par les **carrés pulsants d'agents** en bas à droite et respectant strictement la posture `Demander` / `Toujours autoriser`.
+- [ ] **Diff interactif par bloc (Hunk-by-Hunk)** : accepter ou rejeter chaque modification proposée par l'IA à la manette (`LB`/`RB` pour naviguer les hunks, `A` accepter, `X` rejeter) avec checkpoint SHA-256 automatique avant toute écriture.
+- [ ] **Indexation sémantique locale du projet (RAG léger en Rust)** : recherche instantanée dans les fichiers du workspace (`xenon_core`) pour injecter automatiquement les extraits pertinents sans saturer la fenêtre de contexte.
+
+---
+
+## Phase 3 (`v0.7.x`) — `RA-X 4.0` : Streaming de Poids NVMe, MoE & Puissance Xbox Series X *(Research / Planned)*
+Exploiter l'architecture matérielle unique des consoles Xbox (**SSD NVMe rapide + UMA GDDR6**) pour dépasser la limite apparente de la RAM.
+
+- [ ] **Profil matériel Xbox Series X** : détection automatique de l'enveloppe mémoire supérieure et des 52 CU RDNA 2 (~560 GB/s) pour débloquer les modèles **7B–14B (`Q4_K_M`)** en 100 % GPU offload (`Qwen2.5-Coder-7B`, `DeepSeek-R1-Distill-Qwen-7B`, `Qwen2.5-14B Q3_K_M`).
+- [ ] **Support Mixture-of-Experts (MoE) sur Xbox** : chargement résident des couches partagées + routeur sur GPU, et chargement dynamique / streaming des experts actifs depuis le SSD NVMe ou la RAM CPU (ex. `Qwen3-MoE`, `OLMoE`, `Mixtral` quantifiés).
+- [ ] **Pipeline de streaming asynchrone SSD → GPU (`DirectStorage`-like / `async I/O` UWP)** : permettre d'exécuter des modèles dépassant le budget GPU UWP de 3,8 Go sur Series S avec chevauchement calcul/transfert.
+- [ ] **Speculative Decoding (Draft 0.5B + Target 3B/7B)** : utiliser `Qwen2.5-0.5B` (34+ tok/s) comme modèle brouillon pour accélérer de **1,6× à 2,2×** la génération d'un modèle cible 3B ou 7B sur la même console.
+
+---
+
+## Phase 4 (`v0.8.x`) — Hybrid Mesh (Local + Cloud) & Écosystème Développeur *(Planned)*
+Combiner la souveraineté du local avec la puissance du cloud et de GitHub quand la console est connectée.
+
+- [ ] **Routage hybride intelligent (Auto-Router)** : tâches rapides, complétion, résumés et confidentialité en **100 % local RA-X** ; escalade transparente en 1 clic vers **Gemini / API OpenAI-compatible (Ollama LAN, LM Studio, OpenRouter, Anthropic)** pour les tâches géantes.
+- [ ] **Serveur API local compatible OpenAI sur LAN** *(sous réserve des capacités réseau UWP)* : exposer RA-X sur le réseau local pour utiliser ta Xbox Series S/X comme serveur d'inférence IA depuis ton PC ou ton téléphone.
+- [ ] **Intégration GitHub complète dans le flux Chat/Terminal** : création de branches, commits atomiques, ouverture de PR, suivi en direct des builds GitHub Actions et téléchargement des artefacts directement depuis RA.
+- [ ] **Gestionnaire de téléchargements HuggingFace robuste** : pause/reprise, vérification SHA-256 automatique, estimation temps réel de compatibilité VRAM/RAM avant téléchargement, import depuis clé USB (`removableStorage`).
+
+---
+
+## Phase 5 (`v0.9.x` → `v1.0.0`) — Expérience Salon Ultime, Voix & Release Publique *(Planned)*
+Polir chaque détail pour que RA ressemble à un produit commercial de référence sur télévision.
+
+- [ ] **Dictée vocale manette / micro-casque Xbox** : parler directement à RA depuis le canapé (`Hold RB` ou raccourci dédié) pour dicter des prompts et des commandes terminal sans clavier physique.
+- [ ] **Suite de benchmarks ouverte RA-X (`ra-bench`)** : export JSON/Markdown standardisé (Series S vs Series X, CPU vs GPU, DP4A vs FP16, prefill/decode/TTFT/RAM) publiable directement sur GitHub.
+- [ ] **Mode Hors-Ligne intégral vérifié** : démarrage, chargement modèle, chat, édition de projet, checkpoints et terminal 100 % fonctionnels sans aucun accès réseau.
+- [ ] **Build Release `x64` `.NET Native` durci** : profilage mémoire longue durée (sessions > 2 h sans fuite), stabilité frame-pacing 60 Hz sur TV 4K/1080p, documentation complète et paquet **`RA v1.0.0.0`**.
