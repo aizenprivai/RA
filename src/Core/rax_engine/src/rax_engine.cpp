@@ -53,7 +53,7 @@ static std::string BuildStatusJsonLocked() {
     oss << std::fixed << std::setprecision(2);
     oss << "{"
         << "\"ok\":true,"
-        << "\"engine_version\":\"RA-X-2.2\","
+        << "\"engine_version\":\"RA-X-3.2\","
         << "\"loaded\":" << (g_engine.loaded ? "true" : "false") << ","
         << "\"model_path\":\"" << EscapeJson(g_engine.modelPath) << "\","
         << "\"model_name\":\"" << EscapeJson(g_engine.modelName) << "\","
@@ -588,7 +588,7 @@ int main(int argc, char** argv) {
         std::fflush(stdout);
         return true;
     }, stats, err);
-    std::printf("\n[RA-X-2.2 | %s | %s | prefill %.1f tok/s | decode %.1f tok/s]\n",
+    std::printf("\n[RA-X-3.2 | %s | %s | prefill %.1f tok/s | decode %.1f tok/s]\n",
         model.chatFormat.c_str(), stats.gpuUsed ? "D3D12 DP4A" : "CPU", stats.prefillTokPerSec, stats.decodeTokPerSec);
     return 0;
 }

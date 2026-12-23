@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Builds RA-X-2.2 native GGUF transformer engine:
+    Builds RA-X-3.2 native GGUF transformer engine:
       - Compiles official GGUF Q4_0 / Q5_0 / Q8_0 / Q4_K / Q6_K x Q8_0 DP4A shaders (cs_6_4) via DXC
       - Compiles strict UWP AppContainer `rax_engine.dll` (x64 Store CRT)
       - Compiles desktop `rax_engine_cli.exe` and optionally runs `--self-test`
@@ -55,7 +55,7 @@ $cppSrc = Join-Path $Root "src\rax_engine.cpp"
 $dllOut = Join-Path $TargetDir "rax_engine.dll"
 $cliOut = Join-Path $TargetDir "rax_engine_cli.exe"
 
-Write-Host "[RA-X-2.2] Building strict UWP AppContainer rax_engine.dll (x64 uwp CRT)..."
+Write-Host "[RA-X-3.2] Building strict UWP AppContainer rax_engine.dll (x64 uwp CRT)..."
 $cmdUwp = "`"$vcvarsall`" x64 uwp >nul && " +
           "cl /nologo /std:c++17 /O2 /MD /EHsc /W3 /DWINAPI_FAMILY=WINAPI_FAMILY_APP /LD " +
           "/Fo`"$ObjDir\dll_uwp.obj`" `"$cppSrc`" /Fe`"$dllOut`" " +
@@ -63,7 +63,7 @@ $cmdUwp = "`"$vcvarsall`" x64 uwp >nul && " +
 cmd.exe /c $cmdUwp
 if ($LASTEXITCODE -ne 0) { throw "MSVC UWP DLL compilation failed." }
 
-Write-Host "[RA-X-2.2] Building desktop rax_engine_cli.exe (x64)..."
+Write-Host "[RA-X-3.2] Building desktop rax_engine_cli.exe (x64)..."
 $cmdCli = "`"$vcvarsall`" x64 >nul && " +
           "cl /nologo /std:c++17 /O2 /MT /EHsc /W3 /DRAX_ENGINE_CLI " +
           "/Fo`"$ObjDir\cli.obj`" `"$cppSrc`" /Fe`"$cliOut`" /link d3d12.lib dxgi.lib"
@@ -73,7 +73,7 @@ if ($LASTEXITCODE -ne 0) { throw "MSVC CLI compilation failed." }
 Get-Item $dllOut, $cliOut | Format-Table Name, Length
 
 if ($RunSelfTest) {
-    Write-Host "[RA-X-2.2] Running end-to-end GGUF v3 hybrid quantization CPU vs D3D12 DP4A parity self-test..."
+    Write-Host "[RA-X-3.2] Running end-to-end GGUF v3 hybrid quantization CPU vs D3D12 DP4A parity self-test..."
     & $cliOut --self-test
-    if ($LASTEXITCODE -ne 0) { throw "RA-X-2.2 self-test failed (exit $LASTEXITCODE)." }
+    if ($LASTEXITCODE -ne 0) { throw "RA-X-3.2 self-test failed (exit $LASTEXITCODE)." }
 }

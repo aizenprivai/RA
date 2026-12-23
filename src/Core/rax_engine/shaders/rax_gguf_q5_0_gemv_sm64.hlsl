@@ -1,9 +1,11 @@
-// RA-X-3.1 Official GGUF Q5_0 x Q8_0 GEMV Compute Shader (Shader Model 6.4 — Xbox Series S RDNA 2 DP4A)
+// RA-X-3.2 Official GGUF Q5_0 x Q8_0 GEMV Compute Shader (Shader Model 6.4 — Xbox Series S RDNA 2 DP4A)
 //
-// Optimizations vs RA-X-2.2:
-//   - [numthreads(32, 1, 1)] native RDNA 2 Wave32 workgroup (28/32 = 87.5% active lanes on K=896 vs 43.75%)
+// Engineering Notes (Verified on Xbox Series S SraKmd_arden, fixed Wave64: wave_lane_count_min/max = 64):
+//   - [numthreads(32, 1, 1)] runs on half a Wave64 (28/64 active lanes on K=896), but avoids the 5 LDS
+//     barriers required by 2-row/Wave64 — controlled Xbox A/B testing proved +2.0% faster prefill on Q5_0
+//     with zero-barrier WaveActiveSum vs 2-row LDS.
 //   - 2 vectorized loads (Load4 + Load2) per 22-byte block instead of 6 scalar/Load2 calls
-//   - SM 6.0+ compliant WaveActiveSum reduction (0 barriers & 0 LDS on RDNA 2 Wave32/Wave64)
+//   - SM 6.0+ compliant WaveActiveSum reduction (0 barriers & 0 LDS on RDNA 2 Wave64)
 
 ByteAddressBuffer WeightsQ5_0 : register(t0);
 ByteAddressBuffer InputQ8 : register(t1);

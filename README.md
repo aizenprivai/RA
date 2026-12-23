@@ -26,8 +26,8 @@ Verified directly on a physical **Xbox Series S (500 GB, Developer Mode, Game de
 
 | Model (Official HuggingFace GGUF) | Engine | Size | GPU Offload | Prefill | Decode | TTFT | GPU Mem | Peak RAM | Result |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`Qwen2.5-0.5B-Instruct` (`Q4_K_M`)** | **RA-X 3.2** | 469 MB | **100%** (169/169) | **251.81 tok/s** | **104.55 tok/s** | **147 ms** | 446 MB | 1,097 MB | **PASS (11/11)** |
-| **`Qwen2.5-Coder-1.5B-Instruct` (`Q4_K_M`)** | **RA-X 3.2** | 1.04 GB | **100%** (197/197) | **115.44 tok/s** | **59.42 tok/s** | **346 ms** | 1,076 MB | 2,342 MB | **PASS (11/11)** |
+| **`Qwen2.5-0.5B-Instruct` (`Q4_K_M`)** | **RA-X 3.2** | 469 MB | **100%** (169/169) | **257.79 tok/s** | **109.04 tok/s** | **143 ms** | 447 MB | 1,098 MB | **PASS (11/11)** |
+| **`Qwen2.5-Coder-1.5B-Instruct` (`Q4_K_M`)** | **RA-X 3.2** | 1.04 GB | **100%** (197/197) | **119.81 tok/s** | **62.74 tok/s** | **333 ms** | 1,076 MB | 2,343 MB | **PASS (11/11)** |
 | `Qwen2.5-0.5B-Instruct` (`Q4_K_M`) | RA-X 3.1 | 469 MB | 100% (169/169) | 225.62 tok/s | 97.84 tok/s | 164 ms | 447 MB | 1,097 MB | PASS (11/11) |
 | `Qwen2.5-0.5B-Instruct` (`Q4_K_M`) | RA-X 3.0 | 469 MB | 100% (169/169) | 101.15 tok/s | 57.27 tok/s | 366 ms | 447 MB | 1,097 MB | PASS (11/11) |
 | `Qwen2.5-0.5B-Instruct` (`Q4_K_M`) | RA-X 2.2 | 469 MB | 100% (169/169) | 41.21 tok/s | 34.29 tok/s | — | 390 MB | 1,077 MB | PASS (11/11) |
