@@ -35,8 +35,16 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
-                    <!-- Left: RA Monogram Mark + Quiet Active Project Pill -->
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+                    <!-- Left: Collapsible Projects/Conversations Toggle + RA Mark + Quiet Active Project Pill -->
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                        <Button x:Name="ToggleSessionsBtn"
+                                Content="☰"
+                                Style="{StaticResource RaSubtleChipButtonStyle}"
+                                Padding="10,5"
+                                FontSize="14"
+                                ToolTipService.ToolTip="Projets &amp; Conversations [View]"
+                                Click="OnToggleSessionsClick" />
+
                         <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
                             <Border Width="28" Height="28"
                                     CornerRadius="7"
@@ -113,16 +121,8 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Right: Split Terminal, Sessions, Settings -->
+                    <!-- Right: Quiet Settings Only (Split Terminal moved to Radial / Palette / Chat +) -->
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                        <Button x:Name="SplitTerminalBtn"
-                                Content="Split Terminal"
-                                Style="{StaticResource RaSubtleChipButtonStyle}"
-                                Click="OnToggleSplitTerminalClick" />
-                        <Button x:Name="ToggleSessionsBtn"
-                                Content="Sessions"
-                                Style="{StaticResource RaSubtleChipButtonStyle}"
-                                Click="OnToggleSessionsClick" />
                         <Button x:Name="PillarSettingsBtn"
                                 Content="Paramètres"
                                 Style="{StaticResource RaSubtleChipButtonStyle}"
@@ -153,14 +153,14 @@
                         <ColumnDefinition x:Name="RightDockCol" Width="0" />
                     </Grid.ColumnDefinitions>
 
-                    <!-- Collapsible Left Sessions Sidebar ([View]) -->
+                    <!-- Collapsible Left Projects & Conversations Tree Sidebar (Top-Left ☰ / [View]) -->
                     <Border x:Name="SessionsSidebar"
                             Grid.Column="0"
                             Visibility="Collapsed"
                             Background="{StaticResource RaRailAcrylicBrush}"
                             BorderBrush="{StaticResource RaBorderSubtleBrush}"
                             BorderThickness="0,0,1,0"
-                            Padding="14,16">
+                            Padding="14,14">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
@@ -169,49 +169,42 @@
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
-                            <Button x:Name="SidebarNewSessionBtn"
-                                    Grid.Row="0"
-                                    Content="+ Nouvelle conversation"
-                                    Style="{StaticResource RaPrimaryVoltButtonStyle}"
-                                    HorizontalAlignment="Stretch"
-                                    Click="OnNewConversationClick" />
+                            <Grid Grid.Row="0" ColumnSpacing="6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="SidebarNewSessionBtn"
+                                        Grid.Column="0"
+                                        Content="+ Conversation"
+                                        Style="{StaticResource RaPrimaryVoltButtonStyle}"
+                                        Padding="10,7"
+                                        HorizontalAlignment="Stretch"
+                                        Click="OnNewConversationClick" />
+                                <Button Grid.Column="1"
+                                        Content="+ Projet"
+                                        Style="{StaticResource RaIndigoGhostButtonStyle}"
+                                        Padding="10,7"
+                                        Click="OnActiveProjectHeaderClick" />
+                            </Grid>
 
                             <TextBlock Grid.Row="1"
-                                       Text="CONVERSATIONS"
+                                       Text="PROJETS &amp; CONVERSATIONS"
                                        FontFamily="{StaticResource RaMonoFont}"
                                        FontSize="10.5"
                                        CharacterSpacing="100"
                                        Foreground="{StaticResource RaTextMutedBrush}"
-                                       Margin="2,16,0,8" />
+                                       Margin="2,14,0,8" />
 
-                            <ListView x:Name="SessionsListView"
-                                      Grid.Row="2"
-                                      IsItemClickEnabled="True"
-                                      ItemClick="OnSessionItemClick"
-                                      SelectionChanged="OnSessionListSelectionChanged"
-                                      Background="Transparent">
-                                <ListView.ItemTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Padding="6,6" Spacing="2">
-                                            <TextBlock Text="{Binding DisplayTitle}"
-                                                       FontSize="13.5"
-                                                       FontWeight="SemiBold"
-                                                       TextTrimming="CharacterEllipsis"
-                                                       Foreground="{StaticResource RaTextPrimaryBrush}" />
-                                            <TextBlock Text="{Binding DisplayMeta}"
-                                                       FontFamily="{StaticResource RaMonoFont}"
-                                                       FontSize="11"
-                                                       Foreground="{StaticResource RaTextMutedBrush}" />
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ListView.ItemTemplate>
-                            </ListView>
+                            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                                <StackPanel x:Name="SidebarProjectsTreePanel" Spacing="6" />
+                            </ScrollViewer>
 
                             <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="6" Margin="0,10,0,0">
-                                <Button Content="Supprimer"
+                                <Button Content="Supprimer conv."
                                         Style="{StaticResource RaDangerButtonStyle}"
                                         Padding="10,6"
-                                        FontSize="12"
+                                        FontSize="11.5"
                                         Click="OnDeleteCurrentSessionClick" />
                             </StackPanel>
                         </Grid>
@@ -343,12 +336,15 @@
                                                     Content="Joindre fichier actif : OFF"
                                                     Style="{StaticResource RaSubtleChipButtonStyle}"
                                                     Click="OnToggleAttachContextClick" />
+                                            <Button Content="Split Terminal"
+                                                    Style="{StaticResource RaSubtleChipButtonStyle}"
+                                                    Click="OnToggleSplitTerminalClick" />
                                             <Button x:Name="DrawerOpenCodeBtn"
-                                                    Content="Inspecter code (lecture seule)"
+                                                    Content="Voir code (lecture)"
                                                     Style="{StaticResource RaSubtleChipButtonStyle}"
                                                     Click="OnOpenCodeViewerClick" />
                                             <Button x:Name="DrawerManageLocalBtn"
-                                                    Content="Modèles Local AI"
+                                                    Content="Local AI"
                                                     Style="{StaticResource RaSubtleChipButtonStyle}"
                                                     Click="OnSelectPillarClick"
                                                     Tag="local_ai" />
@@ -617,14 +613,27 @@
                                    VerticalAlignment="Center" />
                     </Grid>
 
-                    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="6" Margin="0,0,0,12">
-                        <Button Content="ls" Style="{StaticResource RaSubtleChipButtonStyle}" Click="OnQuickTerminalCmdClick" Tag="ls" />
-                        <Button Content="tree" Style="{StaticResource RaSubtleChipButtonStyle}" Click="OnQuickTerminalCmdClick" Tag="tree" />
-                        <Button Content="find ." Style="{StaticResource RaSubtleChipButtonStyle}" Click="OnQuickTerminalCmdClick" Tag="find ." />
-                        <Button Content="diag" Style="{StaticResource RaSubtleChipButtonStyle}" Click="OnQuickTerminalCmdClick" Tag="diag" />
-                        <Button Content="help" Style="{StaticResource RaSubtleChipButtonStyle}" Click="OnQuickTerminalCmdClick" Tag="help" />
-                        <Button Content="clear" Style="{StaticResource RaSubtleChipButtonStyle}" Click="OnQuickTerminalCmdClick" Tag="clear" />
-                    </StackPanel>
+                    <Grid Grid.Row="1" Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
+                            <Button Content="ls" Style="{StaticResource RaSubtleChipButtonStyle}" Click="OnQuickTerminalCmdClick" Tag="ls" />
+                            <Button Content="tree" Style="{StaticResource RaSubtleChipButtonStyle}" Click="OnQuickTerminalCmdClick" Tag="tree" />
+                            <Button Content="find ." Style="{StaticResource RaSubtleChipButtonStyle}" Click="OnQuickTerminalCmdClick" Tag="find ." />
+                            <Button Content="diag" Style="{StaticResource RaSubtleChipButtonStyle}" Click="OnQuickTerminalCmdClick" Tag="diag" />
+                            <Button Content="help" Style="{StaticResource RaSubtleChipButtonStyle}" Click="OnQuickTerminalCmdClick" Tag="help" />
+                            <Button Content="clear" Style="{StaticResource RaSubtleChipButtonStyle}" Click="OnQuickTerminalCmdClick" Tag="clear" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <TextBlock Text="ASCII :" FontFamily="{StaticResource RaMonoFont}" FontSize="11" Foreground="{StaticResource RaTextMutedBrush}" VerticalAlignment="Center" Margin="0,0,2,0" />
+                            <Button Content="Observatory" Style="{StaticResource RaSubtleChipButtonStyle}" Padding="9,4" FontSize="11" Click="OnTerminalAsciiArtClick" Tag="observatory" />
+                            <Button Content="Monolith" Style="{StaticResource RaSubtleChipButtonStyle}" Padding="9,4" FontSize="11" Click="OnTerminalAsciiArtClick" Tag="monolith" />
+                            <Button Content="Aperture" Style="{StaticResource RaSubtleChipButtonStyle}" Padding="9,4" FontSize="11" Click="OnTerminalAsciiArtClick" Tag="aperture" />
+                            <Button Content="Cybergrid" Style="{StaticResource RaSubtleChipButtonStyle}" Padding="9,4" FontSize="11" Click="OnTerminalAsciiArtClick" Tag="cybergrid" />
+                        </StackPanel>
+                    </Grid>
 
                     <Border Grid.Row="2" Style="{StaticResource RaRecessedWellStyle}" Padding="16">
                         <ScrollViewer x:Name="TerminalScroll" VerticalScrollBarVisibility="Auto">
@@ -665,7 +674,7 @@
                      PILLAR 3 — LOCAL AI (RA-X Model Library & HuggingFace)
                      ====================================================== -->
                 <ScrollViewer x:Name="LocalAiPillarView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-                    <StackPanel Padding="30,22" Spacing="18" MaxWidth="1180" HorizontalAlignment="Stretch">
+                    <StackPanel Padding="28,20" Spacing="18" MaxWidth="1480" HorizontalAlignment="Stretch">
                         <!-- Active Model & Runtime Hero Strip -->
                         <Border Style="{StaticResource RaComposerChassisStyle}">
                             <StackPanel Spacing="12">
@@ -771,13 +780,37 @@
                                     </Grid>
 
                                     <ListView x:Name="RaxModelsList"
-                                              DisplayMemberPath="Description"
-                                              MinHeight="220" MaxHeight="340"
+                                              MinHeight="280" MaxHeight="440"
                                               SelectionChanged="OnRaxModelSelectionChanged"
                                               Background="{StaticResource RaVoidBrush}"
                                               BorderBrush="{StaticResource RaBorderSubtleBrush}"
                                               BorderThickness="1"
-                                              CornerRadius="4" />
+                                              CornerRadius="6">
+                                        <ListView.ItemContainerStyle>
+                                            <Style TargetType="ListViewItem">
+                                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                                <Setter Property="Padding" Value="10,8" />
+                                            </Style>
+                                        </ListView.ItemContainerStyle>
+                                        <ListView.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Spacing="4">
+                                                    <TextBlock Text="{Binding DisplayName}"
+                                                               FontFamily="{StaticResource RaDisplayFont}"
+                                                               FontSize="15"
+                                                               FontWeight="SemiBold"
+                                                               TextWrapping="Wrap"
+                                                               Foreground="{StaticResource RaTextPrimaryBrush}" />
+                                                    <TextBlock Text="{Binding Description}"
+                                                               FontFamily="{StaticResource RaMonoFont}"
+                                                               FontSize="11.5"
+                                                               LineHeight="17"
+                                                               TextWrapping="Wrap"
+                                                               Foreground="{StaticResource RaTextSecondaryBrush}" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ListView.ItemTemplate>
+                                    </ListView>
                                 </StackPanel>
                             </Border>
 
@@ -810,12 +843,36 @@
                                     </Grid>
 
                                     <ListView x:Name="HfCatalogList"
-                                              DisplayMemberPath="DisplayLine"
-                                              MinHeight="170" MaxHeight="240"
+                                              MinHeight="250" MaxHeight="380"
                                               Background="{StaticResource RaVoidBrush}"
                                               BorderBrush="{StaticResource RaBorderSubtleBrush}"
                                               BorderThickness="1"
-                                              CornerRadius="4" />
+                                              CornerRadius="6">
+                                        <ListView.ItemContainerStyle>
+                                            <Style TargetType="ListViewItem">
+                                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                                <Setter Property="Padding" Value="10,8" />
+                                            </Style>
+                                        </ListView.ItemContainerStyle>
+                                        <ListView.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Spacing="4">
+                                                    <TextBlock Text="{Binding TitleLine}"
+                                                               FontFamily="{StaticResource RaDisplayFont}"
+                                                               FontSize="14.5"
+                                                               FontWeight="SemiBold"
+                                                               TextWrapping="Wrap"
+                                                               Foreground="{StaticResource RaTextPrimaryBrush}" />
+                                                    <TextBlock Text="{Binding FitDetailLine}"
+                                                               FontFamily="{StaticResource RaMonoFont}"
+                                                               FontSize="11.5"
+                                                               LineHeight="17"
+                                                               TextWrapping="Wrap"
+                                                               Foreground="{StaticResource RaVoltBrush}" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ListView.ItemTemplate>
+                                    </ListView>
 
                                     <Grid ColumnSpacing="8">
                                         <Grid.ColumnDefinitions>

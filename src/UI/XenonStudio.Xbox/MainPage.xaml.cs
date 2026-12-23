@@ -39,11 +39,11 @@ namespace XenonStudio.Xbox
         private string _activeCodeViewerContent = string.Empty;
         private string _lastProposedCode;
 
-        private bool _suppressSessionSelection;
         private bool _suppressUnifiedModelChanged;
         private bool _suppressRaxModelChanged;
         private bool _suppressProjectPickerChanged;
         private bool _suppressCodeViewerChanged;
+        private readonly HashSet<string> _collapsedSidebarProjects = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private bool _isLoaded;
         private bool _isUnloaded;
 
@@ -197,7 +197,7 @@ namespace XenonStudio.Xbox
 
                 _terminalCwd = "/workspaces/" + _settings.ActiveWorkspaceId + "/" + _settings.ActiveProjectName;
                 TerminalCwdText.Text = _terminalCwd;
-                await ExecuteTerminalLineAsync("neofetch");
+                RenderRaAsciiArt("observatory");
 
                 GeminiTempBox.Text = _settings.GeminiTemperature.ToString("0.0#", System.Globalization.CultureInfo.InvariantCulture);
                 GeminiMaxTokBox.Text = _settings.GeminiMaxOutputTokens.ToString();

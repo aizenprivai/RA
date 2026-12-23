@@ -19,6 +19,66 @@ namespace XenonStudio.Xbox
     {
         // ---- Terminal Pillar & Live Split Terminal Mirror ----
 
+        private void OnTerminalAsciiArtClick(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            string style = btn != null ? (btn.Tag as string ?? "observatory") : "observatory";
+            RenderRaAsciiArt(style);
+        }
+
+        private void RenderRaAsciiArt(string style)
+        {
+            string s = (style ?? "observatory").Trim().ToLowerInvariant();
+            string proj = string.IsNullOrWhiteSpace(_settings.ActiveProjectName) ? "RA-Starter" : _settings.ActiveProjectName;
+            RaxEngineStatus eng = RaxEngineBridge.GetEngineStatus();
+            string modelInfo = (eng.Ok && eng.Loaded)
+                ? (eng.ModelName + " (" + (eng.GpuEnabled ? "GPU " + eng.GpuAdapter : "CPU") + ")")
+                : "RA-X prêt (aucun modèle chargé)";
+
+            AppendTerminalPlainLine("", "muted");
+            if (s == "monolith" || s == "2")
+            {
+                AppendTerminalPlainLine("  ██████╗   █████╗       ", "volt");
+                AppendTerminalPlainLine("  ██╔══██╗ ██╔══██╗  ◆   RA · MONOLITH", "primary");
+                AppendTerminalPlainLine("  ██████╔╝ ███████║      Project : " + proj, "primary");
+                AppendTerminalPlainLine("  ██╔══██╗ ██╔══██║      Engine  : " + modelInfo, "indigo");
+                AppendTerminalPlainLine("  ██║  ██║ ██║  ██║      Target  : Xbox Series S / X", "muted");
+                AppendTerminalPlainLine("  ╚═╝  ╚═╝ ╚═╝  ╚═╝", "muted");
+            }
+            else if (s == "aperture" || s == "3")
+            {
+                AppendTerminalPlainLine("        ▄▄██████▄▄        ", "indigo");
+                AppendTerminalPlainLine("      ▄█▀  ▄▄▄▄  ▀█▄      RA · SOLAR APERTURE", "volt");
+                AppendTerminalPlainLine("     ██   █▀  ▀█   ██     ──────────────────────────", "indigo");
+                AppendTerminalPlainLine("     ██   █ RA █   ██     Project : " + proj, "primary");
+                AppendTerminalPlainLine("     ██   █▄  ▄█   ██     Runtime : " + modelInfo, "secondary");
+                AppendTerminalPlainLine("      ▀█▄  ▀▀▀▀  ▄█▀      Palette : #171C2C · #45465F · #B5FF00", "muted");
+                AppendTerminalPlainLine("        ▀▀██████▀▀        ", "indigo");
+            }
+            else if (s == "cybergrid" || s == "4")
+            {
+                AppendTerminalPlainLine("  ┌──────────────────────────────────────────────────────┐", "indigo");
+                AppendTerminalPlainLine("  │  // R A   T E R M I N A L   ·   X B O X   U W P      │", "volt");
+                AppendTerminalPlainLine("  ├──────────────────────────────────────────────────────┤", "indigo");
+                AppendTerminalPlainLine("  │  PROJECT  :: " + proj.PadRight(39) + " │", "primary");
+                AppendTerminalPlainLine("  │  CWD      :: " + _terminalCwd.PadRight(39) + " │", "secondary");
+                AppendTerminalPlainLine("  │  LOCAL AI :: " + (modelInfo.Length > 39 ? modelInfo.Substring(0, 38) + "…" : modelInfo.PadRight(39)) + " │", "volt");
+                AppendTerminalPlainLine("  └──────────────────────────────────────────────────────┘", "indigo");
+            }
+            else
+            {
+                // Default: Observatory
+                AppendTerminalPlainLine("    ██████╗  █████╗  ·   SMOKED GLASS OBSERVATORY", "volt");
+                AppendTerminalPlainLine("    ██╔══██╗██╔══██╗     Local-First AI · Xbox Native", "primary");
+                AppendTerminalPlainLine("    ██████╔╝███████║     Project : " + proj, "indigo");
+                AppendTerminalPlainLine("    ██╔══██╗██╔══██║     Engine  : " + modelInfo, "secondary");
+                AppendTerminalPlainLine("    ██║  ██║██║  ██║     Type 'art 1..4' for ASCII styles", "muted");
+                AppendTerminalPlainLine("    ╚═╝  ╚═╝╚═╝  ╚═╝", "muted");
+            }
+            AppendTerminalPlainLine("", "muted");
+            ScrollTerminalsToEnd();
+        }
+
         private async void OnQuickTerminalCmdClick(object sender, RoutedEventArgs e)
         {
             Button btn = sender as Button;
@@ -117,8 +177,18 @@ namespace XenonStudio.Xbox
         private async Task ExecuteTerminalLineAsync(string line)
         {
             if (string.IsNullOrWhiteSpace(line)) return;
-            _terminalHistory.Add(line.Trim());
+            string trimmed = line.Trim();
+            _terminalHistory.Add(trimmed);
             _terminalHistoryIdx = -1;
+
+            if (trimmed.Equals("art", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("art ", StringComparison.OrdinalIgnoreCase))
+            {
+                AppendTerminalPlainLine("ra:" + _terminalCwd + "$ " + trimmed, "volt");
+                string arg = trimmed.Length > 4 ? trimmed.Substring(4).Trim() : "observatory";
+                RenderRaAsciiArt(arg);
+                return;
+            }
 
             SetAgentPulseState(false, false, true, false, "Exec");
             try

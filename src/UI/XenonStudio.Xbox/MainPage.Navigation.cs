@@ -83,7 +83,7 @@ namespace XenonStudio.Xbox
         private void ApplyChatChromeLayout()
         {
             SessionsSidebar.Visibility = _sessionsSidebarOpen ? Visibility.Visible : Visibility.Collapsed;
-            SessionsCol.Width = _sessionsSidebarOpen ? new GridLength(264) : new GridLength(0);
+            SessionsCol.Width = _sessionsSidebarOpen ? new GridLength(288) : new GridLength(0);
 
             RightDockPane.Visibility = _rightDockOpen ? Visibility.Visible : Visibility.Collapsed;
             RightDockCol.Width = _rightDockOpen ? new GridLength(430) : new GridLength(0);
@@ -92,8 +92,8 @@ namespace XenonStudio.Xbox
             Brush subtle = GetResourceBrush("RaBorderSubtleBrush");
             Brush secondary = GetResourceBrush("RaTextSecondaryBrush");
 
-            SplitTerminalBtn.BorderBrush = (_rightDockOpen && _rightDockTab == "terminal") ? volt : subtle;
-            SplitTerminalBtn.Foreground = (_rightDockOpen && _rightDockTab == "terminal") ? volt : secondary;
+            ToggleSessionsBtn.BorderBrush = _sessionsSidebarOpen ? volt : subtle;
+            ToggleSessionsBtn.Foreground = _sessionsSidebarOpen ? volt : secondary;
 
             DockTerminalView.Visibility = _rightDockTab == "terminal" ? Visibility.Visible : Visibility.Collapsed;
             DockCodeViewer.Visibility = _rightDockTab == "code" ? Visibility.Visible : Visibility.Collapsed;

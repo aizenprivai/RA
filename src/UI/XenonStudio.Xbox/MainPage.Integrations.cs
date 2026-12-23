@@ -565,7 +565,7 @@ namespace XenonStudio.Xbox
             HomeTitleText.Text = Loc("Que voulez-vous accomplir ?", "What would you like to build?");
             HomePromptBox.PlaceholderText = Loc("Demandez à RA d'écrire, analyser ou exécuter une commande…", "Ask RA to write, analyze, or run a command…");
             HomeSendBtn.Content = Loc("Envoyer ↵", "Send ↵");
-            SidebarNewSessionBtn.Content = Loc("+ Nouvelle conversation", "+ New conversation");
+            SidebarNewSessionBtn.Content = Loc("+ Conversation", "+ Chat");
             UpdateAutonomyUi();
         }
 

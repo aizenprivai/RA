@@ -48,6 +48,7 @@ namespace XenonStudio.Xbox
             TerminalCwdText.Text = _terminalCwd;
             ApplyActiveWorkspaceHeader();
             await RefreshProjectFilesCacheAsync();
+            await RefreshProjectsConversationsSidebarAsync();
             await SettingsService.SaveAsync(_settings);
             CloseOverlays();
             SetHorizonState("ok", Loc("Projet actif : ", "Active project: ") + picked.Name);

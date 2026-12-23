@@ -25,17 +25,29 @@ namespace XenonStudio.Xbox.Services.AI
         public string SeriesXFit { get; set; } = "OK";
         public string BenchmarkNote { get; set; } = string.Empty;
 
-        public string DisplayLine
+        public string TitleLine
         {
             get
             {
                 string sizeStr = ApproxSizeMb >= 1024.0
                     ? string.Format("{0:0.2} Go", ApproxSizeMb / 1024.0)
                     : (ApproxSizeMb > 0 ? string.Format("{0:0} Mo", ApproxSizeMb) : "GGUF");
-                string note = string.IsNullOrEmpty(BenchmarkNote) ? string.Empty : (" · " + BenchmarkNote);
-                return string.Format("{0} ({1} · {2}) · S: {3} | X: {4}{5}",
-                    DisplayName, Quantization, sizeStr, SeriesSFit, SeriesXFit, note);
+                return string.Format("{0} · {1} · {2}", DisplayName, Quantization, sizeStr);
             }
+        }
+
+        public string FitDetailLine
+        {
+            get
+            {
+                string note = string.IsNullOrEmpty(BenchmarkNote) ? string.Empty : (" · " + BenchmarkNote);
+                return string.Format("Series S : {0}  |  Series X : {1}{2}", SeriesSFit, SeriesXFit, note);
+            }
+        }
+
+        public string DisplayLine
+        {
+            get { return TitleLine + " — " + FitDetailLine; }
         }
     }
 

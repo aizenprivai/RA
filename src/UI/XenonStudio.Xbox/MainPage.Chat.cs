@@ -26,7 +26,7 @@ namespace XenonStudio.Xbox
         private async Task LoadConversationSessionsAsync()
         {
             _sessions = await ConversationService.LoadSessionsAsync();
-            RefreshSessionsListView();
+            await RefreshProjectsConversationsSidebarAsync();
 
             ConversationSession match = !string.IsNullOrEmpty(_settings.ActiveConversationId)
                 ? _sessions.FirstOrDefault(s => string.Equals(s.Id, _settings.ActiveConversationId, StringComparison.Ordinal))
@@ -40,21 +40,205 @@ namespace XenonStudio.Xbox
             {
                 StartFreshEmptySession();
             }
+            await RefreshProjectsConversationsSidebarAsync();
         }
 
-        private void RefreshSessionsListView()
+        private async Task RefreshProjectsConversationsSidebarAsync()
         {
-            _suppressSessionSelection = true;
-            try
+            if (SidebarProjectsTreePanel == null) return;
+            List<ProjectInfo> projects = await WorkspaceService.ListProjectsAsync(_settings.ActiveWorkspaceId);
+
+            // Collect ordered unique project names (workspace projects + any project referenced by sessions)
+            List<string> projectNames = new List<string>();
+            for (int i = 0; i < projects.Count; i++)
             {
-                SessionsListView.ItemsSource = null;
-                SessionsListView.ItemsSource = _sessions;
-                if (_currentSession != null)
+                if (!string.IsNullOrWhiteSpace(projects[i].Name) &&
+                    !projectNames.Any(p => string.Equals(p, projects[i].Name, StringComparison.OrdinalIgnoreCase)))
                 {
-                    SessionsListView.SelectedItem = _sessions.FirstOrDefault(s => string.Equals(s.Id, _currentSession.Id, StringComparison.Ordinal));
+                    projectNames.Add(projects[i].Name);
                 }
             }
-            finally { _suppressSessionSelection = false; }
+            if (!string.IsNullOrWhiteSpace(_settings.ActiveProjectName) &&
+                !projectNames.Any(p => string.Equals(p, _settings.ActiveProjectName, StringComparison.OrdinalIgnoreCase)))
+            {
+                projectNames.Insert(0, _settings.ActiveProjectName);
+            }
+            for (int i = 0; i < _sessions.Count; i++)
+            {
+                string pn = string.IsNullOrWhiteSpace(_sessions[i].ProjectName) ? "RA-Starter" : _sessions[i].ProjectName;
+                if (!projectNames.Any(p => string.Equals(p, pn, StringComparison.OrdinalIgnoreCase)))
+                {
+                    projectNames.Add(pn);
+                }
+            }
+
+            SidebarProjectsTreePanel.Children.Clear();
+            Brush volt = GetResourceBrush("RaVoltBrush");
+            Brush primary = GetResourceBrush("RaTextPrimaryBrush");
+            Brush secondary = GetResourceBrush("RaTextSecondaryBrush");
+            Brush muted = GetResourceBrush("RaTextMutedBrush");
+            Brush subtle = GetResourceBrush("RaBorderSubtleBrush");
+            Brush indigoTint = GetResourceBrush("RaSmokedIndigoAcrylicBrush");
+            Brush transparent = new SolidColorBrush(Windows.UI.Colors.Transparent);
+            FontFamily monoFont = (FontFamily)Application.Current.Resources["RaMonoFont"];
+
+            for (int p = 0; p < projectNames.Count; p++)
+            {
+                string projName = projectNames[p];
+                bool isActiveProj = string.Equals(projName, _settings.ActiveProjectName, StringComparison.OrdinalIgnoreCase);
+                bool isCollapsed = _collapsedSidebarProjects.Contains(projName);
+
+                List<ConversationSession> projSessions = _sessions
+                    .Where(s => string.Equals(
+                        string.IsNullOrWhiteSpace(s.ProjectName) ? "RA-Starter" : s.ProjectName,
+                        projName, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+
+                // Project header row
+                Button projBtn = new Button
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Padding = new Thickness(10, 7, 10, 7),
+                    CornerRadius = new CornerRadius(5),
+                    Background = isActiveProj ? indigoTint : transparent,
+                    BorderBrush = isActiveProj ? volt : subtle,
+                    BorderThickness = new Thickness(1)
+                };
+
+                Grid hdrGrid = new Grid();
+                hdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                hdrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                TextBlock projLabel = new TextBlock
+                {
+                    Text = (isCollapsed ? "▸  " : "▾  ") + projName,
+                    FontSize = 13,
+                    FontWeight = isActiveProj ? FontWeights.SemiBold : FontWeights.Normal,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    Foreground = isActiveProj ? volt : primary
+                };
+                Grid.SetColumn(projLabel, 0);
+
+                TextBlock countTb = new TextBlock
+                {
+                    Text = projSessions.Count.ToString(),
+                    FontFamily = monoFont,
+                    FontSize = 11,
+                    Foreground = muted,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                Grid.SetColumn(countTb, 1);
+
+                hdrGrid.Children.Add(projLabel);
+                hdrGrid.Children.Add(countTb);
+                projBtn.Content = hdrGrid;
+
+                string capturedProj = projName;
+                projBtn.Click += async (s, args) =>
+                {
+                    if (string.Equals(_settings.ActiveProjectName, capturedProj, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (_collapsedSidebarProjects.Contains(capturedProj)) _collapsedSidebarProjects.Remove(capturedProj);
+                        else _collapsedSidebarProjects.Add(capturedProj);
+                    }
+                    else
+                    {
+                        _collapsedSidebarProjects.Remove(capturedProj);
+                        _settings.ActiveProjectName = capturedProj;
+                        _terminalCwd = "/workspaces/" + _settings.ActiveWorkspaceId + "/" + capturedProj;
+                        TerminalCwdText.Text = _terminalCwd;
+                        ApplyActiveWorkspaceHeader();
+                        await RefreshProjectFilesCacheAsync();
+                        await SettingsService.SaveAsync(_settings);
+                    }
+                    await RefreshProjectsConversationsSidebarAsync();
+                };
+
+                SidebarProjectsTreePanel.Children.Add(projBtn);
+
+                if (isCollapsed) continue;
+
+                // Nested conversations under this project
+                Border nestedBox = new Border
+                {
+                    BorderBrush = subtle,
+                    BorderThickness = new Thickness(1, 0, 0, 0),
+                    Margin = new Thickness(12, 2, 0, 6),
+                    Padding = new Thickness(8, 2, 0, 2)
+                };
+                StackPanel convList = new StackPanel { Spacing = 3 };
+
+                if (projSessions.Count == 0)
+                {
+                    convList.Children.Add(new TextBlock
+                    {
+                        Text = Loc("Aucune conversation", "No conversations"),
+                        FontFamily = monoFont,
+                        FontSize = 11,
+                        Foreground = muted,
+                        Margin = new Thickness(6, 4, 0, 4)
+                    });
+                }
+                else
+                {
+                    for (int c = 0; c < projSessions.Count; c++)
+                    {
+                        ConversationSession sess = projSessions[c];
+                        bool isCurrent = _currentSession != null && string.Equals(sess.Id, _currentSession.Id, StringComparison.Ordinal);
+
+                        Button convBtn = new Button
+                        {
+                            HorizontalAlignment = HorizontalAlignment.Stretch,
+                            HorizontalContentAlignment = HorizontalAlignment.Left,
+                            Padding = new Thickness(8, 5, 8, 5),
+                            CornerRadius = new CornerRadius(4),
+                            Background = isCurrent ? GetResourceBrush("RaVoltTintBrush") : transparent,
+                            BorderBrush = isCurrent ? GetResourceBrush("RaVoltRimBrush") : transparent,
+                            BorderThickness = new Thickness(1)
+                        };
+                        StackPanel cv = new StackPanel { Spacing = 1 };
+                        cv.Children.Add(new TextBlock
+                        {
+                            Text = string.IsNullOrWhiteSpace(sess.Title) ? Loc("Conversation", "Conversation") : sess.Title,
+                            FontSize = 12.5,
+                            FontWeight = isCurrent ? FontWeights.SemiBold : FontWeights.Normal,
+                            TextTrimming = TextTrimming.CharacterEllipsis,
+                            Foreground = isCurrent ? primary : secondary
+                        });
+                        int msgCount = sess.Turns != null ? sess.Turns.Count : 0;
+                        cv.Children.Add(new TextBlock
+                        {
+                            Text = string.Format("{0} msg · {1} tok", msgCount, sess.TotalTokens),
+                            FontFamily = monoFont,
+                            FontSize = 10.5,
+                            Foreground = muted
+                        });
+                        convBtn.Content = cv;
+
+                        ConversationSession capturedSess = sess;
+                        string capturedSessProj = projName;
+                        convBtn.Click += async (s, args) =>
+                        {
+                            if (!string.Equals(_settings.ActiveProjectName, capturedSessProj, StringComparison.OrdinalIgnoreCase))
+                            {
+                                _settings.ActiveProjectName = capturedSessProj;
+                                _terminalCwd = "/workspaces/" + _settings.ActiveWorkspaceId + "/" + capturedSessProj;
+                                TerminalCwdText.Text = _terminalCwd;
+                                ApplyActiveWorkspaceHeader();
+                                await RefreshProjectFilesCacheAsync();
+                            }
+                            LoadSessionIntoStage(capturedSess);
+                            await SettingsService.SaveAsync(_settings);
+                            await RefreshProjectsConversationsSidebarAsync();
+                        };
+                        convList.Children.Add(convBtn);
+                    }
+                }
+
+                nestedBox.Child = convList;
+                SidebarProjectsTreePanel.Children.Add(nestedBox);
+            }
         }
 
         private void StartFreshEmptySession()
@@ -102,27 +286,10 @@ namespace XenonStudio.Xbox
             }
         }
 
-        private void OnSessionListSelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (_suppressSessionSelection) return;
-            ConversationSession picked = SessionsListView.SelectedItem as ConversationSession;
-            if (picked != null) LoadSessionIntoStage(picked);
-        }
-
-        private async void OnSessionItemClick(object sender, ItemClickEventArgs e)
-        {
-            ConversationSession picked = e.ClickedItem as ConversationSession;
-            if (picked != null)
-            {
-                LoadSessionIntoStage(picked);
-                await SettingsService.SaveAsync(_settings);
-            }
-        }
-
         private async void OnNewConversationClick(object sender, RoutedEventArgs e)
         {
             StartFreshEmptySession();
-            RefreshSessionsListView();
+            await RefreshProjectsConversationsSidebarAsync();
             await SettingsService.SaveAsync(_settings);
             HomePromptBox.Focus(FocusState.Programmatic);
         }
@@ -133,7 +300,7 @@ namespace XenonStudio.Xbox
             await ConversationService.DeleteSessionAsync(_currentSession.Id);
             _sessions = await ConversationService.LoadSessionsAsync();
             StartFreshEmptySession();
-            RefreshSessionsListView();
+            await RefreshProjectsConversationsSidebarAsync();
         }
 
         private void SetConversationActiveState(bool hasMessages)
@@ -390,7 +557,7 @@ namespace XenonStudio.Xbox
             });
             await ConversationService.SaveSessionAsync(_currentSession);
             _sessions = await ConversationService.LoadSessionsAsync();
-            RefreshSessionsListView();
+            await RefreshProjectsConversationsSidebarAsync();
 
             StackPanel uHost; TextBlock uBody; TextBlock uMeta;
             AppendConversationTurn(Loc("VOUS", "YOU"), stamp, prompt, true, false, out uHost, out uBody, out uMeta);
@@ -505,7 +672,7 @@ namespace XenonStudio.Xbox
 
                 await ConversationService.SaveSessionAsync(_currentSession);
                 _sessions = await ConversationService.LoadSessionsAsync();
-                RefreshSessionsListView();
+                await RefreshProjectsConversationsSidebarAsync();
                 ScrollConversationToEnd();
             }
             finally
