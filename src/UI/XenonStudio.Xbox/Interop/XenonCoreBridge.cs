@@ -87,7 +87,7 @@ namespace XenonStudio.Xbox.Interop
                         total = (int)arr.Count;
                         for (uint i = 0; i < arr.Count; i++)
                         {
-                            if (arr[i].ValueType == JsonValueType.Object &&
+                            if (arr[(int)i].ValueType == JsonValueType.Object &&
                                 JsonHelpers.GetBool(arr.GetObjectAt(i), "ok", false))
                             {
                                 passed++;
@@ -175,12 +175,12 @@ namespace XenonStudio.Xbox.Interop
             {
                 for (uint i = 0; i < linesArr.Count; i++)
                 {
-                    if (linesArr[i].ValueType != JsonValueType.Array) continue;
+                    if (linesArr[(int)i].ValueType != JsonValueType.Array) continue;
                     JsonArray spansArr = linesArr.GetArrayAt(i);
                     List<StyledTerminalSpan> row = new List<StyledTerminalSpan>();
                     for (uint j = 0; j < spansArr.Count; j++)
                     {
-                        if (spansArr[j].ValueType != JsonValueType.Object) continue;
+                        if (spansArr[(int)j].ValueType != JsonValueType.Object) continue;
                         JsonObject sp = spansArr.GetObjectAt(j);
                         row.Add(new StyledTerminalSpan
                         {
@@ -221,7 +221,7 @@ namespace XenonStudio.Xbox.Interop
             }
             for (uint i = 0; i < arr.Count; i++)
             {
-                if (arr[i].ValueType != JsonValueType.Object) continue;
+                if (arr[(int)i].ValueType != JsonValueType.Object) continue;
                 JsonObject o = arr.GetObjectAt(i);
                 list.Add(new TerminalSuggestionView
                 {
@@ -249,7 +249,7 @@ namespace XenonStudio.Xbox.Interop
             }
             for (uint i = 0; i < arr.Count; i++)
             {
-                if (arr[i].ValueType != JsonValueType.Object) continue;
+                if (arr[(int)i].ValueType != JsonValueType.Object) continue;
                 JsonObject t = arr.GetObjectAt(i);
                 list.Add(new TemplateInfoView
                 {
@@ -286,7 +286,7 @@ namespace XenonStudio.Xbox.Interop
             }
             for (uint i = 0; i < arr.Count; i++)
             {
-                if (arr[i].ValueType != JsonValueType.Object) continue;
+                if (arr[(int)i].ValueType != JsonValueType.Object) continue;
                 JsonObject f = arr.GetObjectAt(i);
                 files.Add(new TemplateFileItem
                 {
@@ -334,7 +334,7 @@ namespace XenonStudio.Xbox.Interop
             }
             for (uint i = 0; i < arr.Count; i++)
             {
-                if (arr[i].ValueType != JsonValueType.Object) continue;
+                if (arr[(int)i].ValueType != JsonValueType.Object) continue;
                 JsonObject tok = arr.GetObjectAt(i);
                 tokens.Add(new SyntaxTokenInfo
                 {
@@ -365,7 +365,7 @@ namespace XenonStudio.Xbox.Interop
             }
             for (uint i = 0; i < arr.Count; i++)
             {
-                if (arr[i].ValueType != JsonValueType.Object) continue;
+                if (arr[(int)i].ValueType != JsonValueType.Object) continue;
                 JsonObject s = arr.GetObjectAt(i);
                 list.Add(new SymbolInfoView
                 {
@@ -505,7 +505,7 @@ namespace XenonStudio.Xbox.Interop
             }
             for (uint i = 0; i < arr.Count; i++)
             {
-                if (arr[i].ValueType != JsonValueType.Object) continue;
+                if (arr[(int)i].ValueType != JsonValueType.Object) continue;
                 JsonObject a = arr.GetObjectAt(i);
                 list.Add(new AgentProfileView
                 {
@@ -594,7 +594,7 @@ namespace XenonStudio.Xbox.Interop
             }
             for (uint i = 0; i < arr.Count; i++)
             {
-                if (arr[i].ValueType != JsonValueType.Object) continue;
+                if (arr[(int)i].ValueType != JsonValueType.Object) continue;
                 JsonObject o = arr.GetObjectAt(i);
                 TaskViewModel vm = new TaskViewModel
                 {
@@ -612,7 +612,7 @@ namespace XenonStudio.Xbox.Interop
                 {
                     for (uint j = 0; j < deps.Count; j++)
                     {
-                        if (deps[j].ValueType == JsonValueType.String) vm.DependsOn.Add(deps.GetStringAt(j));
+                        if (deps[(int)j].ValueType == JsonValueType.String) vm.DependsOn.Add(deps.GetStringAt(j));
                     }
                 }
                 JsonArray blocked;
@@ -620,7 +620,7 @@ namespace XenonStudio.Xbox.Interop
                 {
                     for (uint j = 0; j < blocked.Count; j++)
                     {
-                        if (blocked[j].ValueType == JsonValueType.String) vm.BlockedBy.Add(blocked.GetStringAt(j));
+                        if (blocked[(int)j].ValueType == JsonValueType.String) vm.BlockedBy.Add(blocked.GetStringAt(j));
                     }
                 }
                 list.Add(vm);
@@ -679,7 +679,7 @@ namespace XenonStudio.Xbox.Interop
             }
             for (uint i = 0; i < arr.Count; i++)
             {
-                if (arr[i].ValueType != JsonValueType.Object) continue;
+                if (arr[(int)i].ValueType != JsonValueType.Object) continue;
                 JsonObject m = arr.GetObjectAt(i);
                 list.Add(new AgentMessageView
                 {
@@ -712,7 +712,7 @@ namespace XenonStudio.Xbox.Interop
             }
             for (uint i = 0; i < arr.Count; i++)
             {
-                if (arr[i].ValueType != JsonValueType.Object) continue;
+                if (arr[(int)i].ValueType != JsonValueType.Object) continue;
                 JsonObject p = arr.GetObjectAt(i);
                 list.Add(new PromptTemplateView
                 {

@@ -261,7 +261,6 @@ pub fn extract_symbols(language: &str, source: &str) -> Vec<SymbolInfo> {
                     }
                 } else if let Some(rest) = s.strip_prefix("impl") {
                     let after_gen = rest
-                        .trim_start()
                         .split_whitespace()
                         .find(|w| !w.starts_with('<'))
                         .unwrap_or("");

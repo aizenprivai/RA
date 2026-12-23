@@ -59,7 +59,7 @@ namespace XenonStudio.Xbox.Services
                 List<ActivityEntry> result = new List<ActivityEntry>();
                 for (uint i = 0; i < arr.Count; i++)
                 {
-                    if (arr[i].ValueType != JsonValueType.Object)
+                    if (arr[(int)i].ValueType != JsonValueType.Object)
                     {
                         continue;
                     }

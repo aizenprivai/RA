@@ -557,7 +557,7 @@ namespace XenonStudio.Xbox.Services
                 int existingIdx = -1;
                 for (uint i = 0; i < favs.Count; i++)
                 {
-                    if (favs[i].ValueType != JsonValueType.Object) continue;
+                    if (favs[(int)i].ValueType != JsonValueType.Object) continue;
                     JsonObject f = favs.GetObjectAt(i);
                     if (string.Equals(JsonHelpers.GetString(f, "ws"), workspaceId, StringComparison.OrdinalIgnoreCase) &&
                         string.Equals(JsonHelpers.GetString(f, "proj"), projectName, StringComparison.OrdinalIgnoreCase) &&
@@ -570,7 +570,7 @@ namespace XenonStudio.Xbox.Services
                 bool nowFav;
                 if (existingIdx >= 0)
                 {
-                    favs.RemoveAt((uint)existingIdx);
+                    favs.RemoveAt(existingIdx);
                     nowFav = false;
                 }
                 else
@@ -655,7 +655,7 @@ namespace XenonStudio.Xbox.Services
 
                 for (uint i = 0; i < recents.Count && rebuilt.Count < MaxRecentFiles; i++)
                 {
-                    if (recents[i].ValueType != JsonValueType.Object) continue;
+                    if (recents[(int)i].ValueType != JsonValueType.Object) continue;
                     JsonObject r = recents.GetObjectAt(i);
                     if (string.Equals(JsonHelpers.GetString(r, "ws"), workspaceId, StringComparison.OrdinalIgnoreCase) &&
                         string.Equals(JsonHelpers.GetString(r, "proj"), projectName, StringComparison.OrdinalIgnoreCase) &&
@@ -698,7 +698,7 @@ namespace XenonStudio.Xbox.Services
             }
             for (uint i = 0; i < arr.Count; i++)
             {
-                if (arr[i].ValueType != JsonValueType.Object) continue;
+                if (arr[(int)i].ValueType != JsonValueType.Object) continue;
                 JsonObject o = arr.GetObjectAt(i);
                 list.Add(new WorkspaceFileRef
                 {
@@ -733,7 +733,7 @@ namespace XenonStudio.Xbox.Services
             if (!JsonHelpers.TryGetArray(meta, key, out arr)) return;
             for (uint i = 0; i < arr.Count; i++)
             {
-                if (arr[i].ValueType != JsonValueType.Object) continue;
+                if (arr[(int)i].ValueType != JsonValueType.Object) continue;
                 JsonObject o = arr.GetObjectAt(i);
                 if (!string.Equals(JsonHelpers.GetString(o, "ws"), ws, StringComparison.OrdinalIgnoreCase) ||
                     !string.Equals(JsonHelpers.GetString(o, "proj"), proj, StringComparison.OrdinalIgnoreCase))
@@ -775,7 +775,7 @@ namespace XenonStudio.Xbox.Services
             JsonArray kept = new JsonArray();
             for (uint i = 0; i < arr.Count; i++)
             {
-                if (arr[i].ValueType != JsonValueType.Object) continue;
+                if (arr[(int)i].ValueType != JsonValueType.Object) continue;
                 JsonObject o = arr.GetObjectAt(i);
                 if (string.Equals(JsonHelpers.GetString(o, "ws"), ws, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(JsonHelpers.GetString(o, "proj"), proj, StringComparison.OrdinalIgnoreCase))
@@ -1233,7 +1233,7 @@ namespace XenonStudio.Xbox.Services
                 if (!JsonHelpers.TryGetArray(root, "items", out arr)) return list;
                 for (uint i = 0; i < arr.Count; i++)
                 {
-                    if (arr[i].ValueType != JsonValueType.Object) continue;
+                    if (arr[(int)i].ValueType != JsonValueType.Object) continue;
                     JsonObject o = arr.GetObjectAt(i);
                     list.Add(new CheckpointInfo
                     {

@@ -97,7 +97,7 @@ namespace XenonStudio.Xbox.Services
                 {
                     for (uint i = 0; i < arr.Count; i++)
                     {
-                        if (arr[i].ValueType == JsonValueType.String)
+                        if (arr[(int)i].ValueType == JsonValueType.String)
                         {
                             string path = arr.GetStringAt(i);
                             if (!string.IsNullOrWhiteSpace(path))
