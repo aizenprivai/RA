@@ -5,7 +5,7 @@ fn dispatch_health_check_succeeds() {
     let raw = dispatch_command(r#"{"command":"health_check","payload":{}}"#);
     let parsed: serde_json::Value = serde_json::from_str(&raw).expect("valid json");
     assert_eq!(parsed["ok"], true, "health check failed: {}", parsed);
-    assert_eq!(parsed["checks"].as_array().unwrap().len(), 7);
+    assert_eq!(parsed["checks"].as_array().unwrap().len(), 10);
 }
 
 #[test]
@@ -31,24 +31,24 @@ fn dispatch_diff_and_terminal_commands() {
 }
 
 #[test]
-fn dispatch_templates_and_syntax_utf16() {
+fn dispatch_templates_syntax_symbols_and_suggest() {
     let list_raw = dispatch_command(r#"{"command":"templates.list","payload":{}}"#);
     let list_val: serde_json::Value = serde_json::from_str(&list_raw).expect("valid json");
     assert_eq!(list_val["ok"], true);
     assert_eq!(list_val["templates"].as_array().unwrap().len(), 5);
 
-    let gen_raw = dispatch_command(
-        r#"{"command":"templates.generate","payload":{"template_id":"rust-crate","project_name":"Demo"}}"#,
+    let sym_raw = dispatch_command(
+        r#"{"command":"symbols.extract","payload":{"language":"rust","source":"pub fn hello() {}\n"}}"#,
     );
-    let gen_val: serde_json::Value = serde_json::from_str(&gen_raw).expect("valid json");
-    assert_eq!(gen_val["ok"], true);
+    let sym_val: serde_json::Value = serde_json::from_str(&sym_raw).expect("valid json");
+    assert_eq!(sym_val["ok"], true);
+    assert_eq!(sym_val["symbols"][0]["name"], "hello");
 
-    let tok_raw = dispatch_command(
-        r#"{"command":"tokenize","payload":{"language":"rust","source":"let é = 1;"}}"#,
-    );
-    let tok_val: serde_json::Value = serde_json::from_str(&tok_raw).expect("valid json");
-    assert_eq!(tok_val["ok"], true);
-    assert!(tok_val["tokens"][0]["utf16_len"].is_u64());
+    let sugg_raw =
+        dispatch_command(r#"{"command":"terminal.suggest","payload":{"prefix":"neo","limit":5}}"#);
+    let sugg_val: serde_json::Value = serde_json::from_str(&sugg_raw).expect("valid json");
+    assert_eq!(sugg_val["ok"], true);
+    assert_eq!(sugg_val["suggestions"][0]["text"], "neofetch");
 
     let neo_raw = dispatch_command(r#"{"command":"terminal.exec","payload":{"line":"neofetch"}}"#);
     let neo_val: serde_json::Value = serde_json::from_str(&neo_raw).expect("valid json");
@@ -57,6 +57,23 @@ fn dispatch_templates_and_syntax_utf16() {
         neo_val["result"]["styled_lines"].as_array().unwrap().len(),
         9
     );
+}
+
+#[test]
+fn dispatch_orchestration_tasks_and_prompts() {
+    let _ = dispatch_command(r#"{"command":"orchestration.reset","payload":{}}"#);
+    let t_raw = dispatch_command(
+        r#"{"command":"tasks.create","payload":{"id":"t1","title":"Plan","assigned_agent":"architect"}}"#,
+    );
+    let t_val: serde_json::Value = serde_json::from_str(&t_raw).expect("valid json");
+    assert_eq!(t_val["ok"], true);
+
+    let p_raw = dispatch_command(
+        r#"{"command":"prompts.render","payload":{"id":"review-diff","variables":{"file":"a.rs"}}}"#,
+    );
+    let p_val: serde_json::Value = serde_json::from_str(&p_raw).expect("valid json");
+    assert_eq!(p_val["ok"], true);
+    assert!(p_val["rendered"].as_str().unwrap().contains("a.rs"));
 }
 
 #[test]

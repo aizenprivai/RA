@@ -1,9 +1,9 @@
 //! Honest internal terminal command interpreter for Xbox UWP AppContainer.
 //!
-//! Xbox UWP apps cannot spawn arbitrary OS binaries (`rustc`, `git`, `cmd`,
-//! `python`). Every command clearly distinguishes internal operations from
-//! unsupported OS-level execution and returns structured side-effect hints
-//! (`action`, `target_path`) for safe execution against `LocalFolder`.
+//! Features a quote-aware command parser, unified command catalog powering both
+//! `help` and `terminal.suggest`, structured workspace actions (`mkdir`,
+//! `touch`, `cd`, `open_diff`, `restore_checkpoint`), and the decorative
+//! 2-Quiet + 1-Loud `neofetch` banner.
 
 use serde::{Deserialize, Serialize};
 
@@ -18,12 +18,36 @@ pub struct VirtualEntry {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VirtualCheckpoint {
+    pub id: String,
+    pub file_path: String,
+    #[serde(default)]
+    pub created_at_utc: String,
+    #[serde(default)]
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VirtualTaskSummary {
+    pub id: String,
+    pub title: String,
+    pub assigned_agent: String,
+    pub status: String,
+    #[serde(default)]
+    pub blocked_by: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TerminalState {
     pub cwd: String,
     pub project_name: String,
     pub branch: String,
     #[serde(default)]
     pub entries: Vec<VirtualEntry>,
+    #[serde(default)]
+    pub checkpoints: Vec<VirtualCheckpoint>,
+    #[serde(default)]
+    pub tasks: Vec<VirtualTaskSummary>,
 }
 
 impl TerminalState {
@@ -35,21 +59,23 @@ impl TerminalState {
             branch: "main".to_string(),
             entries: vec![
                 VirtualEntry {
-                    path: "/workspace/XENON-Studio/README.md".to_string(),
+                    path: "README.md".to_string(),
                     is_dir: false,
                     content: "XENON Studio — Xbox Series S/X AI-first IDE".to_string(),
                 },
                 VirtualEntry {
-                    path: "/workspace/XENON-Studio/src/Core/xenon_core/Cargo.toml".to_string(),
+                    path: "src/Core/xenon_core/Cargo.toml".to_string(),
                     is_dir: false,
                     content: format!("name = \"xenon_core\"\nversion = \"{}\"", CORE_VERSION),
                 },
                 VirtualEntry {
-                    path: "/workspace/XENON-Studio/src/UI/XenonStudio.Xbox".to_string(),
+                    path: "src/UI/XenonStudio.Xbox".to_string(),
                     is_dir: true,
                     content: String::new(),
                 },
             ],
+            checkpoints: Vec::new(),
+            tasks: Vec::new(),
         }
     }
 }
@@ -71,6 +97,119 @@ pub struct TerminalOutput {
     #[serde(default)]
     pub styled_lines: Vec<Vec<StyledSpan>>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalSuggestion {
+    pub text: String,
+    pub display: String,
+    pub kind: String,
+    pub description: String,
+    pub replace_start: usize,
+}
+
+struct CommandSpec {
+    name: &'static str,
+    usage: &'static str,
+    description: &'static str,
+}
+
+const COMMAND_SPECS: &[CommandSpec] = &[
+    CommandSpec {
+        name: "help",
+        usage: "help [topic]",
+        description: "Afficher l'aide des commandes internes",
+    },
+    CommandSpec {
+        name: "neofetch",
+        usage: "neofetch",
+        description: "Bannière décorative XENON Studio (sans sonde OS)",
+    },
+    CommandSpec {
+        name: "clear",
+        usage: "clear",
+        description: "Effacer la sortie du terminal",
+    },
+    CommandSpec {
+        name: "pwd",
+        usage: "pwd",
+        description: "Afficher le répertoire courant",
+    },
+    CommandSpec {
+        name: "ls",
+        usage: "ls",
+        description: "Lister les fichiers du projet actif",
+    },
+    CommandSpec {
+        name: "cd",
+        usage: "cd <dir>",
+        description: "Changer de répertoire virtuel",
+    },
+    CommandSpec {
+        name: "cat",
+        usage: "cat <file>",
+        description: "Afficher le contenu d'un fichier",
+    },
+    CommandSpec {
+        name: "mkdir",
+        usage: "mkdir <dir>",
+        description: "Créer un dossier dans le projet actif",
+    },
+    CommandSpec {
+        name: "touch",
+        usage: "touch <file>",
+        description: "Créer un fichier vide dans le projet actif",
+    },
+    CommandSpec {
+        name: "find",
+        usage: "find <term>",
+        description: "Chercher des chemins correspondants",
+    },
+    CommandSpec {
+        name: "grep",
+        usage: "grep <term>",
+        description: "Chercher du texte dans les fichiers",
+    },
+    CommandSpec {
+        name: "diff",
+        usage: "diff <file> | diff help",
+        description: "Ouvrir la vue Diff pour un fichier",
+    },
+    CommandSpec {
+        name: "checkpoints list",
+        usage: "checkpoints list",
+        description: "Lister les points de restauration du projet",
+    },
+    CommandSpec {
+        name: "checkpoints restore",
+        usage: "checkpoints restore <id>",
+        description: "Demander la restauration d'un checkpoint",
+    },
+    CommandSpec {
+        name: "tasks list",
+        usage: "tasks list | ready | blocked",
+        description: "Afficher les tâches d'orchestration",
+    },
+    CommandSpec {
+        name: "project info",
+        usage: "project info",
+        description: "Métadonnées du projet actif",
+    },
+    CommandSpec {
+        name: "agent status",
+        usage: "agent status",
+        description: "État des agents enregistrés",
+    },
+    CommandSpec {
+        name: "git status",
+        usage: "git status",
+        description: "Statut local (synchronisation GitHub en Phase 6)",
+    },
+    CommandSpec {
+        name: "diagnostics",
+        usage: "diagnostics",
+        description: "Résumé du moteur xenon_core",
+    },
+];
 
 fn span(text: &str, tone: &str) -> StyledSpan {
     StyledSpan {
@@ -98,12 +237,80 @@ fn result(
     }
 }
 
+/// Quote-aware command tokenizer rejecting shell pipelines/redirections cleanly.
+pub fn parse_command_line(line: &str) -> Result<Vec<String>, String> {
+    let mut args = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut in_token = false;
+    let mut chars = line.chars().peekable();
+
+    while let Some(c) = chars.next() {
+        match quote {
+            Some(q) => {
+                if c == '\\' && q == '"' {
+                    if let Some(esc) = chars.next() {
+                        current.push(esc);
+                    }
+                } else if c == q {
+                    quote = None;
+                } else {
+                    current.push(c);
+                }
+            }
+            None => match c {
+                ' ' | '\t' => {
+                    if in_token {
+                        args.push(std::mem::take(&mut current));
+                        in_token = false;
+                    }
+                }
+                '"' | '\'' => {
+                    quote = Some(c);
+                    in_token = true;
+                }
+                '|' | ';' | '>' | '<' => {
+                    return Err(
+                        "[internal] Les pipelines et redirections shell ne sont pas supportés dans la sandbox Xbox UWP."
+                            .to_string(),
+                    );
+                }
+                '&' if chars.peek() == Some(&'&') => {
+                    return Err(
+                        "[internal] Les chaînes de commandes '&&' ne sont pas supportées."
+                            .to_string(),
+                    );
+                }
+                _ => {
+                    current.push(c);
+                    in_token = true;
+                }
+            },
+        }
+    }
+
+    if quote.is_some() {
+        return Err("[internal] Guillemet non fermé dans la commande.".to_string());
+    }
+    if in_token {
+        args.push(current);
+    }
+    Ok(args)
+}
+
 fn is_safe_rel_path(path: &str) -> bool {
-    !path.is_empty() && !path.contains("..") && !path.starts_with('/') && !path.starts_with('\\')
+    let norm = path.replace('\\', "/");
+    !norm.is_empty()
+        && !norm.contains("..")
+        && !norm.starts_with('/')
+        && !norm.chars().any(|c| {
+            matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|') || (c as u32) < 0x20
+        })
 }
 
 fn build_neofetch() -> TerminalOutput {
-    // Purely decorative, TV-readable (<= 66 columns). Follows 2-Quiet + 1-Loud palette.
+    // Purely decorative, TV-readable (<= 66 columns). Strict 2-Quiet + 1-Loud palette.
+    let ver_line = format!("{} (UWP-safe)", CORE_VERSION);
     let rows: Vec<Vec<StyledSpan>> = vec![
         vec![
             span("   ╲╲      ╱╱     ", "blue"),
@@ -116,7 +323,7 @@ fn build_neofetch() -> TerminalOutput {
         vec![
             span("     ╲╲  ╱╱       ", "secondary"),
             span("Version   · ", "blue"),
-            span("0.2.0-alpha", "primary"),
+            span(&ver_line, "primary"),
         ],
         vec![
             span("      ╲╲╱╱        ", "blue"),
@@ -170,6 +377,87 @@ fn build_neofetch() -> TerminalOutput {
     }
 }
 
+/// Returns command and workspace path suggestions for interactive autocomplete.
+pub fn suggest_commands(
+    prefix: &str,
+    state: &TerminalState,
+    limit: usize,
+) -> Vec<TerminalSuggestion> {
+    let cap = limit.clamp(1, 20);
+    let trimmed = prefix.trim_start();
+    let lower = trimmed.to_ascii_lowercase();
+    let mut out = Vec::new();
+
+    // Path completion for file-taking commands
+    for cmd in ["cat ", "cd ", "diff ", "find "] {
+        if let Some(rest) = lower.strip_prefix(cmd) {
+            let replace_start = prefix.len() - rest.len();
+            for entry in &state.entries {
+                if cmd == "cd " && !entry.is_dir {
+                    continue;
+                }
+                if entry.path.to_ascii_lowercase().contains(rest) {
+                    let formatted = if entry.path.contains(' ') {
+                        format!("\"{}\"", entry.path)
+                    } else {
+                        entry.path.clone()
+                    };
+                    out.push(TerminalSuggestion {
+                        text: format!("{}{}", cmd, formatted),
+                        display: entry.path.clone(),
+                        kind: if entry.is_dir { "dir" } else { "file" }.to_string(),
+                        description: if entry.is_dir {
+                            "Dossier du projet"
+                        } else {
+                            "Fichier du projet"
+                        }
+                        .to_string(),
+                        replace_start,
+                    });
+                    if out.len() >= cap {
+                        return out;
+                    }
+                }
+            }
+            return out;
+        }
+    }
+
+    // Command prefix matches first, then substring matches
+    for spec in COMMAND_SPECS {
+        if lower.is_empty() || spec.name.starts_with(&lower) {
+            out.push(TerminalSuggestion {
+                text: spec.name.to_string(),
+                display: spec.usage.to_string(),
+                kind: "command".to_string(),
+                description: spec.description.to_string(),
+                replace_start: 0,
+            });
+            if out.len() >= cap {
+                return out;
+            }
+        }
+    }
+    if out.len() < cap && !lower.is_empty() {
+        for spec in COMMAND_SPECS {
+            if !spec.name.starts_with(&lower) && spec.name.contains(&lower) {
+                out.push(TerminalSuggestion {
+                    text: spec.name.to_string(),
+                    display: spec.usage.to_string(),
+                    kind: "command".to_string(),
+                    description: spec.description.to_string(),
+                    replace_start: 0,
+                });
+                if out.len() >= cap {
+                    return out;
+                }
+            }
+        }
+    }
+
+    out
+}
+
 /// Executes a single command line strictly inside the internal interpreter.
 pub fn execute_command(line: &str, state: &TerminalState) -> TerminalOutput {
     let trimmed = line.trim();
@@ -177,36 +465,42 @@ pub fn execute_command(line: &str, state: &TerminalState) -> TerminalOutput {
         return result(true, true, "", "none", "", String::new());
     }
 
-    let parts: Vec<&str> = trimmed.split_whitespace().collect();
-    let head = parts[0];
+    let parts = match parse_command_line(trimmed) {
+        Ok(p) => p,
+        Err(err) => return result(false, true, trimmed, "none", "", err),
+    };
+    if parts.is_empty() {
+        return result(true, true, "", "none", "", String::new());
+    }
+    let head = parts[0].as_str();
+    let arg1 = parts.get(1).map(String::as_str).unwrap_or("");
+    let arg2 = parts.get(2).map(String::as_str).unwrap_or("");
 
     match head {
         "neofetch" => build_neofetch(),
-        "help" => result(
-            true,
-            true,
-            "help",
-            "none",
-            "",
-            "[internal] Available commands:\n\
-  help            Show this help\n\
-  neofetch        Display decorative XENON Studio banner\n\
-  clear           Clear terminal view\n\
-  pwd             Show current workspace path\n\
-  ls              List active project entries\n\
-  cd <dir>        Change workspace directory\n\
-  cat <file>      Display file content\n\
-  mkdir <dir>     Create directory in active project\n\
-  touch <file>    Create empty file in active project\n\
-  find <term>     Find paths matching term\n\
-  grep <term>     Search file contents\n\
-  project info    Show active project metadata\n\
-  agent status    Show built-in agent roster status\n\
-  git status      Show snapshot/branch status\n\
-  diagnostics     Show runtime engine summary\n\n\
-Note: Native OS commands (rustc, git, python, cmd) are blocked by Xbox UWP sandbox."
-                .to_string(),
-        ),
+        "help" => {
+            if !arg1.is_empty() {
+                if let Some(spec) = COMMAND_SPECS.iter().find(|s| s.name.starts_with(arg1)) {
+                    return result(
+                        true,
+                        true,
+                        "help",
+                        "none",
+                        "",
+                        format!("[internal] {} — {}", spec.usage, spec.description),
+                    );
+                }
+            }
+            let mut lines = vec!["[internal] Commandes internes disponibles :".to_string()];
+            for spec in COMMAND_SPECS {
+                lines.push(format!("  {:<24} {}", spec.usage, spec.description));
+            }
+            lines.push(
+                "\nNote : Les compilateurs OS (rustc, git, python, cmd) sont bloqués par la sandbox Xbox UWP."
+                    .to_string(),
+            );
+            result(true, true, "help", "none", "", lines.join("\n"))
+        }
         "clear" => result(
             true,
             true,
@@ -224,7 +518,7 @@ Note: Native OS commands (rustc, git, python, cmd) are blocked by Xbox UWP sandb
             format!("[internal] {}", state.cwd),
         ),
         "ls" => {
-            let mut lines = vec![format!("[internal] Entries in {}:", state.cwd)];
+            let mut lines = vec![format!("[internal] Entrées dans {} :", state.cwd)];
             for entry in &state.entries {
                 let kind = if entry.is_dir { "DIR " } else { "FILE" };
                 lines.push(format!("  {}  {}", kind, entry.path));
@@ -232,7 +526,7 @@ Note: Native OS commands (rustc, git, python, cmd) are blocked by Xbox UWP sandb
             result(true, true, "ls", "none", "", lines.join("\n"))
         }
         "cd" => {
-            let target = parts.get(1).copied().unwrap_or("/");
+            let target = if arg1.is_empty() { "/" } else { arg1 };
             if target.contains("..") && target != ".." {
                 return result(
                     false,
@@ -240,7 +534,7 @@ Note: Native OS commands (rustc, git, python, cmd) are blocked by Xbox UWP sandb
                     "cd",
                     "none",
                     "",
-                    "[internal] Path traversal is disallowed.".to_string(),
+                    "[internal] Traversée multi-niveaux interdite.".to_string(),
                 );
             }
             result(
@@ -253,15 +547,14 @@ Note: Native OS commands (rustc, git, python, cmd) are blocked by Xbox UWP sandb
             )
         }
         "mkdir" => {
-            let target = parts.get(1).copied().unwrap_or("");
-            if !is_safe_rel_path(target) {
+            if !is_safe_rel_path(arg1) {
                 return result(
                     false,
                     true,
                     "mkdir",
                     "none",
                     "",
-                    "[internal] Usage: mkdir <relative-dir>".to_string(),
+                    "[internal] Usage : mkdir <dossier-relatif>".to_string(),
                 );
             }
             result(
@@ -269,20 +562,19 @@ Note: Native OS commands (rustc, git, python, cmd) are blocked by Xbox UWP sandb
                 true,
                 "mkdir",
                 "mkdir",
-                target,
-                format!("[internal] Created directory '{}'", target),
+                arg1,
+                format!("[internal] Dossier créé : '{}'", arg1),
             )
         }
         "touch" => {
-            let target = parts.get(1).copied().unwrap_or("");
-            if !is_safe_rel_path(target) {
+            if !is_safe_rel_path(arg1) {
                 return result(
                     false,
                     true,
                     "touch",
                     "none",
                     "",
-                    "[internal] Usage: touch <relative-file>".to_string(),
+                    "[internal] Usage : touch <fichier-relatif>".to_string(),
                 );
             }
             result(
@@ -290,26 +582,26 @@ Note: Native OS commands (rustc, git, python, cmd) are blocked by Xbox UWP sandb
                 true,
                 "touch",
                 "touch",
-                target,
-                format!("[internal] Created file '{}'", target),
+                arg1,
+                format!("[internal] Fichier créé : '{}'", arg1),
             )
         }
         "cat" => {
-            let target = parts.get(1).copied().unwrap_or("");
-            if target.is_empty() {
+            if arg1.is_empty() {
                 return result(
                     false,
                     true,
                     "cat",
                     "none",
                     "",
-                    "[internal] Usage: cat <filename>".to_string(),
+                    "[internal] Usage : cat <fichier>".to_string(),
                 );
             }
+            let suffix = format!("/{}", arg1);
             match state
                 .entries
                 .iter()
-                .find(|e| !e.is_dir && e.path.ends_with(target))
+                .find(|e| !e.is_dir && (e.path == arg1 || e.path.ends_with(&suffix)))
             {
                 Some(entry) => result(
                     true,
@@ -325,12 +617,12 @@ Note: Native OS commands (rustc, git, python, cmd) are blocked by Xbox UWP sandb
                     "cat",
                     "none",
                     "",
-                    format!("[internal] File not found: {}", target),
+                    format!("[internal] Fichier introuvable : {}", arg1),
                 ),
             }
         }
         "find" => {
-            let term = parts.get(1).copied().unwrap_or("").to_ascii_lowercase();
+            let term = arg1.to_ascii_lowercase();
             let hits: Vec<String> = state
                 .entries
                 .iter()
@@ -338,14 +630,14 @@ Note: Native OS commands (rustc, git, python, cmd) are blocked by Xbox UWP sandb
                 .map(|e| format!("  {}", e.path))
                 .collect();
             let out = if hits.is_empty() {
-                format!("[internal] No paths matching '{}'", term)
+                format!("[internal] Aucun chemin correspondant à '{}'", term)
             } else {
-                format!("[internal] Matches:\n{}", hits.join("\n"))
+                format!("[internal] Résultats :\n{}", hits.join("\n"))
             };
             result(true, true, "find", "none", "", out)
         }
         "grep" => {
-            let term = parts.get(1).copied().unwrap_or("").to_ascii_lowercase();
+            let term = arg1.to_ascii_lowercase();
             if term.is_empty() {
                 return result(
                     false,
@@ -353,7 +645,7 @@ Note: Native OS commands (rustc, git, python, cmd) are blocked by Xbox UWP sandb
                     "grep",
                     "none",
                     "",
-                    "[internal] Usage: grep <term>".to_string(),
+                    "[internal] Usage : grep <terme>".to_string(),
                 );
             }
             let hits: Vec<String> = state
@@ -363,43 +655,158 @@ Note: Native OS commands (rustc, git, python, cmd) are blocked by Xbox UWP sandb
                 .map(|e| format!("  {}: {}", e.path, e.content.replace('\n', " | ")))
                 .collect();
             let out = if hits.is_empty() {
-                format!("[internal] No content matching '{}'", term)
+                format!("[internal] Aucun contenu correspondant à '{}'", term)
             } else {
-                format!("[internal] Matches:\n{}", hits.join("\n"))
+                format!("[internal] Résultats :\n{}", hits.join("\n"))
             };
             result(true, true, "grep", "none", "", out)
         }
-        "project" if parts.get(1) == Some(&"info") => result(
+        "diff" => {
+            if arg1.is_empty() || arg1 == "help" {
+                return result(
+                    true,
+                    true,
+                    "diff",
+                    "none",
+                    "",
+                    "[internal] Usage : diff <fichier> — ouvre la comparaison checkpoint dans Workspaces."
+                        .to_string(),
+                );
+            }
+            if !state.entries.iter().any(|e| !e.is_dir && e.path == arg1) {
+                return result(
+                    false,
+                    true,
+                    "diff",
+                    "none",
+                    "",
+                    format!("[internal] Fichier introuvable : {}", arg1),
+                );
+            }
+            result(
+                true,
+                true,
+                "diff",
+                "open_diff",
+                arg1,
+                format!("[internal] Ouverture du Diff pour '{}'", arg1),
+            )
+        }
+        "checkpoints" => match arg1 {
+            "list" | "" => {
+                if state.checkpoints.is_empty() {
+                    result(
+                        true,
+                        true,
+                        "checkpoints list",
+                        "none",
+                        "",
+                        "[internal] Aucun checkpoint enregistré pour ce projet.".to_string(),
+                    )
+                } else {
+                    let mut lines = vec!["[internal] Checkpoints :".to_string()];
+                    for ck in &state.checkpoints {
+                        lines.push(format!(
+                            "  {}  {}  ({} o)  {}",
+                            ck.id, ck.file_path, ck.size_bytes, ck.created_at_utc
+                        ));
+                    }
+                    result(true, true, "checkpoints list", "none", "", lines.join("\n"))
+                }
+            }
+            "restore" if !arg2.is_empty() => result(
+                true,
+                true,
+                "checkpoints restore",
+                "restore_checkpoint",
+                arg2,
+                format!("[internal] Demande de restauration du checkpoint '{}'", arg2),
+            ),
+            _ => result(
+                true,
+                true,
+                "checkpoints help",
+                "none",
+                "",
+                "[internal] Usage : checkpoints list | checkpoints restore <id>".to_string(),
+            ),
+        },
+        "tasks" => {
+            if arg1 == "help" {
+                return result(
+                    true,
+                    true,
+                    "tasks help",
+                    "none",
+                    "",
+                    "[internal] Usage : tasks list | tasks ready | tasks blocked".to_string(),
+                );
+            }
+            let filtered: Vec<&VirtualTaskSummary> = state
+                .tasks
+                .iter()
+                .filter(|t| match arg1 {
+                    "ready" => t.status == "pending" && t.blocked_by.is_empty(),
+                    "blocked" => !t.blocked_by.is_empty(),
+                    _ => true,
+                })
+                .collect();
+            if filtered.is_empty() {
+                result(
+                    true,
+                    true,
+                    "tasks",
+                    "none",
+                    "",
+                    "[internal] Aucune tâche correspondante.".to_string(),
+                )
+            } else {
+                let mut lines = vec!["[internal] Tâches :".to_string()];
+                for t in filtered {
+                    let blk = if t.blocked_by.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" [bloqué: {}]", t.blocked_by.join(", "))
+                    };
+                    lines.push(format!(
+                        "  {} [{}] ({}) {}{}",
+                        t.id, t.status, t.assigned_agent, t.title, blk
+                    ));
+                }
+                result(true, true, "tasks", "none", "", lines.join("\n"))
+            }
+        }
+        "project" if arg1 == "info" => result(
             true,
             true,
             "project info",
             "none",
             "",
             format!(
-                "[internal] Project: {} | Branch: {} | Entries: {} | Engine: xenon_core v{}",
+                "[internal] Projet : {} | Branche : {} | Entrées : {} | Moteur : xenon_core v{}",
                 state.project_name,
                 state.branch,
                 state.entries.len(),
                 CORE_VERSION
             ),
         ),
-        "agent" if parts.get(1) == Some(&"status") => result(
+        "agent" if arg1 == "status" => result(
             true,
             true,
             "agent status",
             "none",
             "",
-            "[internal] Main (adaptive) + 7 specialists (Arch, Dev, Res, Dbg, Rev, Tst, Doc)"
+            "[internal] Main (orchestrateur) + 7 spécialistes (Arch, Dev, Res, Dbg, Rev, Tst, Doc)"
                 .to_string(),
         ),
-        "git" if parts.get(1) == Some(&"status") => result(
+        "git" if arg1 == "status" => result(
             true,
             true,
             "git status",
             "none",
             "",
             format!(
-                "[internal] Branch '{}' (snapshot placeholder — live GitHub sync: Phase 6)",
+                "[internal] Branche '{}' (statut local indicatif — sync API dans onglet GitHub)",
                 state.branch
             ),
         ),
@@ -437,7 +844,7 @@ Note: Native OS commands (rustc, git, python, cmd) are blocked by Xbox UWP sandb
                 "none",
                 "",
                 format!(
-                    "[os-blocked] '{}' cannot execute inside the Xbox UWP AppContainer sandbox.",
+                    "[os-blocked] '{}' ne peut pas s'exécuter dans la sandbox Xbox UWP AppContainer.",
                     other
                 ),
             )
@@ -449,7 +856,7 @@ Note: Native OS commands (rustc, git, python, cmd) are blocked by Xbox UWP sandb
             "none",
             "",
             format!(
-                "[internal] Unknown command '{}'. Type 'help' for available commands.",
+                "[internal] Commande inconnue '{}'. Tapez 'help' pour voir les commandes.",
                 other
             ),
         ),
@@ -459,6 +866,14 @@ Note: Native OS commands (rustc, git, python, cmd) are blocked by Xbox UWP sandb
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_quotes_and_rejects_pipelines() {
+        let args = parse_command_line("cat \"My Notes.md\"").unwrap();
+        assert_eq!(args, vec!["cat", "My Notes.md"]);
+        assert!(parse_command_line("ls | grep foo").is_err());
+        assert!(parse_command_line("echo \"unclosed").is_err());
+    }
 
     #[test]
     fn distinguishes_internal_and_os_blocked_commands() {
@@ -476,8 +891,19 @@ mod tests {
         let mk = execute_command("mkdir src/utils", &state);
         assert!(mk.ok && mk.action == "mkdir" && mk.target_path == "src/utils");
 
-        let bad_touch = execute_command("touch ../bad.txt", &state);
-        assert!(!bad_touch.ok);
+        assert!(!execute_command("touch ../bad.txt", &state).ok);
+        assert!(!execute_command("touch bad:name.txt", &state).ok);
+    }
+
+    #[test]
+    fn suggests_commands_and_paths() {
+        let state = TerminalState::sample_phase1();
+        let cmds = suggest_commands("ch", &state, 5);
+        assert!(!cmds.is_empty());
+        assert!(cmds.iter().any(|c| c.text.starts_with("checkpoints")));
+
+        let files = suggest_commands("cat read", &state, 5);
+        assert!(files.iter().any(|f| f.display == "README.md"));
     }
 
     #[test]
@@ -488,7 +914,7 @@ mod tests {
         assert_eq!(neo.action, "none");
         assert_eq!(neo.styled_lines.len(), 9);
         assert!(neo.output.contains("XENON Studio"));
-        assert!(neo.output.contains("Xbox Series S/X"));
+        assert!(neo.output.contains(CORE_VERSION));
         assert!(neo.styled_lines[8].iter().any(|s| s.tone == "blue"));
     }
 }

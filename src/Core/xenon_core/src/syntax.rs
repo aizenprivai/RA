@@ -2,7 +2,8 @@
 //!
 //! Emits both UTF-8 byte spans and UTF-16 code-unit spans so WinRT/UWP
 //! `RichEditBox.Document.GetRange(start, end)` aligns accurately with accented
-//! characters and Unicode symbols.
+//! characters and Unicode symbols. Handles Rust lifetimes (`'a`, `'static`)
+//! separately from char literals.
 
 use serde::{Deserialize, Serialize};
 
@@ -30,14 +31,11 @@ pub struct Token {
 
 /// Detects the tokenizer language identifier from a file path or extension.
 pub fn language_from_extension(path: &str) -> &'static str {
-    let ext = path
-        .rsplit('.')
-        .next()
-        .map(|s| s.to_ascii_lowercase())
-        .unwrap_or_default();
-    if path == ext {
-        return "plain";
-    }
+    let base = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    let ext = match base.rsplit_once('.') {
+        Some((_, e)) => e.to_ascii_lowercase(),
+        None => return "plain",
+    };
     match ext.as_str() {
         "rs" => "rust",
         "cs" => "csharp",
@@ -72,9 +70,66 @@ fn push_token(tokens: &mut Vec<Token>, source: &str, kind: TokenKind, start: usi
     });
 }
 
+/// Attempts to consume a Rust single-quoted char literal starting at `start`.
+/// Returns `Some(end_byte_index)` if valid, or `None` if it is a lifetime (`'a`).
+fn try_lex_rust_char(source: &str, start: usize) -> Option<usize> {
+    let rest = &source[start + 1..];
+    let mut chars = rest.char_indices();
+    let (_, first) = chars.next()?;
+    if first == '\\' {
+        let (_, esc) = chars.next()?;
+        if esc == 'u' {
+            let (_, open) = chars.next()?;
+            if open != '{' {
+                return None;
+            }
+            let mut found_close = false;
+            let mut last_idx = 0usize;
+            for (idx, c) in chars.by_ref() {
+                if c == '}' {
+                    found_close = true;
+                    last_idx = idx + c.len_utf8();
+                    break;
+                }
+                if !c.is_ascii_hexdigit() && c != '_' {
+                    return None;
+                }
+            }
+            if !found_close {
+                return None;
+            }
+            let after = &rest[last_idx..];
+            if after.starts_with('\'') {
+                return Some(start + 1 + last_idx + 1);
+            }
+            return None;
+        }
+        if esc == 'x' {
+            let (_, h1) = chars.next()?;
+            let (_, h2) = chars.next()?;
+            if !h1.is_ascii_hexdigit() || !h2.is_ascii_hexdigit() {
+                return None;
+            }
+            let (q_idx, q) = chars.next()?;
+            return (q == '\'').then_some(start + 1 + q_idx + 1);
+        }
+        let (q_idx, q) = chars.next()?;
+        return (q == '\'').then_some(start + 1 + q_idx + 1);
+    }
+
+    if first == '\'' || first == '\n' {
+        return None;
+    }
+    let (q_idx, q) = chars.next()?;
+    (q == '\'').then_some(start + 1 + q_idx + 1)
+}
+
 /// Tokenizes `source` into exact UTF-8 and UTF-16 spans for `language`.
 pub fn tokenize(language: &str, source: &str) -> Vec<Token> {
     let lang = language.to_ascii_lowercase();
+    let is_rust = matches!(lang.as_str(), "rust" | "rs");
+    let is_python = matches!(lang.as_str(), "python" | "py");
+    let is_js_ts = matches!(lang.as_str(), "javascript" | "js" | "typescript" | "ts");
     let hash_comments = matches!(
         lang.as_str(),
         "python" | "py" | "toml" | "yaml" | "yml" | "sh"
@@ -145,8 +200,34 @@ pub fn tokenize(language: &str, source: &str) -> Vec<Token> {
             continue;
         }
 
-        // String literals ("..." or '...')
-        if ch == '"' || ch == '\'' {
+        // Python triple-quoted strings ("""...""" or '''...''')
+        if is_python && (source[i..].starts_with("\"\"\"") || source[i..].starts_with("'''")) {
+            let delim = &source[i..i + 3];
+            let start = i;
+            i += 3;
+            if let Some(end_rel) = source[i..].find(delim) {
+                i += end_rel + 3;
+            } else {
+                i = bytes.len();
+            }
+            push_token(&mut tokens, source, TokenKind::StringLiteral, start, i);
+            continue;
+        }
+
+        // Rust single-quote: char literal vs lifetime ('a / 'static)
+        if is_rust && ch == '\'' {
+            if let Some(end) = try_lex_rust_char(source, i) {
+                push_token(&mut tokens, source, TokenKind::StringLiteral, i, end);
+                i = end;
+            } else {
+                push_token(&mut tokens, source, TokenKind::Punctuation, i, i + ch_len);
+                i += ch_len;
+            }
+            continue;
+        }
+
+        // String / template literals ("...", '...', or JS/TS `...`)
+        if ch == '"' || ch == '\'' || (is_js_ts && ch == '`') {
             let quote = ch;
             let start = i;
             i += ch_len;
@@ -196,11 +277,7 @@ pub fn tokenize(language: &str, source: &str) -> Vec<Token> {
             let word = &source[start..i];
             let kind = if keywords.contains(&word) {
                 TokenKind::Keyword
-            } else if word
-                .chars()
-                .next()
-                .map(|c| c.is_ascii_uppercase())
-                .unwrap_or(false)
+            } else if matches!(word.chars().next(), Some(c) if c.is_ascii_uppercase())
                 && word.len() > 1
             {
                 TokenKind::TypeName
@@ -359,6 +436,21 @@ mod tests {
     }
 
     #[test]
+    fn distinguishes_rust_lifetimes_from_char_literals() {
+        let src = "fn foo<'a>(x: &'a str) -> char { 'z' }";
+        let tokens = tokenize("rust", src);
+        assert!(tokens
+            .iter()
+            .any(|t| t.kind == TokenKind::Keyword && &src[t.start..t.start + t.len] == "fn"));
+        assert!(tokens
+            .iter()
+            .any(|t| t.kind == TokenKind::StringLiteral && &src[t.start..t.start + t.len] == "'z'"));
+        assert!(!tokens
+            .iter()
+            .any(|t| t.kind == TokenKind::StringLiteral && src[t.start..t.start + t.len].contains("str")));
+    }
+
+    #[test]
     fn computes_accurate_utf16_spans_with_accents() {
         let src = "let clé = \"étoile\"; // café";
         let tokens = tokenize("rust", src);
@@ -376,8 +468,8 @@ mod tests {
     fn detects_language_from_extension() {
         assert_eq!(language_from_extension("src/lib.rs"), "rust");
         assert_eq!(language_from_extension("MainPage.xaml"), "xaml");
-        assert_eq!(language_from_extension("README"), "plain");
-        assert_eq!(language_from_extension("app.ts"), "typescript");
+        assert_eq!(language_from_extension("dir.with.dots/README"), "plain");
+        assert_eq!(language_from_extension("src\\app.ts"), "typescript");
     }
 
     #[test]

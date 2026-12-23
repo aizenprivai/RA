@@ -1,4 +1,9 @@
-//! Line-based LCS diff engine for Code Studio diff previews and agent approvals.
+//! Line-based LCS diff engine for Code Studio diff previews and checkpoint comparisons.
+//!
+//! Uses a single contiguous flat DP buffer (`u32`) to reduce memory overhead and
+//! heap fragmentation on Xbox Series S, with saturating arithmetic on hunk ranges.
+
+use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
@@ -43,21 +48,22 @@ pub struct DiffResult {
 pub fn compute_diff(old_text: &str, new_text: &str, context_lines: usize) -> DiffResult {
     let old_lines: Vec<&str> = old_text.lines().collect();
     let new_lines: Vec<&str> = new_text.lines().collect();
+    let clamped_ctx = context_lines.min(100);
 
     let n = old_lines.len();
     let m = new_lines.len();
 
-    // Standard bottom-up LCS DP table (guarded against huge matrices in memory-constrained UI).
     let raw_lines = if n.saturating_mul(m) > 1_000_000 {
         compute_prefix_suffix_fallback(&old_lines, &new_lines)
     } else {
-        let mut dp = vec![vec![0usize; m + 1]; n + 1];
+        let stride = m + 1;
+        let mut dp = vec![0u32; (n + 1) * stride];
         for i in (0..n).rev() {
             for j in (0..m).rev() {
-                dp[i][j] = if old_lines[i] == new_lines[j] {
-                    dp[i + 1][j + 1] + 1
+                dp[i * stride + j] = if old_lines[i] == new_lines[j] {
+                    dp[(i + 1) * stride + j + 1] + 1
                 } else {
-                    dp[i + 1][j].max(dp[i][j + 1])
+                    dp[(i + 1) * stride + j].max(dp[i * stride + j + 1])
                 };
             }
         }
@@ -74,7 +80,7 @@ pub fn compute_diff(old_text: &str, new_text: &str, context_lines: usize) -> Dif
                 });
                 i += 1;
                 j += 1;
-            } else if dp[i + 1][j] >= dp[i][j + 1] {
+            } else if dp[(i + 1) * stride + j] >= dp[i * stride + j + 1] {
                 out.push(DiffLine {
                     kind: DiffLineKind::Removed,
                     old_line: Some(i + 1),
@@ -126,7 +132,7 @@ pub fn compute_diff(old_text: &str, new_text: &str, context_lines: usize) -> Dif
         }
     }
 
-    let hunks = build_hunks(&raw_lines, context_lines);
+    let hunks = build_hunks(&raw_lines, clamped_ctx);
     let unified = format_unified(&hunks);
 
     DiffResult {
@@ -216,7 +222,10 @@ fn build_hunks(lines: &[DiffLine], context_lines: usize) -> Vec<DiffHunk> {
     let mut ranges: Vec<(usize, usize)> = Vec::new();
     for idx in changed_indices {
         let start = idx.saturating_sub(context_lines);
-        let end = (idx + context_lines + 1).min(lines.len());
+        let end = idx
+            .saturating_add(context_lines)
+            .saturating_add(1)
+            .min(lines.len());
         if let Some(last) = ranges.last_mut() {
             if start <= last.1 {
                 last.1 = last.1.max(end);
@@ -246,10 +255,11 @@ fn format_unified(hunks: &[DiffHunk]) -> String {
     for hunk in hunks {
         let old_count = hunk.lines.iter().filter(|l| l.old_line.is_some()).count();
         let new_count = hunk.lines.iter().filter(|l| l.new_line.is_some()).count();
-        out.push_str(&format!(
-            "@@ -{},{} +{},{} @@\n",
+        let _ = writeln!(
+            out,
+            "@@ -{},{} +{},{} @@",
             hunk.old_start, old_count, hunk.new_start, new_count
-        ));
+        );
         for line in &hunk.lines {
             let prefix = match line.kind {
                 DiffLineKind::Context => ' ',
@@ -279,10 +289,10 @@ mod tests {
     }
 
     #[test]
-    fn detects_add_remove_and_context() {
+    fn detects_add_remove_and_handles_huge_context() {
         let old = "line1\nline2\nline3\n";
         let new = "line1\nline2_mod\nline3\nline4\n";
-        let res = compute_diff(old, new, 1);
+        let res = compute_diff(old, new, usize::MAX);
         assert_eq!(res.stats.added, 2);
         assert_eq!(res.stats.removed, 1);
         assert_eq!(res.hunks.len(), 1);
