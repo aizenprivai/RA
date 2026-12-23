@@ -51,7 +51,6 @@ namespace XenonStudio.Xbox
         private bool _sessionsSidebarOpen;
         private bool _rightDockOpen;
         private string _rightDockTab = "terminal";
-        private bool _composerPlusOpen;
         private bool _attachContextEnabled;
         private string _terminalCwd = "/workspaces/default/RA-Starter";
 

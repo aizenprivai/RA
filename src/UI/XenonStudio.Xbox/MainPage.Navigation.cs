@@ -338,14 +338,6 @@ namespace XenonStudio.Xbox
                     e.Handled = true;
                     return;
                 }
-                if (_composerPlusOpen)
-                {
-                    _composerPlusOpen = false;
-                    ComposerPlusDrawer.Visibility = Visibility.Collapsed;
-                    ComposerPlusBtn.Content = "+";
-                    e.Handled = true;
-                    return;
-                }
                 if (_activePillar == "settings")
                 {
                     SelectPillar("chat", true);

@@ -477,33 +477,35 @@ namespace XenonStudio.Xbox
             }
         }
 
-        // ---- Composer Popover & Prompt Submission ----
-
-        private void OnToggleComposerPlusClick(object sender, RoutedEventArgs e)
-        {
-            _composerPlusOpen = !_composerPlusOpen;
-            ComposerPlusDrawer.Visibility = _composerPlusOpen ? Visibility.Visible : Visibility.Collapsed;
-            ComposerPlusBtn.Content = _composerPlusOpen ? "×" : "+";
-            if (_composerPlusOpen) CompositionEffects.AnimateEntrance(ComposerPlusDrawer, _settings.ReducedMotion, 8f, 140);
-        }
+        // ---- Composer Downward + Menu & Prompt Submission ----
 
         private void OnToggleAttachContextClick(object sender, RoutedEventArgs e)
         {
             _attachContextEnabled = !_attachContextEnabled;
             DrawerAttachContextBtn.Content = _attachContextEnabled
-                ? Loc("Joindre fichier actif : ON", "Attach active file: ON")
-                : Loc("Joindre fichier actif : OFF", "Attach active file: OFF");
+                ? Loc("Joindre le contexte du projet : ON", "Attach project context: ON")
+                : Loc("Joindre le contexte du projet : OFF", "Attach project context: OFF");
+            DrawerAttachContextBtn.BorderBrush = _attachContextEnabled
+                ? GetResourceBrush("RaVoltBrush")
+                : GetResourceBrush("RaBorderStrongBrush");
         }
 
-        private async void OnStarterPromptClick(object sender, RoutedEventArgs e)
+        private void OnPlusMenuSplitTerminalClick(object sender, RoutedEventArgs e)
         {
-            Button btn = sender as Button;
-            string prompt = btn != null ? (btn.Tag as string) : null;
-            if (!string.IsNullOrWhiteSpace(prompt))
-            {
-                HomePromptBox.Text = prompt;
-                await SendChatPromptAsync();
-            }
+            if (ComposerPlusFlyout != null) ComposerPlusFlyout.Hide();
+            OnToggleSplitTerminalClick(sender, e);
+        }
+
+        private void OnPlusMenuCodeViewerClick(object sender, RoutedEventArgs e)
+        {
+            if (ComposerPlusFlyout != null) ComposerPlusFlyout.Hide();
+            OnOpenCodeViewerClick(sender, e);
+        }
+
+        private void OnPlusMenuNewSessionClick(object sender, RoutedEventArgs e)
+        {
+            if (ComposerPlusFlyout != null) ComposerPlusFlyout.Hide();
+            OnNewConversationClick(sender, e);
         }
 
         private async void OnHomePromptKeyDown(object sender, KeyRoutedEventArgs e)
@@ -540,12 +542,7 @@ namespace XenonStudio.Xbox
             string prompt = (HomePromptBox.Text ?? string.Empty).Trim();
             if (string.IsNullOrWhiteSpace(prompt)) return;
 
-            if (_composerPlusOpen)
-            {
-                _composerPlusOpen = false;
-                ComposerPlusDrawer.Visibility = Visibility.Collapsed;
-                ComposerPlusBtn.Content = "+";
-            }
+            if (ComposerPlusFlyout != null) ComposerPlusFlyout.Hide();
 
             bool isLocal = string.Equals(_settings.ActiveAiProvider, AiProviderIds.LocalRax, StringComparison.OrdinalIgnoreCase);
             string activeModel = isLocal ? (_settings.SelectedLocalModel ?? string.Empty) : (_settings.SelectedGeminiModel ?? string.Empty);

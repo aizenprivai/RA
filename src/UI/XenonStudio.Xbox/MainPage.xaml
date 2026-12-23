@@ -266,50 +266,25 @@
                         <!-- Empty State: Minimal Atmospheric Hero (Grouped tightly with centered Composer) -->
                         <Grid x:Name="ChatEmptyHero"
                               Grid.Row="1"
-                              Padding="40,48,40,12"
+                              Padding="40,48,40,14"
                               VerticalAlignment="Bottom">
                             <StackPanel VerticalAlignment="Bottom"
                                         HorizontalAlignment="Center"
                                         MaxWidth="760"
-                                        Spacing="16">
-                                <StackPanel HorizontalAlignment="Center" Spacing="8">
-                                    <TextBlock x:Name="HomeTitleText"
-                                               Text="Que voulez-vous accomplir ?"
-                                               FontFamily="{StaticResource RaDisplayFont}"
-                                               FontSize="36"
-                                               FontWeight="SemiBold"
-                                               HorizontalAlignment="Center"
-                                               Foreground="{StaticResource RaTextPrimaryBrush}" />
-                                    <TextBlock x:Name="HomeSubtitleText"
-                                               Text="IA locale RA-X · Terminal intégré · Environnement Xbox"
-                                               FontFamily="{StaticResource RaMonoFont}"
-                                               FontSize="13.5"
-                                               HorizontalAlignment="Center"
-                                               Foreground="{StaticResource RaTextSecondaryBrush}" />
-                                </StackPanel>
-
-                                <StackPanel Orientation="Horizontal"
-                                            HorizontalAlignment="Center"
-                                            Spacing="10">
-                                    <Button x:Name="StarterExploreBtn"
-                                            Content="Explorer le projet"
-                                            Style="{StaticResource RaIndigoGhostButtonStyle}"
-                                            MinHeight="38"
-                                            Click="OnStarterPromptClick"
-                                            Tag="Analyse la structure du projet actif, résume les fichiers clés et propose les prochaines actions." />
-                                    <Button x:Name="StarterCodeBtn"
-                                            Content="Écrire un module"
-                                            Style="{StaticResource RaIndigoGhostButtonStyle}"
-                                            MinHeight="38"
-                                            Click="OnStarterPromptClick"
-                                            Tag="Propose un petit module propre adapté à ce projet avec un exemple clair." />
-                                    <Button x:Name="StarterLocalBtn"
-                                            Content="Gérer mes modèles"
-                                            Style="{StaticResource RaSubtleChipButtonStyle}"
-                                            MinHeight="38"
-                                            Click="OnSelectPillarClick"
-                                            Tag="local_ai" />
-                                </StackPanel>
+                                        Spacing="8">
+                                <TextBlock x:Name="HomeTitleText"
+                                           Text="Construisez le futur"
+                                           FontFamily="{StaticResource RaDisplayFont}"
+                                           FontSize="38"
+                                           FontWeight="SemiBold"
+                                           HorizontalAlignment="Center"
+                                           Foreground="{StaticResource RaTextPrimaryBrush}" />
+                                <TextBlock x:Name="HomeSubtitleText"
+                                           Text="IA locale RA-X · Terminal intégré · Environnement Xbox"
+                                           FontFamily="{StaticResource RaMonoFont}"
+                                           FontSize="13.5"
+                                           HorizontalAlignment="Center"
+                                           Foreground="{StaticResource RaTextSecondaryBrush}" />
                             </StackPanel>
                         </Grid>
 
@@ -328,39 +303,6 @@
                         <!-- Floating Smoked Glass Composer (Centered on empty state, bottom-docked once active) -->
                         <Grid x:Name="ChatComposerHost" Grid.Row="2" Padding="32,12,32,20" VerticalAlignment="Top">
                             <StackPanel MaxWidth="860" HorizontalAlignment="Stretch" Spacing="8">
-
-                                <!-- Compact Expandable + Popover (Parameters & Context) -->
-                                <Border x:Name="ComposerPlusDrawer"
-                                        Visibility="Collapsed"
-                                        Background="{StaticResource RaSmokedIndigoAcrylicBrush}"
-                                        BorderBrush="{StaticResource RaSpecularRimBrush}"
-                                        BorderThickness="1"
-                                        CornerRadius="8"
-                                        Padding="14,12">
-                                    <StackPanel Spacing="10">
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <Button x:Name="DrawerAttachContextBtn"
-                                                    Content="Joindre fichier actif : OFF"
-                                                    Style="{StaticResource RaSubtleChipButtonStyle}"
-                                                    Click="OnToggleAttachContextClick" />
-                                            <Button Content="Split Terminal"
-                                                    Style="{StaticResource RaSubtleChipButtonStyle}"
-                                                    Click="OnToggleSplitTerminalClick" />
-                                            <Button x:Name="DrawerOpenCodeBtn"
-                                                    Content="Voir code (lecture)"
-                                                    Style="{StaticResource RaSubtleChipButtonStyle}"
-                                                    Click="OnOpenCodeViewerClick" />
-                                            <Button x:Name="DrawerManageLocalBtn"
-                                                    Content="Local AI"
-                                                    Style="{StaticResource RaSubtleChipButtonStyle}"
-                                                    Click="OnSelectPillarClick"
-                                                    Tag="local_ai" />
-                                        </StackPanel>
-                                        <TextBox x:Name="ComposerSystemPromptQuickBox"
-                                                 Style="{StaticResource RaInputBoxStyle}"
-                                                 PlaceholderText="Instruction système rapide (optionnel)…" />
-                                    </StackPanel>
-                                </Border>
 
                                 <!-- Main Smoked Glass Composer Chassis -->
                                 <Border x:Name="ComposerChassis" Style="{StaticResource RaComposerChassisStyle}">
@@ -421,9 +363,78 @@
                                                     Content="+"
                                                     Style="{StaticResource RaIndigoGhostButtonStyle}"
                                                     MinWidth="40"
+                                                    MinHeight="40"
                                                     Padding="12,8"
                                                     VerticalAlignment="Bottom"
-                                                    Click="OnToggleComposerPlusClick" />
+                                                    ToolTipService.ToolTip="Outils &amp; contexte">
+                                                <Button.Flyout>
+                                                    <Flyout x:Name="ComposerPlusFlyout" Placement="BottomEdgeAlignedLeft">
+                                                        <Flyout.FlyoutPresenterStyle>
+                                                            <Style TargetType="FlyoutPresenter">
+                                                                <Setter Property="Background" Value="{StaticResource RaRailAcrylicBrush}" />
+                                                                <Setter Property="BorderBrush" Value="{StaticResource RaSpecularRimBrush}" />
+                                                                <Setter Property="BorderThickness" Value="1" />
+                                                                <Setter Property="CornerRadius" Value="10" />
+                                                                <Setter Property="Padding" Value="14" />
+                                                                <Setter Property="MinWidth" Value="360" />
+                                                                <Setter Property="MaxWidth" Value="420" />
+                                                            </Style>
+                                                        </Flyout.FlyoutPresenterStyle>
+                                                        <StackPanel Spacing="8">
+                                                            <TextBlock Text="OUTILS &amp; CONTEXTE"
+                                                                       FontFamily="{StaticResource RaMonoFont}"
+                                                                       FontSize="11.5"
+                                                                       FontWeight="SemiBold"
+                                                                       CharacterSpacing="80"
+                                                                       Foreground="{StaticResource RaIndigoTextBrush}" />
+
+                                                            <Button x:Name="DrawerAttachContextBtn"
+                                                                    Content="Joindre le contexte du projet : OFF"
+                                                                    Style="{StaticResource RaIndigoGhostButtonStyle}"
+                                                                    HorizontalAlignment="Stretch"
+                                                                    HorizontalContentAlignment="Left"
+                                                                    MinHeight="38"
+                                                                    Click="OnToggleAttachContextClick" />
+
+                                                            <Button x:Name="DrawerSplitTerminalBtn"
+                                                                    Content="Terminal partagé (à droite)"
+                                                                    Style="{StaticResource RaSubtleChipButtonStyle}"
+                                                                    HorizontalAlignment="Stretch"
+                                                                    HorizontalContentAlignment="Left"
+                                                                    MinHeight="38"
+                                                                    Click="OnPlusMenuSplitTerminalClick" />
+
+                                                            <Button x:Name="DrawerOpenCodeBtn"
+                                                                    Content="Visionneuse de code (projet actif)"
+                                                                    Style="{StaticResource RaSubtleChipButtonStyle}"
+                                                                    HorizontalAlignment="Stretch"
+                                                                    HorizontalContentAlignment="Left"
+                                                                    MinHeight="38"
+                                                                    Click="OnPlusMenuCodeViewerClick" />
+
+                                                            <Button x:Name="DrawerNewSessionBtn"
+                                                                    Content="Nouvelle conversation"
+                                                                    Style="{StaticResource RaSubtleChipButtonStyle}"
+                                                                    HorizontalAlignment="Stretch"
+                                                                    HorizontalContentAlignment="Left"
+                                                                    MinHeight="38"
+                                                                    Click="OnPlusMenuNewSessionClick" />
+
+                                                            <Rectangle Height="1" Fill="{StaticResource RaBorderSubtleBrush}" Margin="0,2" />
+
+                                                            <TextBlock Text="INSTRUCTION SYSTÈME"
+                                                                       FontFamily="{StaticResource RaMonoFont}"
+                                                                       FontSize="11.5"
+                                                                       FontWeight="SemiBold"
+                                                                       CharacterSpacing="80"
+                                                                       Foreground="{StaticResource RaIndigoTextBrush}" />
+                                                            <TextBox x:Name="ComposerSystemPromptQuickBox"
+                                                                     Style="{StaticResource RaInputBoxStyle}"
+                                                                     PlaceholderText="Ex : Réponds de façon concise avec du code C#…" />
+                                                        </StackPanel>
+                                                    </Flyout>
+                                                </Button.Flyout>
+                                            </Button>
 
                                             <TextBox x:Name="HomePromptBox"
                                                      Grid.Column="1"

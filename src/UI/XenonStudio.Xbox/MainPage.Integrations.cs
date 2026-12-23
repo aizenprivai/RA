@@ -557,12 +557,9 @@ namespace XenonStudio.Xbox
             ComposerChassis.Background = _settings.AcrylicEnabled
                 ? GetResourceBrush("RaSmokedComposerAcrylicBrush")
                 : GetResourceBrush("RaAnodizedSurfaceBrush");
-            ComposerPlusDrawer.Background = _settings.AcrylicEnabled
-                ? GetResourceBrush("RaSmokedIndigoAcrylicBrush")
-                : GetResourceBrush("RaIndigoBezelBrush");
 
             PillarSettingsBtn.Content = Loc("Paramètres", "Settings");
-            HomeTitleText.Text = Loc("Que voulez-vous accomplir ?", "What would you like to build?");
+            HomeTitleText.Text = Loc("Construisez le futur", "Build the future");
             HomePromptBox.PlaceholderText = Loc("Demandez à RA d'écrire, analyser ou exécuter une commande…", "Ask RA to write, analyze, or run a command…");
             HomeSendBtn.Content = Loc("Envoyer ↵", "Send ↵");
             SidebarNewSessionBtn.Content = Loc("+ Conversation", "+ Chat");
