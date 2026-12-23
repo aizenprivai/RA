@@ -135,7 +135,7 @@ def _parse_cookies_and_csrf(set_cookie_headers: list[str]) -> tuple[str | None, 
 
 
 def _encode_multipart(files: list[tuple[str, pathlib.Path]]) -> tuple[bytes, str]:
-    boundary = f"----XenonStudioBoundary{uuid.uuid4().hex}"
+    boundary = f"----RABoundary{uuid.uuid4().hex}"
     body = bytearray()
     for field_name, file_path in files:
         data = file_path.read_bytes()
@@ -275,7 +275,7 @@ def list_installed_packages(host_url: str, auth_header: str | None) -> list[dict
 
 
 def find_installed_package(
-    packages: list[dict], app_name: str = "XENONStudio.Xbox"
+    packages: list[dict], app_name: str = "RA.Xbox"
 ) -> dict | None:
     target = app_name.casefold()
     for field in ("Name", "PackageFamilyName", "PackageFullName", "PackageDisplayName"):
@@ -525,7 +525,7 @@ def upload_local_file(
     remote = (remote_name or local_path.name).replace("\\", "_").replace('"', "_")
     remote = remote.replace("\r", "").replace("\n", "")
     csrf = _csrf(host_url, auth_header, csrf_headers)
-    boundary = f"----XenonStudioUpload{uuid.uuid4().hex}"
+    boundary = f"----RAUpload{uuid.uuid4().hex}"
     part_header = (
         f"--{boundary}\r\n"
         f'Content-Disposition: form-data; name="file"; filename="{remote}"\r\n'
@@ -727,7 +727,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_launch = sub.add_parser("launch", help="Launch an installed app on Xbox")
     p_launch.add_argument("--appid", help="Package Relative Application ID (default: App, or discovered with --name)")
     p_launch.add_argument("--package", help="Optional PackageFullName")
-    p_launch.add_argument("--name", default="XENONStudio.Xbox", help="Installed package Name to resolve when --package is omitted")
+    p_launch.add_argument("--name", default="RA.Xbox", help="Installed package Name to resolve when --package is omitted")
     p_launch.set_defaults(func=cmd_launch)
 
     p_stop = sub.add_parser("stop", help="Force-stop a running app on Xbox")

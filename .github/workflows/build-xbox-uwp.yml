@@ -140,7 +140,7 @@ jobs:
               Copy-Item "$x64Deps/*" -Destination "$dist/Dependencies/x64" -Recurse -Force
             }
           }
-          Copy-Item "${{ steps.cert.outputs.cer_path }}" -Destination "$dist/XenonStudio-Dev.cer" -Force
+          Copy-Item "${{ steps.cert.outputs.cer_path }}" -Destination "$dist/RA-Dev.cer" -Force
           $meta = @{
             commit = "${{ github.sha }}"
             ref = "${{ github.ref }}"
@@ -164,7 +164,7 @@ jobs:
       - name: Upload Xbox x64 artifact
         uses: actions/upload-artifact@v4
         with:
-          name: XenonStudio-Xbox-x64
+          name: RA-Xbox-x64
           path: dist/xbox-x64
           if-no-files-found: error
           retention-days: 30

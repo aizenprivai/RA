@@ -49,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-tokens", type=int, default=64)
     parser.add_argument("--temperature", type=float, default=0.2)
     parser.add_argument("--ctx", type=int, default=2048)
-    parser.add_argument("--app-name", default="XENONStudio.Xbox", help="Installed package Name to resolve")
+    parser.add_argument("--app-name", default="RA.Xbox", help="Installed package Name to resolve")
     parser.add_argument("--app-id", help="Package relative application id (default from package record or App)")
     parser.add_argument("--preflight-only", action="store_true", help="Only verify connectivity/auth/package presence")
     parser.add_argument("--timeout", type=float, default=900.0, help="Seconds to wait for final validation result")

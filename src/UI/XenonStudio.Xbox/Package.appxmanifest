@@ -6,9 +6,9 @@
   IgnorableNamespaces="uap mp">
 
   <Identity
-    Name="XENONStudio.Xbox"
+    Name="RA.Xbox"
     Publisher="CN=XENON-Studio-Dev"
-    Version="0.4.4.0" />
+    Version="0.4.5.0" />
 
   <mp:PhoneIdentity PhoneProductId="b94f2a10-6c8e-4d1a-9f7b-2e5c8a3d1001" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
 
