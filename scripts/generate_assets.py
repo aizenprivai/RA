@@ -20,12 +20,12 @@ ASSETS_DIR = (
     / "Assets"
 )
 
-# Xenon Cockpit palette
-BG_BASE = (11, 13, 18)       # #0B0D12
-BG_CENTER = (23, 27, 38)     # #171B26
-BORDER_SUBTLE = (46, 54, 72) # subtle frame
-ACCENT_BLUE = (56, 161, 255) # #38A1FF
-ACCENT_VIOLET = (163, 113, 247) # #A371F7
+# Xenon Cockpit palette — strict 2 Quiet + 1 Loud
+BG_BASE = (11, 13, 18)        # Quiet 1: Obsidian #0B0D12
+BG_CENTER = (23, 27, 38)      # Quiet 1 elevated: #171B26
+BORDER_SUBTLE = (46, 54, 72)  # Quiet 2 hairline
+ACCENT_BLUE = (56, 161, 255)  # Loud 1: Electric Xenon Blue #38A1FF
+ACCENT_VIOLET = (143, 153, 173) # Quiet 2: Cool Mist/Slate #8F99AD
 
 TARGETS: list[tuple[str, int, int, bool]] = [
     ("Square44x44Logo.scale-200.png", 88, 88, False),

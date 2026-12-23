@@ -2,28 +2,44 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <!-- Xenon Cockpit Color Tokens -->
+    <!-- =================================================================== -->
+    <!-- Xenon Cockpit — Strict "2 Quiet Colors + 1 Loud Color" Palette      -->
+    <!--   Quiet 1 : Deep Obsidian   (#0B0D12 / #11141C / #171B26)           -->
+    <!--   Quiet 2 : Cool Mist/Slate (#E6EAF2 / #8F99AD / #586174)           -->
+    <!--   Loud 1  : Electric Blue   (#38A1FF — sole decorative accent)      -->
+    <!--   Safety  : Muted amber/coral reserved strictly for warnings/delete -->
+    <!-- =================================================================== -->
+
+    <!-- Quiet 1 — Obsidian Surfaces -->
     <Color x:Key="XenonBgBaseColor">#FF0B0D12</Color>
     <Color x:Key="XenonBgPanelColor">#FF11141C</Color>
     <Color x:Key="XenonBgElevatedColor">#FF171B26</Color>
     <Color x:Key="XenonBorderSubtleColor">#14FFFFFF</Color>
-    <Color x:Key="XenonBorderStrongColor">#28FFFFFF</Color>
-    <Color x:Key="XenonAccentBlueColor">#FF38A1FF</Color>
-    <Color x:Key="XenonAccentVioletColor">#FFA371F7</Color>
-    <Color x:Key="XenonSuccessColor">#FF2DD4A3</Color>
-    <Color x:Key="XenonWarningColor">#FFF5B041</Color>
-    <Color x:Key="XenonDangerColor">#FFF2636F</Color>
-    <Color x:Key="XenonTextPrimaryColor">#FFE8ECF4</Color>
-    <Color x:Key="XenonTextSecondaryColor">#FF96A0B5</Color>
-    <Color x:Key="XenonTextMutedColor">#FF636E84</Color>
+    <Color x:Key="XenonBorderStrongColor">#24FFFFFF</Color>
 
-    <!-- Code Studio Syntax Palette (Unified Xenon Cockpit) -->
-    <Color x:Key="SyntaxKeywordColor">#FFC49BFF</Color>
-    <Color x:Key="SyntaxTypeColor">#FF63C5FF</Color>
-    <Color x:Key="SyntaxStringColor">#FF5BE6B8</Color>
-    <Color x:Key="SyntaxCommentColor">#FF6E7A94</Color>
-    <Color x:Key="SyntaxNumberColor">#FFF5B041</Color>
-    <Color x:Key="SyntaxPunctuationColor">#FF96A0B5</Color>
+    <!-- Quiet 2 — Cool Mist & Slate -->
+    <Color x:Key="XenonTextPrimaryColor">#FFE6EAF2</Color>
+    <Color x:Key="XenonTextSecondaryColor">#FF8F99AD</Color>
+    <Color x:Key="XenonTextMutedColor">#FF586174</Color>
+
+    <!-- Loud 1 — Electric Xenon Blue -->
+    <Color x:Key="XenonAccentBlueColor">#FF38A1FF</Color>
+
+    <!-- Restrained aliases preserving key compatibility without rainbow chrome -->
+    <Color x:Key="XenonAccentVioletColor">#FF8F99AD</Color>
+    <Color x:Key="XenonSuccessColor">#FF38A1FF</Color>
+
+    <!-- Functional Safety Only (never decorative) -->
+    <Color x:Key="XenonWarningColor">#FFE0A458</Color>
+    <Color x:Key="XenonDangerColor">#FFE05A66</Color>
+
+    <!-- Code Studio Syntax Palette (2 Quiet + 1 Loud hierarchy) -->
+    <Color x:Key="SyntaxKeywordColor">#FF38A1FF</Color>
+    <Color x:Key="SyntaxTypeColor">#FF8CC7FF</Color>
+    <Color x:Key="SyntaxStringColor">#FFD0D8E8</Color>
+    <Color x:Key="SyntaxCommentColor">#FF586174</Color>
+    <Color x:Key="SyntaxNumberColor">#FFFFFFFF</Color>
+    <Color x:Key="SyntaxPunctuationColor">#FF8F99AD</Color>
 
     <!-- Solid Brushes -->
     <SolidColorBrush x:Key="XenonBgBaseBrush" Color="{StaticResource XenonBgBaseColor}" />
@@ -40,20 +56,20 @@
     <SolidColorBrush x:Key="XenonTextSecondaryBrush" Color="{StaticResource XenonTextSecondaryColor}" />
     <SolidColorBrush x:Key="XenonTextMutedBrush" Color="{StaticResource XenonTextMutedColor}" />
 
-    <!-- Controlled Acrylic Translucency with Solid Fallback -->
+    <!-- Controlled Acrylic Translucency with Solid Obsidian Fallback -->
     <AcrylicBrush x:Key="XenonPanelAcrylicBrush"
                   BackgroundSource="Backdrop"
                   TintColor="#11141C"
-                  TintOpacity="0.86"
+                  TintOpacity="0.88"
                   FallbackColor="#11141C" />
 
     <AcrylicBrush x:Key="XenonOverlayAcrylicBrush"
                   BackgroundSource="Backdrop"
                   TintColor="#171B26"
-                  TintOpacity="0.93"
+                  TintOpacity="0.94"
                   FallbackColor="#171B26" />
 
-    <!-- High-visibility Xbox XYFocus Brushes -->
+    <!-- High-visibility Xbox XYFocus Brushes (Loud 1 on Quiet 1) -->
     <SolidColorBrush x:Key="SystemControlFocusVisualPrimaryBrush" Color="#FF38A1FF" />
     <SolidColorBrush x:Key="SystemControlFocusVisualSecondaryBrush" Color="#FF0B0D12" />
 
@@ -72,7 +88,7 @@
     </Style>
 
     <Style x:Key="XenonPrimaryButtonStyle" TargetType="Button">
-        <Setter Property="Background" Value="#2438A1FF" />
+        <Setter Property="Background" Value="#2038A1FF" />
         <Setter Property="Foreground" Value="{StaticResource XenonTextPrimaryBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource XenonAccentBlueBrush}" />
         <Setter Property="BorderThickness" Value="1" />
@@ -95,7 +111,7 @@
     </Style>
 
     <Style x:Key="XenonDangerButtonStyle" TargetType="Button">
-        <Setter Property="Background" Value="#24F2636F" />
+        <Setter Property="Background" Value="#1CE05A66" />
         <Setter Property="Foreground" Value="{StaticResource XenonDangerBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource XenonDangerBrush}" />
         <Setter Property="BorderThickness" Value="1" />
@@ -124,9 +140,10 @@
         <Setter Property="Padding" Value="16,14" />
     </Style>
 
+    <!-- Monochrome quiet agent pills (no competing purple glow) -->
     <Style x:Key="XenonAgentPillStyle" TargetType="Border">
-        <Setter Property="Background" Value="#1FA371F7" />
-        <Setter Property="BorderBrush" Value="#48A371F7" />
+        <Setter Property="Background" Value="#FF141822" />
+        <Setter Property="BorderBrush" Value="{StaticResource XenonBorderSubtleBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="12" />
         <Setter Property="Padding" Value="9,3" />

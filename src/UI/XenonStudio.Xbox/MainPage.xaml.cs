@@ -348,7 +348,7 @@ namespace XenonStudio.Xbox
                 ContextPanel.Visibility = Visibility.Collapsed;
                 BottomLegendBar.Visibility = Visibility.Collapsed;
                 ZenExitPill.Visibility = Visibility.Visible;
-                TriggerHorizonPulse("violet", false);
+                TriggerHorizonPulse("blue", false);
             }
             else
             {
@@ -1113,7 +1113,7 @@ namespace XenonStudio.Xbox
             p.Inlines.Add(new Run
             {
                 Text = "xenon> ",
-                Foreground = (Brush)Application.Current.Resources["XenonAccentVioletBrush"]
+                Foreground = (Brush)Application.Current.Resources["XenonAccentBlueBrush"]
             });
             p.Inlines.Add(new Run
             {
@@ -1128,17 +1128,15 @@ namespace XenonStudio.Xbox
             switch (tone)
             {
                 case "blue":
-                    return (Brush)Application.Current.Resources["XenonAccentBlueBrush"];
-                case "violet":
-                    return (Brush)Application.Current.Resources["XenonAccentVioletBrush"];
                 case "success":
-                    return (Brush)Application.Current.Resources["XenonSuccessBrush"];
+                    return (Brush)Application.Current.Resources["XenonAccentBlueBrush"];
                 case "warning":
                     return (Brush)Application.Current.Resources["XenonWarningBrush"];
                 case "danger":
                     return (Brush)Application.Current.Resources["XenonDangerBrush"];
                 case "muted":
                     return (Brush)Application.Current.Resources["XenonTextMutedBrush"];
+                case "violet":
                 case "secondary":
                     return (Brush)Application.Current.Resources["XenonTextSecondaryBrush"];
                 default:

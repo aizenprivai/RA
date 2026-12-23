@@ -103,7 +103,7 @@ fn is_safe_rel_path(path: &str) -> bool {
 }
 
 fn build_neofetch() -> TerminalOutput {
-    // Purely decorative, TV-readable (<= 66 columns). Performs no system probing.
+    // Purely decorative, TV-readable (<= 66 columns). Follows 2-Quiet + 1-Loud palette.
     let rows: Vec<Vec<StyledSpan>> = vec![
         vec![
             span("   ╲╲      ╱╱     ", "blue"),
@@ -114,43 +114,42 @@ fn build_neofetch() -> TerminalOutput {
             span("──────────────────────────────", "muted"),
         ],
         vec![
-            span("     ╲╲  ╱╱       ", "blue"),
-            span("Version   · ", "violet"),
+            span("     ╲╲  ╱╱       ", "secondary"),
+            span("Version   · ", "blue"),
             span("0.2.0-alpha", "primary"),
         ],
         vec![
-            span("      ╲╲╱╱        ", "violet"),
-            span("Platform  · ", "violet"),
+            span("      ╲╲╱╱        ", "blue"),
+            span("Platform  · ", "blue"),
             span("Xbox Series S/X (UWP x64)", "primary"),
         ],
         vec![
-            span("      ╱╱╲╲        ", "violet"),
-            span("Core      · ", "violet"),
-            span("Rust (xenon_core · native)", "success"),
+            span("      ╱╱╲╲        ", "blue"),
+            span("Core      · ", "blue"),
+            span("Rust (xenon_core · native)", "primary"),
         ],
         vec![
-            span("     ╱╱  ╲╲       ", "violet"),
-            span("UI        · ", "violet"),
+            span("     ╱╱  ╲╲       ", "secondary"),
+            span("UI        · ", "blue"),
             span("WinUI 2.8 · Xenon Cockpit", "primary"),
         ],
         vec![
             span("    ╱╱    ╲╲      ", "blue"),
-            span("AI        · ", "violet"),
+            span("AI        · ", "blue"),
             span("Google Gemini (Dynamic API)", "primary"),
         ],
         vec![
             span("   ╱╱      ╲╲     ", "blue"),
-            span("Input     · ", "violet"),
+            span("Input     · ", "blue"),
             span("Gamepad · Mouse · Keyboard", "secondary"),
         ],
         vec![
             span("                  ", "muted"),
-            span("Palette   · ", "violet"),
-            span("██ ", "blue"),
-            span("██ ", "violet"),
-            span("██ ", "success"),
-            span("██ ", "warning"),
-            span("██", "danger"),
+            span("Palette   · ", "blue"),
+            span("██ ", "muted"),
+            span("██ ", "secondary"),
+            span("██", "blue"),
+            span("  (2 Quiet + 1 Loud)", "muted"),
         ],
     ];
 
@@ -490,6 +489,6 @@ mod tests {
         assert_eq!(neo.styled_lines.len(), 9);
         assert!(neo.output.contains("XENON Studio"));
         assert!(neo.output.contains("Xbox Series S/X"));
-        assert!(neo.styled_lines[8].iter().any(|s| s.tone == "danger"));
+        assert!(neo.styled_lines[8].iter().any(|s| s.tone == "blue"));
     }
 }
