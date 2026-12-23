@@ -51,6 +51,7 @@ namespace XenonStudio.Xbox
         private bool _sandboxNoteExpanded;
         private bool _suppressComposerAgentChanged;
         private bool _suppressTemplateChanged;
+        private bool _isLoaded;
         private string _activeSection = "home";
         private string _activeDrawerTab = "diff";
         private string _activityFilter = "all";
@@ -77,9 +78,23 @@ namespace XenonStudio.Xbox
 
         public MainPage()
         {
-            this.InitializeComponent();
+            App.WriteBootLog("[BOOT 4] MainPage.ctor start");
+            try
+            {
+                this.InitializeComponent();
+            }
+            catch (Exception ex)
+            {
+                App.WriteBootLog("[CRASH MainPage.InitializeComponent] " + ex);
+                throw;
+            }
+            App.WriteBootLog("[BOOT 5] MainPage.InitializeComponent OK");
+
             this.Loaded += OnPageLoaded;
-            Window.Current.Activated += OnWindowActivated;
+            if (Window.Current != null)
+            {
+                Window.Current.Activated += OnWindowActivated;
+            }
             ActivityService.EntryRecorded += OnActivityEntryRecorded;
             App.FlushBeforeSuspendAsync = FlushBeforeSuspendAsync;
         }
@@ -96,79 +111,109 @@ namespace XenonStudio.Xbox
 
         private async void OnPageLoaded(object sender, RoutedEventArgs e)
         {
-            // Explicit TV overscan safe-area on Xbox (App disables automatic layout scaling).
-            if (string.Equals(AnalyticsInfo.VersionInfo.DeviceFamily, "Windows.Xbox", StringComparison.OrdinalIgnoreCase))
+            App.WriteBootLog("[BOOT 6] OnPageLoaded start");
+            try
             {
-                RootShell.Padding = new Thickness(24, 18, 24, 18);
+                // Wire radial XYFocus navigation in code-behind (avoids XAML forward ElementName bindings on Xbox).
+                RadialTopBtn.XYFocusRight = RadialRightBtn;
+                RadialTopBtn.XYFocusDown = RadialLeftBtn;
+                RadialRightBtn.XYFocusLeft = RadialTopBtn;
+                RadialRightBtn.XYFocusDown = RadialZenBtn;
+                RadialLeftBtn.XYFocusUp = RadialTopBtn;
+                RadialLeftBtn.XYFocusRight = RadialZenBtn;
+                RadialLeftBtn.XYFocusDown = RadialCloseBtn;
+                RadialZenBtn.XYFocusUp = RadialRightBtn;
+                RadialZenBtn.XYFocusLeft = RadialLeftBtn;
+                RadialZenBtn.XYFocusDown = RadialCloseBtn;
+                RadialCloseBtn.XYFocusUp = RadialLeftBtn;
+
+                // Explicit TV overscan safe-area on Xbox (App disables automatic layout scaling).
+                if (string.Equals(AnalyticsInfo.VersionInfo.DeviceFamily, "Windows.Xbox", StringComparison.OrdinalIgnoreCase))
+                {
+                    RootShell.Padding = new Thickness(24, 18, 24, 18);
+                }
+
+                PluginManifestBox.Text = DefaultPluginManifest;
+
+                _settings = await SettingsService.LoadAsync();
+                ApplySettingsVisuals();
+                _isLoaded = true;
+                App.WriteBootLog("[BOOT 7] Settings & UI applied");
+
+                string savedOrch = await WorkspaceService.LoadOrchestrationSnapshotAsync();
+                if (!string.IsNullOrEmpty(savedOrch))
+                {
+                    XenonCoreBridge.RestoreOrchestrationSnapshot(savedOrch);
+                }
+
+                await WorkspaceService.EnsureDefaultWorkspaceAsync();
+                ApplyActiveWorkspaceHeader();
+                await RefreshWorkspaceListsAsync();
+                await RefreshQuickAccessListsAsync();
+                await RefreshPromptTemplatesAsync();
+                await RefreshAgentsViewAsync();
+                await RefreshGeminiStatusBadgeAsync();
+                await RefreshGeminiHistoryAsync();
+                await RefreshPortalHistoryAsync();
+                await RefreshActivityAsync();
+                App.WriteBootLog("[BOOT 8] Workspace & Rust ready");
+
+                await RunDiagnosticsAsync();
+                await RefreshTelemetryStripAsync();
+                App.WriteBootLog("[BOOT 9] Diagnostics ready");
+
+                List<RecoveryDraftInfo> drafts = await WorkspaceService.ListRecoveryDraftsAsync();
+                if (drafts.Count > 0)
+                {
+                    _pendingRecovery = drafts[0];
+                    RecoveryBannerText.Text = Loc(
+                        "Brouillon récupéré : " + _pendingRecovery.RelativePath + " (" + _pendingRecovery.SavedAtUtc + ")",
+                        "Recovered draft: " + _pendingRecovery.RelativePath + " (" + _pendingRecovery.SavedAtUtc + ")");
+                    RecoveryBanner.Visibility = Visibility.Visible;
+                }
+
+                _terminalCwd = "/workspaces/" + _settings.ActiveWorkspaceId + "/" + _settings.ActiveProjectName;
+                TerminalCwdText.Text = _terminalCwd;
+                await ExecuteTerminalLineAsync("neofetch");
+
+                GeminiTempBox.Text = _settings.GeminiTemperature.ToString("0.0#", System.Globalization.CultureInfo.InvariantCulture);
+                GeminiMaxTokBox.Text = _settings.GeminiMaxOutputTokens.ToString();
+                GeminiSystemPromptBox.Text = _settings.GeminiSystemInstruction ?? string.Empty;
+                GeminiStreamingCheck.IsChecked = _settings.GeminiStreamingEnabled;
+                GitHubOAuthClientIdBox.Text = _settings.GitHubOAuthClientId ?? string.Empty;
+                GitHubOwnerBox.Text = _settings.GitHubOwner ?? "aizenprivai";
+                GitHubRepoBox.Text = _settings.GitHubRepo ?? "XENON-Studio";
+                PortalUrlBox.Text = _settings.DevicePortalUrl ?? "https://192.168.1.16:11443";
+                PortalAllowSelfSignedCheck.IsChecked = _settings.DevicePortalAllowSelfSignedCert;
+
+                if (!string.IsNullOrEmpty(_settings.ActiveFilePath))
+                {
+                    await OpenFileInEditorAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, _settings.ActiveFilePath, false);
+                }
+
+                _autoSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+                _autoSaveTimer.Tick += async (s, args) => await SaveDirtyDraftsAsync();
+                _autoSaveTimer.Start();
+
+                HighlightPresetButtons(_settings.WorkspacePreset ?? "Mission");
+                _navRailVisible = false;
+                _contextVisible = false;
+                SetConversationActiveState(false);
+                UpdateComposerChips();
+                NavigateToSection("home", false);
+                SwitchDrawerTab("diff");
+                SetHorizonState("ready", Loc("Prêt", "Ready"));
+                HomePromptBox.Focus(FocusState.Programmatic);
+                App.WriteBootLog("[BOOT 10] OnPageLoaded complete");
             }
-
-            PluginManifestBox.Text = DefaultPluginManifest;
-
-            _settings = await SettingsService.LoadAsync();
-            SettingsService.ApplyLanguage(_settings.Language);
-            ApplySettingsVisuals();
-
-            string savedOrch = await WorkspaceService.LoadOrchestrationSnapshotAsync();
-            if (!string.IsNullOrEmpty(savedOrch))
+            catch (Exception ex)
             {
-                XenonCoreBridge.RestoreOrchestrationSnapshot(savedOrch);
+                App.WriteBootLog("[CRASH OnPageLoaded] " + ex);
+                if (HorizonStatusText != null)
+                {
+                    HorizonStatusText.Text = "Boot err: " + ex.Message;
+                }
             }
-
-            await WorkspaceService.EnsureDefaultWorkspaceAsync();
-            ApplyActiveWorkspaceHeader();
-            await RefreshWorkspaceListsAsync();
-            await RefreshQuickAccessListsAsync();
-            await RefreshPromptTemplatesAsync();
-            await RefreshAgentsViewAsync();
-            await RefreshGeminiStatusBadgeAsync();
-            await RefreshGeminiHistoryAsync();
-            await RefreshPortalHistoryAsync();
-            await RefreshActivityAsync();
-            await RunDiagnosticsAsync();
-            await RefreshTelemetryStripAsync();
-
-            List<RecoveryDraftInfo> drafts = await WorkspaceService.ListRecoveryDraftsAsync();
-            if (drafts.Count > 0)
-            {
-                _pendingRecovery = drafts[0];
-                RecoveryBannerText.Text = Loc(
-                    "Brouillon récupéré : " + _pendingRecovery.RelativePath + " (" + _pendingRecovery.SavedAtUtc + ")",
-                    "Recovered draft: " + _pendingRecovery.RelativePath + " (" + _pendingRecovery.SavedAtUtc + ")");
-                RecoveryBanner.Visibility = Visibility.Visible;
-            }
-
-            _terminalCwd = "/workspaces/" + _settings.ActiveWorkspaceId + "/" + _settings.ActiveProjectName;
-            TerminalCwdText.Text = _terminalCwd;
-            await ExecuteTerminalLineAsync("neofetch");
-
-            GeminiTempBox.Text = _settings.GeminiTemperature.ToString("0.0#", System.Globalization.CultureInfo.InvariantCulture);
-            GeminiMaxTokBox.Text = _settings.GeminiMaxOutputTokens.ToString();
-            GeminiSystemPromptBox.Text = _settings.GeminiSystemInstruction ?? string.Empty;
-            GeminiStreamingCheck.IsChecked = _settings.GeminiStreamingEnabled;
-            GitHubOAuthClientIdBox.Text = _settings.GitHubOAuthClientId ?? string.Empty;
-            GitHubOwnerBox.Text = _settings.GitHubOwner ?? "aizenprivai";
-            GitHubRepoBox.Text = _settings.GitHubRepo ?? "XENON-Studio";
-            PortalUrlBox.Text = _settings.DevicePortalUrl ?? "https://192.168.1.16:11443";
-            PortalAllowSelfSignedCheck.IsChecked = _settings.DevicePortalAllowSelfSignedCert;
-
-            if (!string.IsNullOrEmpty(_settings.ActiveFilePath))
-            {
-                await OpenFileInEditorAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, _settings.ActiveFilePath, false);
-            }
-
-            _autoSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
-            _autoSaveTimer.Tick += async (s, args) => await SaveDirtyDraftsAsync();
-            _autoSaveTimer.Start();
-
-            HighlightPresetButtons(_settings.WorkspacePreset ?? "Mission");
-            _navRailVisible = false;
-            _contextVisible = false;
-            SetConversationActiveState(false);
-            UpdateComposerChips();
-            NavigateToSection("home", false);
-            SwitchDrawerTab("diff");
-            SetHorizonState("ready", Loc("Prêt", "Ready"));
-            HomePromptBox.Focus(FocusState.Programmatic);
         }
 
         private void OnWindowActivated(object sender, WindowActivatedEventArgs e)
@@ -3397,6 +3442,7 @@ namespace XenonStudio.Xbox
 
         private async void OnAcrylicToggleChanged(object sender, RoutedEventArgs e)
         {
+            if (!_isLoaded) return;
             _settings.AcrylicEnabled = AcrylicToggle.IsChecked == true;
             await SettingsService.SaveAsync(_settings);
             NavRail.Background = _settings.AcrylicEnabled
@@ -3406,6 +3452,7 @@ namespace XenonStudio.Xbox
 
         private async void OnReducedMotionToggleChanged(object sender, RoutedEventArgs e)
         {
+            if (!_isLoaded) return;
             _settings.ReducedMotion = ReducedMotionToggle.IsChecked == true;
             await SettingsService.SaveAsync(_settings);
             SettingsStatusText.Text = _settings.ReducedMotion

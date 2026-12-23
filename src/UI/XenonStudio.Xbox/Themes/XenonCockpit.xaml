@@ -249,7 +249,6 @@
         <Setter Property="MinHeight" Value="44" />
         <Setter Property="FontSize" Value="14" />
         <Setter Property="Padding" Value="12,9" />
-        <Setter Property="IsFocusEngagementEnabled" Value="True" />
     </Style>
 
     <Style x:Key="XenonPasswordBoxStyle" TargetType="PasswordBox">
@@ -261,7 +260,6 @@
         <Setter Property="MinHeight" Value="44" />
         <Setter Property="FontSize" Value="14" />
         <Setter Property="Padding" Value="12,9" />
-        <Setter Property="IsFocusEngagementEnabled" Value="True" />
     </Style>
 
     <!-- Machined Recessed Well (for code editor, terminal, diff viewer, DAG canvas) -->

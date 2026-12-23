@@ -284,7 +284,6 @@
                                              TextWrapping="Wrap"
                                              AcceptsReturn="False"
                                              Padding="6,4"
-                                             IsFocusEngagementEnabled="True"
                                              PlaceholderText="Décrivez une idée, un correctif, ou une mission pour un agent..."
                                              KeyDown="OnHomePromptKeyDown" />
 
@@ -639,7 +638,7 @@
                     </ScrollViewer>
 
                     <!-- Find & Replace Bar -->
-                    <Border x:Name="FindReplaceBar" Grid.Row="3" Visibility="Collapsed" TabFocusNavigation="Cycle" Background="{StaticResource XenonBgElevatedBrush}" BorderBrush="{StaticResource XenonBorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="12,8">
+                    <Border x:Name="FindReplaceBar" Grid.Row="3" Visibility="Collapsed" Background="{StaticResource XenonBgElevatedBrush}" BorderBrush="{StaticResource XenonBorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="12,8">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <TextBox x:Name="FindBox" Width="200" Style="{StaticResource XenonInputBoxStyle}" PlaceholderText="Rechercher..." />
                             <TextBox x:Name="ReplaceBox" Width="200" Style="{StaticResource XenonInputBoxStyle}" PlaceholderText="Remplacer par..." />
@@ -1510,8 +1509,6 @@
                             Tag="nav:code"
                             Style="{StaticResource XenonGhostButtonStyle}"
                             HorizontalAlignment="Stretch"
-                            XYFocusRight="{Binding ElementName=RadialRightBtn}"
-                            XYFocusDown="{Binding ElementName=RadialLeftBtn}"
                             Click="OnPaletteActionClick" />
                     <Button x:Name="RadialRightBtn"
                             Grid.Row="1" Grid.Column="1"
@@ -1519,8 +1516,6 @@
                             Tag="nav:terminal"
                             Style="{StaticResource XenonGhostButtonStyle}"
                             HorizontalAlignment="Stretch"
-                            XYFocusLeft="{Binding ElementName=RadialTopBtn}"
-                            XYFocusDown="{Binding ElementName=RadialZenBtn}"
                             Click="OnPaletteActionClick" />
                     <Button x:Name="RadialLeftBtn"
                             Grid.Row="2" Grid.Column="0"
@@ -1528,9 +1523,6 @@
                             Tag="action:save"
                             Style="{StaticResource XenonGhostButtonStyle}"
                             HorizontalAlignment="Stretch"
-                            XYFocusUp="{Binding ElementName=RadialTopBtn}"
-                            XYFocusRight="{Binding ElementName=RadialZenBtn}"
-                            XYFocusDown="{Binding ElementName=RadialCloseBtn}"
                             Click="OnPaletteActionClick" />
                     <Button x:Name="RadialZenBtn"
                             Grid.Row="2" Grid.Column="1"
@@ -1538,9 +1530,6 @@
                             Tag="action:zen"
                             Style="{StaticResource XenonGhostButtonStyle}"
                             HorizontalAlignment="Stretch"
-                            XYFocusUp="{Binding ElementName=RadialRightBtn}"
-                            XYFocusLeft="{Binding ElementName=RadialLeftBtn}"
-                            XYFocusDown="{Binding ElementName=RadialCloseBtn}"
                             Click="OnPaletteActionClick" />
                     <Button x:Name="RadialCloseBtn"
                             x:Uid="RadialClose"
@@ -1549,7 +1538,6 @@
                             Tag="close"
                             Style="{StaticResource XenonPrimaryButtonStyle}"
                             HorizontalAlignment="Stretch"
-                            XYFocusUp="{Binding ElementName=RadialLeftBtn}"
                             Click="OnPaletteActionClick" />
                 </Grid>
             </Border>
