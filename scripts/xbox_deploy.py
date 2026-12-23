@@ -351,6 +351,33 @@ def cmd_stop(args: argparse.Namespace) -> int:
     return 0 if status in (200, 204) else 1
 
 
+def cmd_uninstall(args: argparse.Namespace) -> int:
+    host = _resolve_host(args.host)
+    auth = _get_auth_header()
+    csrf_headers = _acquire_csrf_session(host, auth)
+    query = urllib.parse.urlencode({"package": args.package})
+    status, reason, body, _ = _request(
+        host, "DELETE", f"/api/app/packagemanager/package?{query}", auth, extra_headers=csrf_headers
+    )
+    print(f"DELETE /api/app/packagemanager/package -> HTTP {status} {reason} {body}".strip())
+    if status not in (200, 202, 204):
+        return 1
+    if status == 202:
+        for attempt in range(1, 31):
+            st_code, st_reason, st_body, _ = _request(
+                host, "GET", "/api/app/packagemanager/state", auth, extra_headers=csrf_headers
+            )
+            if st_code == 200:
+                print(f"Uninstall finished (attempt {attempt}): {st_body}")
+                return 0
+            if st_code == 204:
+                time.sleep(1.0)
+                continue
+            print(f"Unexpected state HTTP {st_code} {st_reason}: {st_body}", file=sys.stderr)
+            return 1
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="XENON Studio — Xbox Device Portal CLI for Termux (stdlib only)"
@@ -383,6 +410,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_stop = sub.add_parser("stop", help="Force-stop a running app on Xbox")
     p_stop.add_argument("--package", required=True, help="PackageFullName")
     p_stop.set_defaults(func=cmd_stop)
+
+    p_un = sub.add_parser("uninstall", help="Uninstall a package from Xbox")
+    p_un.add_argument("package", help="PackageFullName")
+    p_un.set_defaults(func=cmd_uninstall)
 
     return parser
 

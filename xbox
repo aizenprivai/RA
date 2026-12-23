@@ -73,6 +73,13 @@ case "$cmd" in
     fi
     python3 "$DEPLOY_PY" stop --package "$1"
     ;;
+  uninstall)
+    if [[ $# -lt 1 ]]; then
+      echo "Usage: ./xbox uninstall <PackageFullName>" >&2
+      exit 1
+    fi
+    python3 "$DEPLOY_PY" uninstall "$1"
+    ;;
   help|-h|--help)
     cat <<'EOF'
 XENON Studio — mobile CLI
@@ -83,7 +90,8 @@ XENON Studio — mobile CLI
   ./xbox pull          Download latest CI build
   ./xbox deploy [dir]  Install MSIX + deps
   ./xbox launch <pkg>  Launch installed app
-  ./xbox stop <pkg>    Stop running app
+  ./xbox stop <pkg>      Stop running app
+  ./xbox uninstall <pkg> Uninstall package
 EOF
     ;;
   *)
