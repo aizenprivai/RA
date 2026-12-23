@@ -88,11 +88,19 @@ pub fn run_health_check() -> Value {
     let mut perm = permissions::PermissionPolicy::new();
     let read_dec = perm.evaluate(permissions::PermissionKind::ReadFile, "src/main.rs");
     let del_dec = perm.evaluate(permissions::PermissionKind::DeleteFile, "src/main.rs");
+    perm.apply_posture(permissions::PermissionPosture::ReadOnly);
+    let ro_mod = perm.evaluate(permissions::PermissionKind::ModifyFile, "src/main.rs");
+    perm.apply_posture(permissions::PermissionPosture::Ask);
+    let ask_mod = perm.evaluate(permissions::PermissionKind::ModifyFile, "src/main.rs");
+    let cred_dec = perm.evaluate(permissions::PermissionKind::CredentialAccess, "vault");
     checks.push(HealthSubsystem {
         name: "permissions",
         ok: read_dec == permissions::Decision::Allow
-            && del_dec == permissions::Decision::RequireApproval,
-        detail: "default-safe read / gated destructive".to_string(),
+            && del_dec == permissions::Decision::RequireApproval
+            && ro_mod == permissions::Decision::Deny
+            && ask_mod == permissions::Decision::RequireApproval
+            && cred_dec == permissions::Decision::Deny,
+        detail: "enforceable postures (ask/session/readonly) + cred deny".to_string(),
     });
 
     // 5. Agents registry
@@ -574,6 +582,49 @@ pub fn dispatch_command(json_input: &str) -> String {
                     json!({ "ok": true, "kind": kind, "choice": choice })
                 }),
                 (Err(e), _) | (_, Err(e)) => json!({ "ok": false, "error": e.to_string() }),
+            }
+        }
+        "permissions.posture" => {
+            let posture_res: Result<permissions::PermissionPosture, _> =
+                serde_json::from_value(req.payload.get("posture").cloned().unwrap_or(Value::Null));
+            match posture_res {
+                Ok(posture) => with_engine(|eng| {
+                    eng.permissions.apply_posture(posture);
+                    json!({
+                        "ok": true,
+                        "posture": posture,
+                        "session_allows": eng.permissions.session_allows(),
+                        "hard_denies": eng.permissions.hard_denies()
+                    })
+                }),
+                Err(e) => json!({ "ok": false, "error": e.to_string() }),
+            }
+        }
+        "permissions.reset" => {
+            let kind_val = req.payload.get("kind").cloned();
+            match kind_val {
+                Some(v) if !v.is_null() => {
+                    match serde_json::from_value::<permissions::PermissionKind>(v) {
+                        Ok(kind) => with_engine(|eng| {
+                            eng.permissions.reset_kind(kind);
+                            json!({
+                                "ok": true,
+                                "kind": kind,
+                                "session_allows": eng.permissions.session_allows(),
+                                "hard_denies": eng.permissions.hard_denies()
+                            })
+                        }),
+                        Err(e) => json!({ "ok": false, "error": e.to_string() }),
+                    }
+                }
+                _ => with_engine(|eng| {
+                    eng.permissions.reset_all();
+                    json!({
+                        "ok": true,
+                        "session_allows": eng.permissions.session_allows(),
+                        "hard_denies": eng.permissions.hard_denies()
+                    })
+                }),
             }
         }
         "permissions.audit" => {

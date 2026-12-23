@@ -136,7 +136,7 @@ namespace XenonStudio.Xbox.Services
                 JsonHelpers.SetSafeString(obj, "workspace_preset", settings.WorkspacePreset ?? "Mission");
                 obj.SetNamedValue("reduced_motion", JsonValue.CreateBooleanValue(settings.ReducedMotion));
                 obj.SetNamedValue("acrylic_enabled", JsonValue.CreateBooleanValue(settings.AcrylicEnabled));
-                JsonHelpers.SetSafeString(obj, "device_portal_url", settings.DevicePortalUrl ?? "https://192.168.1.16:11443");
+                JsonHelpers.SetSafeString(obj, "device_portal_url", settings.DevicePortalUrl ?? string.Empty);
                 obj.SetNamedValue("device_portal_allow_self_signed_cert", JsonValue.CreateBooleanValue(settings.DevicePortalAllowSelfSignedCert));
                 JsonHelpers.SetSafeString(obj, "active_workspace_id", settings.ActiveWorkspaceId ?? "default");
                 JsonHelpers.SetSafeString(obj, "active_project_name", settings.ActiveProjectName ?? string.Empty);

@@ -1,0 +1,163 @@
+# RA — Engineering Execution Plan
+
+> **Master Implementation Roadmap for RA (Xbox Series S · UWP WinUI 2.8 · Rust Core · RA-X Inference Engine)**
+>
+> Last updated: `2026-12-23` · Baseline commit: `2bbd940` (`v0.4.0-alpha.1`)
+
+---
+
+## 1. Truthful Status Taxonomy
+
+Every capability in this plan uses one of six non-interchangeable labels:
+
+| Label | Definition |
+| :--- | :--- |
+| **Implemented in source** | Code exists in the repository; not yet verified by build/CI. |
+| **Compiled** | Built locally on Windows 11 with MSBuild / Cargo with 0 errors. |
+| **CI validated** | Passed GitHub Actions (`ci-core-rust.yml` and/or `build-xbox-uwp.yml`). |
+| **Tested on Xbox** | Deployed and physically verified on Xbox Series S Developer Mode hardware. |
+| **Prototype** | Experimental PoC or benchmark harness; not production-integrated. |
+| **Planned** | Designed and sequenced; implementation not yet started. |
+
+---
+
+## 2. Verified Baseline Audit (`2bbd940`)
+
+### 2.1 Development Environment Verified (Windows 11)
+- **Rust**: `rustc 1.100.0`, `cargo 1.100.0`, `rustfmt`, `clippy` (`stable-x86_64-pc-windows-msvc`) — `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test` (24 unit + 5 integration) **PASS**.
+- **Visual Studio / MSBuild**: Visual Studio 2022 Build Tools `17.14.42`, MSBuild `17.14.60`, UWP XAML targets + `.NET Native` Framework 1.3 / Runtime 1.4, Windows SDK `10.0.26100.0` — local Debug x64 MSIX build (`TargetPlatformVersion=10.0.26100.0`, preserving `10.0.19041.0` csproj default for CI/Xbox) **PASS**.
+- **Static verification**: `python scripts/verify_repo.py` — **PASS** (0 errors; 40 FR/EN `.resw` keys, 7 PNG assets, 19 C# files wired in `.csproj`).
+- **Host hardware note**: Dev PC is Intel Pentium Gold 7505 (2C/4T) + Intel UHD Graphics. Any desktop RA-X benchmark results **must** be labeled `Desktop (Pentium Gold 7505 / Intel UHD)` and strictly separated from Xbox Series S (Zen 2 / RDNA 2 20 CU) measurements.
+
+### 2.2 Technical Constraints (Non-Negotiable)
+- Xbox UWP (`Windows.Universal`), **WinUI 2.8.6**, **C# 7.3**, **.NET Native** (Release x64).
+- Target SDK `10.0.19041.0`, Min SDK `10.0.17763.0`.
+- Explicit `.csproj` file registration for every `.cs`, `.xaml`, resource dictionary, and `.resw`.
+- Zero `WebView2`, zero 1903-only `ThemeShadow`, zero `IsFocusEngagementEnabled="True"` on `TextBox`/`PasswordBox`, zero forward `{Binding ElementName=...}` `XYFocus*` links in XAML.
+- Preserved technical identity (`Name="XENONStudio.Xbox"`, `Publisher="CN=XENON-Studio-Dev"`, namespace `XenonStudio.Xbox`, native `xenon_core.dll`) with user-facing identity **RA**.
+- Existing atomic `.tmp`/`.bak` persistence formats (`xenon_state.json`, `ra_conversations.json`, `xenon_activity.json`, `gemini_history.json`, `device_portal_history.json`, `xenon_orchestration.json`) preserved with backward compatibility.
+
+### 2.3 Verified Codebase Findings (from Direct Source Audit)
+1. **Rust FFI panic handling broken in Release**: `src/Core/xenon_core/Cargo.toml` sets `panic = "abort"` and `build-xbox-uwp.yml` builds with `-Z build-std=std,panic_abort`, rendering `catch_unwind` in `ffi.rs` inert in Release builds.
+2. **Permission posture not enforced & cycling bug**: `OnCyclePermissionPostureClick` sends `"deny"` when cycling back to `"ask"`, `PermissionPolicy` lacks posture/reset semantics, and `MainPage.xaml.cs` never evaluates `permissions.check` before file edits, deletions, AI diff apply, GitHub writes, or Device Portal actions.
+3. **Chat cancellation/failure loses conversation state**: `SendGeminiPromptAsync` only calls `ConversationService.SaveSessionAsync` on `result.Ok`; cancelled or failed turns are never persisted (losing both the user prompt and partial streamed output).
+4. **Model discovery persistence missing**: `_discoveredModels` is purely in-memory; restarting RA or going offline empties the list.
+5. **Lifecycle cleanup incomplete**: `MainPage` subscribes to `Window.Current.Activated` and `ActivityService.EntryRecorded` without `Unloaded` cleanup, leaks `_autoSaveTimer` on reload, and does not safely cancel/dispose `_geminiCts`/`_githubCts`.
+6. **Hardcoded Device Portal IP**: `"https://192.168.1.16:11443"` is hardcoded in `StudioModels.cs`, `SettingsService.cs`, and `MainPage.xaml.cs`.
+7. **Monolithic UI code-behind**: `MainPage.xaml.cs` is 3,538 lines (single partial class owning all 10+ domains).
+8. **Single-turn Gemini requests**: `GeminiChatService` only sends the latest prompt string without conversation history turns.
+9. **Agent orchestration is state-tracking only**: Rust DAG and comms work cleanly, but no autonomous tool-calling execution loop exists yet.
+10. **Editor performance**: `OnCodeEditorTextChanged` calls `UpdateLineNumbers` and `RebuildEditorTabsStrip` on every keystroke; syntax highlighting is full-document synchronous.
+11. **Terminal framing**: Internal workspace command emulator (`terminal.rs`), not an OS shell — must stay honest and clearly labeled.
+12. **GitHub integration gaps**: Missing branch selector, file/tree browsing, REST commit/push, and Actions artifact download.
+13. **Design evolution needed**: Current `RaDesignSystem.xaml` is clean flat-anodized Ultraviolet Voltage; needs evolution into **Smoked Glass Observatory** bold premium glassmorphism while strictly preserving Ink Navy (`#171C2C`, 70%), Muted Indigo (`#45465F`, 20%), and Toxic Chartreuse (`#B5FF00`, ≤10%).
+
+---
+
+## 3. RA-X Technical Feasibility Assessment (Xbox Series S)
+
+### 3.1 Hardware & UWP AppContainer Reality (Verified via Microsoft Docs & MIT `gianlucamazza/xllama` Reference Audit)
+- **CPU**: AMD Zen 2 (8C/16T hardware; UWP Dev Mode thread & bandwidth ceiling ~12–13 GB/s effective CPU DRAM bandwidth).
+- **GPU**: Custom AMD RDNA 2, 20 CUs, 10 GB GDDR6 Unified Memory Architecture (`UMA=1`, `CacheCoherentUMA=1`, **Shader Model 6.4+** with `dot4add_i8packed` hardware DP4A).
+- **No NPU** on Xbox Series S; **no Vulkan**, **no JIT (`PAGE_EXECUTE_*`)**, **no runtime `dlopen`** of unsigned DLLs inside Xbox AppContainer.
+- **Critical Memory Budget Finding**:
+  - Standard UWP **App Mode** is capped at **~1 GB RAM** (insufficient for local LLMs).
+  - **Game Mode** (`<rescap:Capability Name="expandedResources" />` + package designated as *Game* in Xbox Dev Mode / Device Portal) unlocks **~5 GB total RAM** and a measured **3,801 MB GPU budget** (`QueryVideoMemoryInfo(LOCAL).Budget`).
+- **Empirical Backend Comparison (from `xllama` MIT Series S measurements)**:
+  - **DirectML (`DirectML.dll` ≤ 1.15.x)**: Unsuitable as primary low-bit decode engine — `MatMulNBits` is non-fused (`DML_DEQUANTIZE` INT4→FP16 + FP16 GEMM), collapsing SmolLM2-360M INT4 decode to ~8.8 tok/s (vs 68 tok/s CPU INT4) and lacking cross-turn KV cache reuse.
+  - **Custom Direct3D 12 Compute Shaders (`cs_6_4` HLSL + `dot4add_i8packed`)**: Achieves **143.06 GB/s packed Q4_K GEMV** headless and **118.7 GB/s inside the XAML UI process** alongside the compositor (~60.8 µs round-trip median).
+    - **Crucial UMA nuance**: Even with `CacheCoherentUMA=1`, CPU-visible `UPLOAD`/`CUSTOM` heaps read at only ~57.8 GB/s (0.40× `DEFAULT` heap). **Model weights must be placed in `DEFAULT` heaps**; only small activations cross upload/readback buffers.
+    - **Measured Series S throughput baseline (`xllama`)**: LFM2.5-1.2B Q4_0 = **79.8 tok/s** (D3D12 GPU) vs 41.7 tok/s (CPU), 861 MB RAM; LFM2-2.6B Q4_K_M = **39.0 tok/s** (D3D12 GPU) vs 19.1 tok/s (CPU), 1,705 MB RAM; Qwen2.5-Coder-1.5B Q4_K_M = **27.5 tok/s** (CPU), 1,171 MB RAM; LFM2.5-8B-A1B MoE UD-IQ3_S = **14.5 tok/s** (CPU), 3,553 MB RAM.
+  - **Storage / I/O**: UWP `mmap` provides no benefit for GGUF in AppContainer (buffered heap reads + D3D12 upload win); per-file 2 GB boundaries and local disk quotas must be respected; NVMe SSD expert streaming is viable for sparse MoE models.
+
+### 3.2 RA-X Engineering Strategy
+RA-X will **not** be a superficial wrapper around stock `llama.cpp`, nor a speculative rewrite without measurements. It follows a strict **benchmark-gated progression**:
+1. **Probe first (`RA-X-0`)**: Build a minimal native UWP D3D12 compute probe (`rax_probe`) measuring real device capabilities (SM 6.4+, UMA, `QueryVideoMemoryInfo`), `DEFAULT` vs `UPLOAD` heap bandwidth, and in-XAML sync latency.
+2. **Kernel micro-benchmarks (`RA-X-1`)**: Benchmark custom HLSL `cs_6_4` quantized GEMV (`Q4_0`, `Q4_K`, `Q6_K` using `dot4add_i8packed`) against CPU AVX2 baseline; verify numerical parity (float32 reference tolerance).
+3. **Minimal inference & baseline comparison (`RA-X-2`)**: Compare a minimal GGUF inference loop and fused D3D12 compute ops (RMSNorm+Mul, SwiGLU, Q8 activation quant, RoPE, Flash Decode, KV-cache quantization, hybrid CPU/GPU scheduling) against the `llama.cpp` / `xllama` baseline. Only promote custom kernels that deliver measurable speed or memory wins.
+4. **First-class RA integration (`RA-X-3`)**: Integrate RA-X behind RA's unified `IAiProvider` interface (Phase P2), with local model catalog, resumable SHA-256 verified downloads into `LocalFolder/models/`, memory admission checks against live Xbox budgets, streaming chat, agent execution, and live tok/s + VRAM/RAM telemetry.
+
+---
+
+## 4. Integrated Dependency Map & Phase Ordering
+
+```
+P1 (Core Correctness, Lifecycle, FFI Panic Safety, Enforceable Permissions)
+ │
+ ├──► P2 (Unified AI Provider Architecture, Multi-Turn Chat, Local/Cloud Routing)
+ │     │
+ │     ├──► P3 (Architecture Decomposition — Split MainPage.xaml.cs into Controllers)
+ │     │     │
+ │     │     ├──► P5 (Real Autonomous Agent Execution Loop & Sandboxed Tools)
+ │     │     ├──► P6 (Code Studio Performance & Workspace Console Polish)
+ │     │     └──► P7 (GitHub & Device Portal Completions)
+ │     │
+ │     └──► P4 (RA-X Research, D3D12 Compute PoC, Benchmarks & Local AI Runtime)
+ │           │
+ │           └──► feeds Local AI Provider into P2 Router, P5 Agents & P8 Local AI UI
+ │
+ └──► P8 ("Smoked Glass Observatory" Bold Premium Glassmorphism Redesign)
+       │
+       └──► P9 (Performance Profiling, Controller UX & Physical Xbox Series S Validation)
+```
+
+*Note: New UI introduced during P1–P7 already follows Smoked Glass Observatory principles (70/20/10 palette, layered translucent depth, ten-foot controller focus), preparing cleanly for the full P8 visual pass.*
+
+---
+
+## 5. Phased Execution Plan & Acceptance Criteria
+
+### Phase P1 — Core Correctness, Lifecycle Safety, Rust FFI Panic Safety & Enforceable Permissions *(Compiled — Milestone 1 complete, CI & Xbox validation pending)*
+- **Rust Core (`src/Core/xenon_core/`)**:
+  - [x] Changed `[profile.release]` `panic = "unwind"` in `Cargo.toml` and `-Z build-std=std,panic_unwind` in `.github/workflows/build-xbox-uwp.yml` so `ffi.rs` `catch_unwind` actively protects Release builds.
+  - [x] Enhanced `ffi.rs` panic capture & added explicit FFI panic-guard unit tests (verified in both Debug and `--release`).
+  - [x] Added `ApprovalChoice::Reset`, `PermissionPosture` (`ask` / `session` / `readonly`), `permissions.posture`, and `permissions.reset` commands in `permissions.rs` and `lib.rs` with unit & integration tests.
+- **UWP Services & Lifecycle (`src/UI/XenonStudio.Xbox/`)**:
+  - [x] Added `Services/PermissionGuardService.cs` (registered in `.csproj`) and wired `XenonCoreBridge.CheckPermission`, `ApplyPermissionPosture`, `ResetPermission`.
+  - [x] Enforced `PermissionGuardService` across AI diff apply, file/folder create, rename/move, file/project delete, editor save in read-only mode, full & sheet terminal mutating commands (`mkdir`/`touch`), GitHub issue creation, and Device Portal launch/stop.
+  - [x] Fixed `OnCyclePermissionPostureClick` to call `ApplyPermissionPosture` (eliminating the `"ask"` → `"deny"` bug).
+  - [x] Fixed chat persistence in `SendGeminiPromptAsync`: user turn persisted immediately; cancelled (with partial streamed text) and failed turns persisted so conversations are never lost.
+  - [x] Persisted discovered Gemini models atomically to `LocalFolder/gemini_models_cache.json` and hydrated on startup.
+  - [x] Removed hardcoded `"https://192.168.1.16:11443"` default across `StudioModels.cs`, `SettingsService.cs`, `MainPage.xaml`, and `MainPage.xaml.cs`.
+  - [x] Completed `MainPage` `Unloaded` & `FlushBeforeSuspendAsync` cleanup (unsubscribe `Window.Current.Activated` & `ActivityService.EntryRecorded`, stop `_autoSaveTimer`, cancel/dispose `_geminiCts` and `_githubCts`, safe `try/catch` in `async void` handlers).
+- **Verification**:
+  - Rust: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (Debug + Release: 28 unit + 6 integration tests) — **PASS**.
+  - Static: `python scripts/verify_repo.py` — **PASS (0 errors)**.
+  - UWP: Local MSBuild Debug x64 build (`TargetPlatformVersion=10.0.26100.0`) — **Compiled (0 errors)**.
+  - CI & Physical Xbox Series S testing — **Pending**.
+
+### Phase P2 — Unified AI Provider Architecture & Multi-Turn Chat Reliability *(Planned — Milestone 2)*
+- Introduce `Services/AI/IAiProvider.cs`, `AiProviderModels.cs`, `AiRouterService.cs`, `GeminiAiProvider.cs`, and `RaxStubProvider.cs` (clean contract ready for RA-X).
+- Support multi-turn conversation history in `GeminiChatService` (passing prior `ConversationSession.Turns` within token budget via Rust `context.rs`), plus Retry last message, Stop generation, and per-turn diff/copy/apply.
+- Add Provider/Model selector in Chat composer supporting Cloud (Gemini) ↔ Local (RA-X) switching and honest capability badges (`Online`, `Offline`, `GPU`, `Not Loaded`).
+
+### Phase P3 — Application Architecture & Maintainability *(Planned — Milestone 3)*
+- Split `MainPage.xaml.cs` (3,538 lines) into focused controllers (`ShellNavigationController`, `ChatController`, `CodeStudioController`, `WorkspaceController`, `AgentsController`, `TerminalController`, `IntegrationsController`, `DiagnosticsController`) with explicit `.csproj` registrations and zero behavioral regressions.
+
+### Phase P4 — RA-X Xbox-Native Inference Engine & Local AI Runtime *(Planned / Research Complete)*
+- **Stage P4.1 (`RA-X-0` Probe)**: Native D3D12 compute probe DLL (`src/Core/rax_engine/`) verifying SM 6.4+, UMA, `QueryVideoMemoryInfo`, heap bandwidth (`DEFAULT` vs `UPLOAD`), and in-XAML submit latency; exposed in Diagnostics UI.
+- **Stage P4.2 (`RA-X-1` Kernel Benchmark)**: HLSL `cs_6_4` `Q4_0` / `Q4_K` GEMV with `dot4add_i8packed` + deterministic CPU reference + CSV benchmark output (explicitly tagged Desktop vs Xbox Series S).
+- **Stage P4.3 (`RA-X-2` Inference Engine PoC)**: Minimal GGUF parser + transformer forward pass / hybrid CPU-GPU scheduler + baseline comparison against `llama.cpp` / `xllama` metrics; evaluate fused RMSNorm/SwiGLU/Q8-act/Flash-Decode/KV-cache quantization/SSD MoE streaming only when backed by benchmarks.
+- **Stage P4.4 (`RA-X-3` Local AI in RA)**: Model Library (`LocalFolder/models/`), resumable downloader with SHA-256 verification, memory admission gate (Game Mode ~5 GB / 3.8 GB GPU vs App Mode ~1 GB warning), load/unload lifecycle, streaming `RaxAiProvider`, offline chat & agent execution, live tok/s & memory monitor.
+- *Manifest note*: Adding `<rescap:Capability Name="expandedResources" />` for Xbox Game Mode memory unlocking will be tested carefully in CI and on Xbox Series S before making it default.
+
+### Phase P5 — Real Autonomous Agent Execution & Tool Loop *(Planned)*
+- Build `AgentExecutionService` driving Rust `OrchestrationEngine` DAG tasks through real P2 `IAiProvider` turns (Cloud Gemini or Local RA-X) with structured tool proposals (`read_file`, `list_files`, `search_project`, `propose_diff`, `create_file`, `delete_file`, `terminal_exec`, `github_status`, `diagnostics`).
+- Every tool call passes through P1 `PermissionGuardService` with `WaitingApproval` pause/resume and full audit trail.
+
+### Phase P6 — Code Studio & Workspace Console Upgrades *(Planned)*
+- Debounced (250 ms) incremental / viewport-aware syntax highlighting (`CodeEditorBox`), eliminating per-keystroke tab-strip rebuilds and full-file re-lexing.
+- Live symbol outline refresh, keyboard/gamepad shortcuts, honest Workspace Console labeling and enhanced workspace commands.
+
+### Phase P7 — GitHub & Device Portal Completions *(Planned)*
+- GitHub branch selector, repository file browser, Git Data / Contents REST commit & push (AppContainer-native, permission-gated), and Actions artifact download to `LocalFolder/downloads/`.
+- Multi-console Device Portal profiles, package upload/install/uninstall & Game-Mode check, live console telemetry.
+
+### Phase P8 — "Smoked Glass Observatory" Bold Premium Glassmorphism Redesign *(Planned)*
+- Upgrade `Themes/RaDesignSystem.xaml` and `MainPage.xaml` to **Smoked Glass Observatory**:
+  - Preserve **70% Ink Navy (`#171C2C`) / 20% Muted Indigo (`#45465F`) / ≤10% Toxic Chartreuse (`#B5FF00`)**.
+  - Layered smoked-glass acrylic surfaces (`AcrylicBrush` with safe `17763+` fallbacks), crisp 1px specular light edges, deep atmospheric observatory backdrops, purpose-built spatial layouts per workspace (including Local AI / RA-X workspace), refined typography, and ten-foot controller focus laser.
+  - Respect `AcrylicEnabled` and `ReducedMotion` settings cleanly.
+
+### Phase P9 — Performance, Controller UX & Physical Xbox Series S Validation *(Planned)*
+- Full offline verification, Xbox Series S memory & frame-pacing profiling, gamepad `XYFocus` trap audit, RA-X Xbox hardware benchmark receipts, and signed V1 MSIX release pipeline.

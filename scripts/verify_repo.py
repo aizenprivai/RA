@@ -47,7 +47,7 @@ def check_xml_files(errors: list[str]) -> int:
     checked = 0
     for pattern in xml_patterns:
         for path in sorted(ROOT.rglob(pattern)):
-            if ".git" in path.parts or "target" in path.parts:
+            if any(p in path.parts for p in (".git", "target", "bin", "obj", "AppPackages", "dist")):
                 continue
             try:
                 ET.parse(path)
@@ -133,7 +133,7 @@ def check_manifest_publisher_consistency(errors: list[str]) -> None:
 def check_secrets(errors: list[str]) -> int:
     scanned = 0
     for path in sorted(ROOT.rglob("*")):
-        if not path.is_file() or ".git" in path.parts or "target" in path.parts:
+        if not path.is_file() or any(p in path.parts for p in (".git", "target", "bin", "obj", "AppPackages", "dist")):
             continue
         if path.suffix.lower() in FORBIDDEN_EXTS:
             errors.append(f"Forbidden key/certificate file present: {path.relative_to(ROOT)}")

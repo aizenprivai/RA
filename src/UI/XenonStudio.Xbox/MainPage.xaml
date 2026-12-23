@@ -1463,7 +1463,7 @@
                                     <Border Grid.Column="0" Style="{StaticResource RaSurfacePanelStyle}">
                                         <StackPanel Spacing="10">
                                             <TextBlock Text="XBOX DEVICE PORTAL (LAN)" FontFamily="{StaticResource RaMonoFont}" FontSize="11" Foreground="{StaticResource RaVoltBrush}" />
-                                            <TextBox x:Name="PortalUrlBox" Style="{StaticResource RaInputBoxStyle}" Text="https://192.168.1.16:11443" />
+                                            <TextBox x:Name="PortalUrlBox" Style="{StaticResource RaInputBoxStyle}" PlaceholderText="https://&lt;xbox-lan-ip&gt;:11443" />
                                             <Grid ColumnSpacing="6">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*" />

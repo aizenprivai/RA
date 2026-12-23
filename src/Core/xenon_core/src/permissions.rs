@@ -26,6 +26,16 @@ pub enum ApprovalChoice {
     AllowOnce,
     AllowSession,
     Deny,
+    Reset,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionPosture {
+    Ask,
+    Session,
+    #[serde(alias = "readonly")]
+    ReadOnly,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,7 +111,7 @@ impl PermissionPolicy {
         decision
     }
 
-    /// Records the user's explicit choice from the Xenon Cockpit approval modal.
+    /// Records the user's explicit choice from the approval dialog.
     pub fn record_user_choice(&mut self, kind: PermissionKind, choice: ApprovalChoice) {
         match choice {
             ApprovalChoice::AllowOnce => {}
@@ -114,6 +124,51 @@ impl PermissionPolicy {
             ApprovalChoice::Deny => {
                 self.session_allows.remove(&kind);
                 self.hard_denies.insert(kind);
+            }
+            ApprovalChoice::Reset => {
+                self.session_allows.remove(&kind);
+                self.hard_denies.remove(&kind);
+            }
+        }
+    }
+
+    /// Resets a single permission kind back to its safe default policy.
+    pub fn reset_kind(&mut self, kind: PermissionKind) {
+        self.session_allows.remove(&kind);
+        self.hard_denies.remove(&kind);
+    }
+
+    /// Resets all session overrides and hard denies back to safe defaults.
+    pub fn reset_all(&mut self) {
+        self.session_allows.clear();
+        self.hard_denies.clear();
+    }
+
+    /// Applies one of the three high-level RA permission postures cleanly.
+    ///
+    /// - `Ask`: safe default (`ReadFile` allowed, mutating/external ops require approval,
+    ///   `CredentialAccess` always denied).
+    /// - `Session`: allows safe workspace writes (`ModifyFile`, `CreateFile`) for the session,
+    ///   while keeping destructive (`DeleteFile`) and external (`GitOperation`, `BuildOperation`,
+    ///   `DeployOperation`, `NetworkAccess`) operations gated by explicit approval.
+    /// - `ReadOnly`: hard-denies all mutating and external operations; only `ReadFile` is allowed.
+    pub fn apply_posture(&mut self, posture: PermissionPosture) {
+        self.session_allows.clear();
+        self.hard_denies.clear();
+
+        match posture {
+            PermissionPosture::Ask => {}
+            PermissionPosture::Session => {
+                self.session_allows.insert(PermissionKind::ModifyFile);
+                self.session_allows.insert(PermissionKind::CreateFile);
+            }
+            PermissionPosture::ReadOnly => {
+                self.hard_denies.insert(PermissionKind::ModifyFile);
+                self.hard_denies.insert(PermissionKind::CreateFile);
+                self.hard_denies.insert(PermissionKind::DeleteFile);
+                self.hard_denies.insert(PermissionKind::GitOperation);
+                self.hard_denies.insert(PermissionKind::BuildOperation);
+                self.hard_denies.insert(PermissionKind::DeployOperation);
             }
         }
     }
@@ -215,5 +270,68 @@ mod tests {
             .session_allows()
             .contains(&PermissionKind::CredentialAccess));
         assert_eq!(policy.audit_log().len(), MAX_AUDIT_ENTRIES);
+    }
+
+    #[test]
+    fn postures_and_reset_enforce_clean_transitions() {
+        let mut policy = PermissionPolicy::new();
+
+        policy.apply_posture(PermissionPosture::Session);
+        assert_eq!(
+            policy.evaluate(PermissionKind::ModifyFile, "a.rs"),
+            Decision::Allow
+        );
+        assert_eq!(
+            policy.evaluate(PermissionKind::CreateFile, "b.rs"),
+            Decision::Allow
+        );
+        assert_eq!(
+            policy.evaluate(PermissionKind::DeleteFile, "a.rs"),
+            Decision::RequireApproval
+        );
+        assert_eq!(
+            policy.evaluate(PermissionKind::CredentialAccess, "secret"),
+            Decision::Deny
+        );
+
+        policy.apply_posture(PermissionPosture::ReadOnly);
+        assert_eq!(
+            policy.evaluate(PermissionKind::ModifyFile, "a.rs"),
+            Decision::Deny
+        );
+        assert_eq!(
+            policy.evaluate(PermissionKind::CreateFile, "b.rs"),
+            Decision::Deny
+        );
+        assert_eq!(
+            policy.evaluate(PermissionKind::DeleteFile, "a.rs"),
+            Decision::Deny
+        );
+        assert_eq!(
+            policy.evaluate(PermissionKind::ReadFile, "a.rs"),
+            Decision::Allow
+        );
+
+        // Cycling back to Ask clears hard denies cleanly (fixing the old ask -> deny bug)
+        policy.apply_posture(PermissionPosture::Ask);
+        assert_eq!(
+            policy.evaluate(PermissionKind::ModifyFile, "a.rs"),
+            Decision::RequireApproval
+        );
+        assert_eq!(
+            policy.evaluate(PermissionKind::DeleteFile, "a.rs"),
+            Decision::RequireApproval
+        );
+
+        policy.record_user_choice(PermissionKind::ModifyFile, ApprovalChoice::Deny);
+        assert_eq!(
+            policy.evaluate(PermissionKind::ModifyFile, "a.rs"),
+            Decision::Deny
+        );
+        policy.record_user_choice(PermissionKind::ModifyFile, ApprovalChoice::Reset);
+        assert_eq!(
+            policy.evaluate(PermissionKind::ModifyFile, "a.rs"),
+            Decision::RequireApproval
+        );
     }
 }

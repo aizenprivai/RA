@@ -69,6 +69,7 @@
     <Compile Include="Services\GitHubService.cs" />
     <Compile Include="Services\JsonHelpers.cs" />
     <Compile Include="Services\LocalDiagnosticsService.cs" />
+    <Compile Include="Services\PermissionGuardService.cs" />
     <Compile Include="Services\PortabilityService.cs" />
     <Compile Include="Services\SecretsService.cs" />
     <Compile Include="Services\SettingsService.cs" />

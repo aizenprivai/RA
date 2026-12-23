@@ -82,3 +82,51 @@ fn dispatch_handles_invalid_json_gracefully() {
     let parsed: serde_json::Value = serde_json::from_str(&raw).expect("valid json");
     assert_eq!(parsed["ok"], false);
 }
+
+#[test]
+fn dispatch_permission_postures_and_reset() {
+    let _ = dispatch_command(r#"{"command":"orchestration.reset","payload":{}}"#);
+
+    let ro =
+        dispatch_command(r#"{"command":"permissions.posture","payload":{"posture":"readonly"}}"#);
+    let ro_val: serde_json::Value = serde_json::from_str(&ro).expect("valid json");
+    assert_eq!(ro_val["ok"], true);
+
+    let chk_ro = dispatch_command(
+        r#"{"command":"permissions.check","payload":{"kind":"modify_file","target":"src/lib.rs"}}"#,
+    );
+    let chk_ro_val: serde_json::Value = serde_json::from_str(&chk_ro).expect("valid json");
+    assert_eq!(chk_ro_val["decision"], "deny");
+
+    let ask = dispatch_command(r#"{"command":"permissions.posture","payload":{"posture":"ask"}}"#);
+    let ask_val: serde_json::Value = serde_json::from_str(&ask).expect("valid json");
+    assert_eq!(ask_val["ok"], true);
+
+    let chk_ask = dispatch_command(
+        r#"{"command":"permissions.check","payload":{"kind":"modify_file","target":"src/lib.rs"}}"#,
+    );
+    let chk_ask_val: serde_json::Value = serde_json::from_str(&chk_ask).expect("valid json");
+    assert_eq!(chk_ask_val["decision"], "require_approval");
+
+    let sess =
+        dispatch_command(r#"{"command":"permissions.posture","payload":{"posture":"session"}}"#);
+    let sess_val: serde_json::Value = serde_json::from_str(&sess).expect("valid json");
+    assert_eq!(sess_val["ok"], true);
+
+    let chk_sess = dispatch_command(
+        r#"{"command":"permissions.check","payload":{"kind":"modify_file","target":"src/lib.rs"}}"#,
+    );
+    let chk_sess_val: serde_json::Value = serde_json::from_str(&chk_sess).expect("valid json");
+    assert_eq!(chk_sess_val["decision"], "allow");
+
+    let rst =
+        dispatch_command(r#"{"command":"permissions.reset","payload":{"kind":"modify_file"}}"#);
+    let rst_val: serde_json::Value = serde_json::from_str(&rst).expect("valid json");
+    assert_eq!(rst_val["ok"], true);
+
+    let chk_rst = dispatch_command(
+        r#"{"command":"permissions.check","payload":{"kind":"modify_file","target":"src/lib.rs"}}"#,
+    );
+    let chk_rst_val: serde_json::Value = serde_json::from_str(&chk_rst).expect("valid json");
+    assert_eq!(chk_rst_val["decision"], "require_approval");
+}

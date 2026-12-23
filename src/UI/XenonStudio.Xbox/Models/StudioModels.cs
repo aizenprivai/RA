@@ -9,7 +9,7 @@ namespace XenonStudio.Xbox.Models
         public string WorkspacePreset { get; set; } = "Mission";
         public bool ReducedMotion { get; set; } = false;
         public bool AcrylicEnabled { get; set; } = true;
-        public string DevicePortalUrl { get; set; } = "https://192.168.1.16:11443";
+        public string DevicePortalUrl { get; set; } = string.Empty;
         public bool DevicePortalAllowSelfSignedCert { get; set; } = false;
         public string ActiveWorkspaceId { get; set; } = "default";
         public string ActiveProjectName { get; set; } = "RA-Starter";

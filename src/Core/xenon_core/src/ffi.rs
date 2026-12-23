@@ -2,8 +2,11 @@
 //!
 //! Every returned non-null `*mut c_char` is allocated via `CString::into_raw` and
 //! MUST be released by calling `xenon_core_free_string`. Entrypoints guard with
-//! `catch_unwind` so debug/test builds never unwind across `extern "C"`.
+//! `catch_unwind` (backed by `panic = "unwind"` in both debug and release profiles)
+//! so a panic inside the Rust engine never unwinds across `extern "C"` or aborts
+//! the host Xbox UWP process.
 
+use std::any::Any;
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -24,10 +27,23 @@ fn into_c_string(s: String) -> *mut c_char {
     }
 }
 
+fn format_panic_payload(payload: &(dyn Any + Send)) -> String {
+    if let Some(msg) = payload.downcast_ref::<&str>() {
+        format!("Internal engine panic: {}", msg)
+    } else if let Some(msg) = payload.downcast_ref::<String>() {
+        format!("Internal engine panic: {}", msg)
+    } else {
+        "Internal engine panic".to_string()
+    }
+}
+
 fn guard_ffi<F: FnOnce() -> String>(f: F) -> *mut c_char {
     match catch_unwind(AssertUnwindSafe(f)) {
         Ok(s) => into_c_string(s),
-        Err(_) => into_c_string(r#"{"ok":false,"error":"Internal engine panic"}"#.to_string()),
+        Err(payload) => {
+            let err_msg = format_panic_payload(payload.as_ref());
+            into_c_string(json!({ "ok": false, "error": err_msg }).to_string())
+        }
     }
 }
 
@@ -76,5 +92,47 @@ pub unsafe extern "C" fn xenon_core_dispatch_json(request_ptr: *const c_char) ->
 pub unsafe extern "C" fn xenon_core_free_string(ptr: *mut c_char) {
     if !ptr.is_null() {
         let _ = CString::from_raw(ptr);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ptr;
+
+    unsafe fn take_c_string(ptr: *mut c_char) -> String {
+        assert!(!ptr.is_null());
+        let s = CStr::from_ptr(ptr).to_string_lossy().into_owned();
+        xenon_core_free_string(ptr);
+        s
+    }
+
+    #[test]
+    fn guard_ffi_catches_panic_and_returns_error_json() {
+        let raw_ptr = guard_ffi(|| panic!("simulated core fault"));
+        let text = unsafe { take_c_string(raw_ptr) };
+        let parsed: serde_json::Value = serde_json::from_str(&text).expect("valid error JSON");
+        assert_eq!(parsed["ok"], false);
+        assert!(parsed["error"]
+            .as_str()
+            .unwrap()
+            .contains("simulated core fault"));
+    }
+
+    #[test]
+    fn dispatch_null_pointer_returns_structured_error() {
+        let raw_ptr = unsafe { xenon_core_dispatch_json(ptr::null()) };
+        let text = unsafe { take_c_string(raw_ptr) };
+        let parsed: serde_json::Value = serde_json::from_str(&text).expect("valid JSON");
+        assert_eq!(parsed["ok"], false);
+        assert!(parsed["error"].as_str().unwrap().contains("Null"));
+    }
+
+    #[test]
+    fn into_c_string_sanitizes_interior_nul() {
+        let raw_ptr = into_c_string("bad\0string".to_string());
+        let text = unsafe { take_c_string(raw_ptr) };
+        let parsed: serde_json::Value = serde_json::from_str(&text).expect("valid JSON");
+        assert_eq!(parsed["ok"], false);
     }
 }

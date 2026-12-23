@@ -33,7 +33,7 @@ jobs:
 
       - name: Build xenon_core.dll for x86_64-uwp-windows-msvc
         working-directory: ${{ env.RUST_CRATE_DIR }}
-        run: cargo +nightly build -Z build-std=std,panic_abort --target x86_64-uwp-windows-msvc --release
+        run: cargo +nightly build -Z build-std=std,panic_unwind --target x86_64-uwp-windows-msvc --release
 
       - name: Stage xenon_core.dll into UWP package root
         shell: pwsh

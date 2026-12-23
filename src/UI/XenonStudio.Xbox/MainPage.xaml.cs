@@ -47,7 +47,9 @@ namespace XenonStudio.Xbox
         private bool _suppressSessionSelection;
         private bool _suppressComposerAgentChanged;
         private bool _suppressTemplateChanged;
+        private bool _suppressGeminiModelChanged;
         private bool _isLoaded;
+        private bool _isUnloaded;
 
         private string _activeMode = "chat";
         private string _activeSection = "projects";
@@ -97,12 +99,72 @@ namespace XenonStudio.Xbox
             App.WriteBootLog("[BOOT 5] MainPage.InitializeComponent OK");
 
             this.Loaded += OnPageLoaded;
+            this.Unloaded += OnPageUnloaded;
             if (Window.Current != null)
             {
                 Window.Current.Activated += OnWindowActivated;
             }
             ActivityService.EntryRecorded += OnActivityEntryRecorded;
             App.FlushBeforeSuspendAsync = FlushBeforeSuspendAsync;
+        }
+
+        private void OnPageUnloaded(object sender, RoutedEventArgs e)
+        {
+            _isUnloaded = true;
+            this.Loaded -= OnPageLoaded;
+            this.Unloaded -= OnPageUnloaded;
+            if (Window.Current != null)
+            {
+                Window.Current.Activated -= OnWindowActivated;
+            }
+            ActivityService.EntryRecorded -= OnActivityEntryRecorded;
+            if (App.FlushBeforeSuspendAsync == FlushBeforeSuspendAsync)
+            {
+                App.FlushBeforeSuspendAsync = null;
+            }
+            if (_autoSaveTimer != null)
+            {
+                _autoSaveTimer.Stop();
+                _autoSaveTimer.Tick -= OnAutoSaveTimerTick;
+                _autoSaveTimer = null;
+            }
+            CancelAndDisposeCts(ref _geminiCts);
+            CancelAndDisposeCts(ref _githubCts);
+        }
+
+        private static void CancelAndDisposeCts(ref CancellationTokenSource cts)
+        {
+            CancellationTokenSource local = cts;
+            cts = null;
+            if (local == null) return;
+            try
+            {
+                if (!local.IsCancellationRequested)
+                {
+                    local.Cancel();
+                }
+            }
+            catch
+            {
+                // Best-effort cancellation during teardown.
+            }
+            finally
+            {
+                local.Dispose();
+            }
+        }
+
+        private async void OnAutoSaveTimerTick(object sender, object e)
+        {
+            if (_isUnloaded) return;
+            try
+            {
+                await SaveDirtyDraftsAsync();
+            }
+            catch (Exception ex)
+            {
+                await LocalDiagnosticsService.LogErrorAsync("AutoSaveTimer", ex.Message);
+            }
         }
 
         private bool IsEn
@@ -151,6 +213,12 @@ namespace XenonStudio.Xbox
                 {
                     XenonCoreBridge.RestoreOrchestrationSnapshot(savedOrch);
                 }
+                else
+                {
+                    XenonCoreBridge.ApplyPermissionPosture(_settings.PermissionPosture ?? "ask");
+                }
+
+                await HydrateCachedGeminiModelsAsync();
 
                 await WorkspaceService.EnsureDefaultWorkspaceAsync();
                 ApplyActiveWorkspaceHeader();
@@ -189,7 +257,7 @@ namespace XenonStudio.Xbox
                 GitHubOAuthClientIdBox.Text = _settings.GitHubOAuthClientId ?? string.Empty;
                 GitHubOwnerBox.Text = _settings.GitHubOwner ?? "aizenprivai";
                 GitHubRepoBox.Text = _settings.GitHubRepo ?? "XENON-Studio";
-                PortalUrlBox.Text = _settings.DevicePortalUrl ?? "https://192.168.1.16:11443";
+                PortalUrlBox.Text = _settings.DevicePortalUrl ?? string.Empty;
                 PortalAllowSelfSignedCheck.IsChecked = _settings.DevicePortalAllowSelfSignedCert;
 
                 if (!string.IsNullOrEmpty(_settings.ActiveFilePath))
@@ -197,9 +265,12 @@ namespace XenonStudio.Xbox
                     await OpenFileInEditorAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, _settings.ActiveFilePath, false);
                 }
 
-                _autoSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
-                _autoSaveTimer.Tick += async (s, args) => await SaveDirtyDraftsAsync();
-                _autoSaveTimer.Start();
+                if (_autoSaveTimer == null)
+                {
+                    _autoSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+                    _autoSaveTimer.Tick += OnAutoSaveTimerTick;
+                    _autoSaveTimer.Start();
+                }
 
                 SwitchSheetTab("diff");
                 UpdateComposerSummary();
@@ -239,14 +310,34 @@ namespace XenonStudio.Xbox
 
         private async void OnActivityEntryRecorded(object sender, ActivityEntry e)
         {
-            await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, async () =>
+            if (_isUnloaded || Dispatcher == null) return;
+            try
             {
-                await RefreshActivityBadgeOnlyAsync();
-            });
+                await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, async () =>
+                {
+                    if (_isUnloaded) return;
+                    try
+                    {
+                        await RefreshActivityBadgeOnlyAsync();
+                    }
+                    catch
+                    {
+                        // Non-fatal badge refresh failure.
+                    }
+                });
+            }
+            catch
+            {
+                // Ignore dispatch errors when page/window is tearing down.
+            }
         }
 
         private async Task FlushBeforeSuspendAsync()
         {
+            if (_autoSaveTimer != null)
+            {
+                _autoSaveTimer.Stop();
+            }
             await SaveDirtyDraftsAsync();
             if (_currentSession != null && _currentSession.Turns != null && _currentSession.Turns.Count > 0)
             {
@@ -254,6 +345,61 @@ namespace XenonStudio.Xbox
             }
             await PersistOrchestrationAsync();
             await SettingsService.SaveAsync(_settings);
+            CancelAndDisposeCts(ref _geminiCts);
+            CancelAndDisposeCts(ref _githubCts);
+        }
+
+        private async Task<bool> EnsurePermissionAsync(string kind, string target, string actionFr, string actionEn)
+        {
+            PermissionEnforcementResult res = await PermissionGuardService.EnsureAllowedAsync(
+                kind,
+                target,
+                Loc(actionFr, actionEn),
+                _settings.PermissionPosture ?? "ask",
+                IsEn,
+                PersistOrchestrationAsync);
+
+            if (!res.Allowed)
+            {
+                string msg = string.IsNullOrEmpty(res.Reason)
+                    ? Loc("Action bloquée par la politique de permissions.", "Action blocked by permission policy.")
+                    : res.Reason;
+                SetHorizonState("warn", msg);
+                if (WorkspaceStatusText != null)
+                {
+                    WorkspaceStatusText.Text = msg;
+                }
+                return false;
+            }
+            return true;
+        }
+
+        private async Task HydrateCachedGeminiModelsAsync()
+        {
+            List<GeminiModelInfo> cached = await GeminiDiscoveryService.LoadCachedModelsAsync();
+            if (cached == null || cached.Count == 0)
+            {
+                return;
+            }
+            _discoveredModels = cached;
+            _suppressGeminiModelChanged = true;
+            try
+            {
+                GeminiModelsList.ItemsSource = _discoveredModels;
+                if (!string.IsNullOrEmpty(_settings.SelectedGeminiModel))
+                {
+                    GeminiModelInfo match = _discoveredModels.FirstOrDefault(
+                        m => string.Equals(m.Name, _settings.SelectedGeminiModel, StringComparison.OrdinalIgnoreCase));
+                    if (match != null)
+                    {
+                        GeminiModelsList.SelectedItem = match;
+                    }
+                }
+            }
+            finally
+            {
+                _suppressGeminiModelChanged = false;
+            }
         }
 
         private async Task SaveDirtyDraftsAsync()
@@ -763,21 +909,15 @@ namespace XenonStudio.Xbox
             string current = _settings.PermissionPosture ?? "ask";
             string next = current == "ask" ? "session" : (current == "session" ? "readonly" : "ask");
             _settings.PermissionPosture = next;
-            if (next == "session")
-            {
-                XenonCoreBridge.DecidePermission("modify_file", "allow_session");
-            }
-            else if (next == "readonly")
-            {
-                XenonCoreBridge.DecidePermission("modify_file", "deny");
-                XenonCoreBridge.DecidePermission("delete_file", "deny");
-            }
-            else
-            {
-                XenonCoreBridge.DecidePermission("modify_file", "deny");
-            }
+            XenonCoreBridge.ApplyPermissionPosture(next);
             await PersistOrchestrationAsync();
             await SettingsService.SaveAsync(_settings);
+            await ActivityService.RecordAsync(
+                "security",
+                "info",
+                Loc("Posture de permissions", "Permission posture"),
+                next,
+                "agents");
             UpdateComposerSummary();
         }
 
@@ -1095,6 +1235,14 @@ namespace XenonStudio.Xbox
                 _currentSession.Title = compact.Length > 48 ? compact.Substring(0, 48) + "…" : compact;
                 SessionTitleText.Text = _currentSession.Title;
             }
+            _currentSession.Model = model;
+            _currentSession.AgentId = agentId;
+
+            // Persist user turn immediately so cancellation, crashes, or errors never lose the conversation.
+            await ConversationService.SaveSessionAsync(_currentSession);
+            _sessions = await ConversationService.LoadSessionsAsync();
+            RefreshSessionsListView();
+            await SettingsService.SaveAsync(_settings);
 
             string taskTitle = prompt.Length > 42 ? prompt.Substring(0, 41) + "…" : prompt;
             CoreCallResult createRes = XenonCoreBridge.CreateTask(taskTitle, prompt, agentId, null, 2);
@@ -1106,7 +1254,9 @@ namespace XenonStudio.Xbox
             SessionMetaText.Text = Loc("Agent actif : ", "Active agent: ") + agentLabel;
             UpdateAgentBeacon(XenonCoreBridge.ListTasks());
 
-            _geminiCts = new CancellationTokenSource();
+            CancelAndDisposeCts(ref _geminiCts);
+            CancellationTokenSource runCts = new CancellationTokenSource();
+            _geminiCts = runCts;
             HomeSendBtn.IsEnabled = false;
             HomeSendBtn.Visibility = Visibility.Collapsed;
             HomeCancelBtn.Visibility = Visibility.Visible;
@@ -1133,11 +1283,11 @@ namespace XenonStudio.Xbox
                                 }
                             });
                         },
-                        _geminiCts.Token);
+                        runCts.Token);
                 }
                 else
                 {
-                    result = await GeminiChatService.GenerateAsync(req, _geminiCts.Token);
+                    result = await GeminiChatService.GenerateAsync(req, runCts.Token);
                 }
 
                 if (result.Ok)
@@ -1197,21 +1347,71 @@ namespace XenonStudio.Xbox
                 }
                 else if (result.Cancelled)
                 {
+                    string partial = result.ResponseText ?? string.Empty;
+                    string cancelMeta = string.Format(Loc("Annulé · {0} ms", "Cancelled · {0} ms"), result.ElapsedMs);
                     SessionMetaText.Text = Loc("Annulé", "Cancelled");
-                    if (_activeStreamMetaBlock != null) _activeStreamMetaBlock.Text = Loc("Annulé", "Cancelled");
+                    if (_activeStreamMetaBlock != null) _activeStreamMetaBlock.Text = cancelMeta;
+                    string persistedText = string.IsNullOrWhiteSpace(partial)
+                        ? Loc("[Génération annulée par l'utilisateur]", "[Generation cancelled by user]")
+                        : partial + "\n\n" + Loc("[Génération annulée]", "[Generation cancelled]");
+                    if (_activeStreamTextBlock != null)
+                    {
+                        _activeStreamTextBlock.Text = persistedText;
+                    }
+                    _currentSession.Turns.Add(new ConversationTurn
+                    {
+                        Role = agentLabel + " · " + model.Replace("models/", string.Empty),
+                        AgentLabel = agentLabel,
+                        Model = model,
+                        Text = persistedText,
+                        MetaLine = cancelMeta,
+                        Timestamp = DateTimeOffset.UtcNow.ToString("O"),
+                        IsUser = false,
+                        HasCodeProposal = false
+                    });
+                    await ConversationService.SaveSessionAsync(_currentSession);
+                    _sessions = await ConversationService.LoadSessionsAsync();
+                    RefreshSessionsListView();
+                    await SettingsService.SaveAsync(_settings);
+
                     if (!string.IsNullOrEmpty(createdTaskId))
                     {
                         XenonCoreBridge.TransitionTask(createdTaskId, "cancelled");
                     }
+                    await ActivityService.RecordAsync("ai", "warn", Loc("Gemini annulé", "Gemini cancelled"), model, "console");
                 }
                 else
                 {
+                    string errMeta = string.Format(Loc("Erreur · {0} ms", "Error · {0} ms"), result.ElapsedMs);
                     SessionMetaText.Text = Loc("Erreur", "Error");
-                    if (_activeStreamMetaBlock != null) _activeStreamMetaBlock.Text = Loc("Erreur", "Error");
-                    if (_activeStreamTextBlock != null && string.IsNullOrEmpty(_activeStreamTextBlock.Text))
+                    if (_activeStreamMetaBlock != null) _activeStreamMetaBlock.Text = errMeta;
+                    string partial = result.ResponseText ?? string.Empty;
+                    string errDetail = string.IsNullOrWhiteSpace(result.ErrorMessage)
+                        ? Loc("Erreur inconnue.", "Unknown error.")
+                        : result.ErrorMessage;
+                    string persistedText = string.IsNullOrWhiteSpace(partial)
+                        ? "[Erreur] " + errDetail
+                        : partial + "\n\n[Erreur] " + errDetail;
+                    if (_activeStreamTextBlock != null)
                     {
-                        _activeStreamTextBlock.Text = result.ErrorMessage;
+                        _activeStreamTextBlock.Text = persistedText;
                     }
+                    _currentSession.Turns.Add(new ConversationTurn
+                    {
+                        Role = agentLabel + " · " + model.Replace("models/", string.Empty),
+                        AgentLabel = agentLabel,
+                        Model = model,
+                        Text = persistedText,
+                        MetaLine = errMeta,
+                        Timestamp = DateTimeOffset.UtcNow.ToString("O"),
+                        IsUser = false,
+                        HasCodeProposal = false
+                    });
+                    await ConversationService.SaveSessionAsync(_currentSession);
+                    _sessions = await ConversationService.LoadSessionsAsync();
+                    RefreshSessionsListView();
+                    await SettingsService.SaveAsync(_settings);
+
                     if (!string.IsNullOrEmpty(createdTaskId))
                     {
                         XenonCoreBridge.TransitionTask(createdTaskId, "failed", result.ErrorMessage);
@@ -1230,8 +1430,11 @@ namespace XenonStudio.Xbox
                 _activeStreamTextBlock = null;
                 _activeStreamMetaBlock = null;
                 EndBusy();
-                _geminiCts.Dispose();
-                _geminiCts = null;
+                if (ReferenceEquals(_geminiCts, runCts))
+                {
+                    _geminiCts = null;
+                }
+                runCts.Dispose();
             }
         }
 
@@ -1316,6 +1519,35 @@ namespace XenonStudio.Xbox
                 SheetTerminalOutput.Text = string.Empty;
                 return;
             }
+            if (res.Action == "mkdir" && !string.IsNullOrEmpty(res.TargetPath))
+            {
+                if (await EnsurePermissionAsync("create_file", res.TargetPath, "Créer le dossier via le terminal ?", "Create folder via terminal?"))
+                {
+                    await WorkspaceService.CreateFolderAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, res.TargetPath);
+                    await RefreshFilesListAsync();
+                }
+                else
+                {
+                    res.Output = Loc("[Permission refusée] mkdir bloqué.", "[Permission denied] mkdir blocked.");
+                }
+            }
+            else if (res.Action == "touch" && !string.IsNullOrEmpty(res.TargetPath))
+            {
+                if (await EnsurePermissionAsync("create_file", res.TargetPath, "Créer le fichier via le terminal ?", "Create file via terminal?"))
+                {
+                    await WorkspaceService.WriteFileAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, res.TargetPath, string.Empty, false);
+                    await RefreshFilesListAsync();
+                }
+                else
+                {
+                    res.Output = Loc("[Permission refusée] touch bloqué.", "[Permission denied] touch blocked.");
+                }
+            }
+            else if (res.Action == "cd" && !string.IsNullOrEmpty(res.TargetPath))
+            {
+                _terminalCwd = res.TargetPath;
+                TerminalCwdText.Text = _terminalCwd;
+            }
             string formatted = "$ " + cmd + "\n" + (string.IsNullOrEmpty(res.Output) ? "OK" : res.Output);
             SheetTerminalOutput.Text = string.IsNullOrEmpty(SheetTerminalOutput.Text) || SheetTerminalOutput.Text.StartsWith("ls, pwd", StringComparison.Ordinal)
                 ? formatted
@@ -1344,6 +1576,14 @@ namespace XenonStudio.Xbox
         private async void OnAiApplyProposalClick(object sender, RoutedEventArgs e)
         {
             if (_activeTab == null || _lastProposedCode == null) return;
+            if (!await EnsurePermissionAsync(
+                "modify_file",
+                _activeTab.RelativePath,
+                "Appliquer la proposition de code IA au fichier actif ?",
+                "Apply AI code proposal to the active file?"))
+            {
+                return;
+            }
             bool ok = await WorkspaceService.WriteFileAsync(
                 _activeTab.WorkspaceId,
                 _activeTab.ProjectName,
@@ -1907,14 +2147,14 @@ namespace XenonStudio.Xbox
         private async void OnDeleteProjectClick(object sender, RoutedEventArgs e)
         {
             if (string.IsNullOrEmpty(_settings.ActiveProjectName)) return;
-            ContentDialog confirm = new ContentDialog
+            if (!await EnsurePermissionAsync(
+                "delete_file",
+                _settings.ActiveWorkspaceId + "/" + _settings.ActiveProjectName,
+                "Supprimer définitivement le projet actif ?",
+                "Permanently delete the active project?"))
             {
-                Title = Loc("Supprimer le projet ?", "Delete project?"),
-                Content = _settings.ActiveWorkspaceId + " / " + _settings.ActiveProjectName,
-                PrimaryButtonText = Loc("Supprimer", "Delete"),
-                CloseButtonText = Loc("Annuler", "Cancel")
-            };
-            if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+                return;
+            }
             if (await WorkspaceService.DeleteProjectAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName))
             {
                 await RefreshWorkspaceListsAsync();
@@ -1926,6 +2166,15 @@ namespace XenonStudio.Xbox
         private async void OnCreateFileClick(object sender, RoutedEventArgs e)
         {
             string rel = NewEntryPathBox.Text;
+            if (string.IsNullOrWhiteSpace(rel)) return;
+            if (!await EnsurePermissionAsync(
+                "create_file",
+                rel,
+                "Créer un nouveau fichier dans le projet actif ?",
+                "Create a new file in the active project?"))
+            {
+                return;
+            }
             if (await WorkspaceService.WriteFileAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, rel, string.Empty, false))
             {
                 NewEntryPathBox.Text = string.Empty;
@@ -1937,6 +2186,15 @@ namespace XenonStudio.Xbox
         private async void OnCreateFolderClick(object sender, RoutedEventArgs e)
         {
             string rel = NewEntryPathBox.Text;
+            if (string.IsNullOrWhiteSpace(rel)) return;
+            if (!await EnsurePermissionAsync(
+                "create_file",
+                rel,
+                "Créer un nouveau dossier dans le projet actif ?",
+                "Create a new folder in the active project?"))
+            {
+                return;
+            }
             if (await WorkspaceService.CreateFolderAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, rel))
             {
                 NewEntryPathBox.Text = string.Empty;
@@ -1977,6 +2235,14 @@ namespace XenonStudio.Xbox
                 WorkspaceStatusText.Text = Loc("Sélectionnez un élément et indiquez le nouveau chemin.", "Select an item and type the new path.");
                 return;
             }
+            if (!await EnsurePermissionAsync(
+                "modify_file",
+                entry.RelativePath + " -> " + dest,
+                "Renommer ou déplacer cet élément ?",
+                "Rename or move this item?"))
+            {
+                return;
+            }
             WorkspaceOpResult res = await WorkspaceService.MoveOrRenameEntryAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, entry.RelativePath, dest);
             WorkspaceStatusText.Text = res.Message;
             if (res.Ok)
@@ -1991,14 +2257,14 @@ namespace XenonStudio.Xbox
         {
             WorkspaceFileEntry entry = FileExplorerList.SelectedItem as WorkspaceFileEntry;
             if (entry == null) return;
-            ContentDialog confirm = new ContentDialog
+            if (!await EnsurePermissionAsync(
+                "delete_file",
+                entry.RelativePath,
+                "Supprimer cet élément ? (un checkpoint SHA-256 sera créé pour les fichiers)",
+                "Delete this item? (a SHA-256 checkpoint will be created for files)"))
             {
-                Title = Loc("Supprimer cet élément ?", "Delete item?"),
-                Content = entry.RelativePath + Loc(" (checkpoint créé avant suppression pour les fichiers)", " (checkpoint created before file deletion)"),
-                PrimaryButtonText = Loc("Supprimer", "Delete"),
-                CloseButtonText = Loc("Annuler", "Cancel")
-            };
-            if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+                return;
+            }
             if (await WorkspaceService.DeleteEntryAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, entry.RelativePath))
             {
                 await RefreshFilesListAsync();
@@ -2311,6 +2577,15 @@ namespace XenonStudio.Xbox
         private async Task SaveActiveTabAsync()
         {
             if (_activeTab == null) return;
+            if (string.Equals(_settings.PermissionPosture, "readonly", StringComparison.OrdinalIgnoreCase))
+            {
+                bool allowed = await EnsurePermissionAsync(
+                    "modify_file",
+                    _activeTab.RelativePath,
+                    "Enregistrer les modifications dans le fichier actif ?",
+                    "Save changes to the active file?");
+                if (!allowed) return;
+            }
             string text;
             CodeEditorBox.Document.GetText(TextGetOptions.UseLf, out text);
             _activeTab.Content = text;
@@ -2892,13 +3167,41 @@ namespace XenonStudio.Xbox
 
             if (res.Action == "mkdir" && !string.IsNullOrEmpty(res.TargetPath))
             {
-                await WorkspaceService.CreateFolderAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, res.TargetPath);
-                await RefreshFilesListAsync();
+                if (await EnsurePermissionAsync(
+                    "create_file",
+                    res.TargetPath,
+                    "Créer le dossier via le terminal ?",
+                    "Create folder via terminal?"))
+                {
+                    await WorkspaceService.CreateFolderAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, res.TargetPath);
+                    await RefreshFilesListAsync();
+                }
+                else
+                {
+                    AppendTerminalPlainLine(Loc("[Permission refusée] mkdir bloqué.", "[Permission denied] mkdir blocked."), "warning");
+                    TerminalScroll.UpdateLayout();
+                    TerminalScroll.ChangeView(null, TerminalScroll.ScrollableHeight, null);
+                    return;
+                }
             }
             else if (res.Action == "touch" && !string.IsNullOrEmpty(res.TargetPath))
             {
-                await WorkspaceService.WriteFileAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, res.TargetPath, string.Empty, false);
-                await RefreshFilesListAsync();
+                if (await EnsurePermissionAsync(
+                    "create_file",
+                    res.TargetPath,
+                    "Créer le fichier via le terminal ?",
+                    "Create file via terminal?"))
+                {
+                    await WorkspaceService.WriteFileAsync(_settings.ActiveWorkspaceId, _settings.ActiveProjectName, res.TargetPath, string.Empty, false);
+                    await RefreshFilesListAsync();
+                }
+                else
+                {
+                    AppendTerminalPlainLine(Loc("[Permission refusée] touch bloqué.", "[Permission denied] touch blocked."), "warning");
+                    TerminalScroll.UpdateLayout();
+                    TerminalScroll.ChangeView(null, TerminalScroll.ScrollableHeight, null);
+                    return;
+                }
             }
             else if (res.Action == "cd" && !string.IsNullOrEmpty(res.TargetPath))
             {
@@ -3038,6 +3341,7 @@ namespace XenonStudio.Xbox
 
         private async void OnGeminiModelSelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (_suppressGeminiModelChanged) return;
             GeminiModelInfo info = GeminiModelsList.SelectedItem as GeminiModelInfo;
             if (info == null) return;
             _settings.SelectedGeminiModel = info.Name;
@@ -3124,20 +3428,33 @@ namespace XenonStudio.Xbox
             string clientId = GitHubOAuthClientIdBox.Text;
             _settings.GitHubOAuthClientId = clientId ?? string.Empty;
             await SettingsService.SaveAsync(_settings);
-            _githubCts = new CancellationTokenSource();
-            GitHubApiResult<GitHubDeviceCodeInfo> code = await GitHubService.StartDeviceFlowAsync(clientId, "repo workflow read:user", _githubCts.Token);
-            if (!code.Ok || code.Data == null)
+            CancelAndDisposeCts(ref _githubCts);
+            CancellationTokenSource flowCts = new CancellationTokenSource();
+            _githubCts = flowCts;
+            try
             {
-                GitHubDeviceCodeText.Text = code.ErrorMessage;
-                return;
+                GitHubApiResult<GitHubDeviceCodeInfo> code = await GitHubService.StartDeviceFlowAsync(clientId, "repo workflow read:user", flowCts.Token);
+                if (!code.Ok || code.Data == null)
+                {
+                    GitHubDeviceCodeText.Text = code.ErrorMessage;
+                    return;
+                }
+                GitHubDeviceCodeText.Text = Loc("Ouvrez ", "Open ") + code.Data.VerificationUri + "\nCode : " + code.Data.UserCode;
+                GitHubApiResult<bool> poll = await GitHubService.PollDeviceFlowTokenAsync(
+                    clientId,
+                    code.Data,
+                    msg => { if (!_isUnloaded && Dispatcher != null) { var _ = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () => GitHubStatusText.Text = msg); } },
+                    flowCts.Token);
+                GitHubStatusText.Text = poll.Ok ? Loc("OAuth Device Flow réussi !", "OAuth Device Flow succeeded!") : poll.ErrorMessage;
             }
-            GitHubDeviceCodeText.Text = Loc("Ouvrez ", "Open ") + code.Data.VerificationUri + "\nCode : " + code.Data.UserCode;
-            GitHubApiResult<bool> poll = await GitHubService.PollDeviceFlowTokenAsync(
-                clientId,
-                code.Data,
-                msg => { var _ = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () => GitHubStatusText.Text = msg); },
-                _githubCts.Token);
-            GitHubStatusText.Text = poll.Ok ? Loc("OAuth Device Flow réussi !", "OAuth Device Flow succeeded!") : poll.ErrorMessage;
+            finally
+            {
+                if (ReferenceEquals(_githubCts, flowCts))
+                {
+                    _githubCts = null;
+                }
+                flowCts.Dispose();
+            }
         }
 
         private async void OnLoadGitHubRepoDataClick(object sender, RoutedEventArgs e)
@@ -3172,6 +3489,15 @@ namespace XenonStudio.Xbox
 
         private async void OnCreateGitHubIssueClick(object sender, RoutedEventArgs e)
         {
+            string targetRepo = (GitHubOwnerBox.Text ?? string.Empty) + "/" + (GitHubRepoBox.Text ?? string.Empty);
+            if (!await EnsurePermissionAsync(
+                "git_operation",
+                targetRepo + " · issue",
+                "Créer une issue GitHub sur le dépôt distant ?",
+                "Create a GitHub issue on the remote repository?"))
+            {
+                return;
+            }
             GitHubApiResult<GitHubIssueInfo> res = await GitHubService.CreateIssueAsync(
                 GitHubOwnerBox.Text,
                 GitHubRepoBox.Text,
@@ -3244,6 +3570,14 @@ namespace XenonStudio.Xbox
         {
             DevicePortalPackageInfo pkg = PortalAppsList.SelectedItem as DevicePortalPackageInfo;
             if (pkg == null) return;
+            if (!await EnsurePermissionAsync(
+                "deploy_operation",
+                "launch · " + pkg.PackageFullName,
+                "Lancer cette application sur Xbox via Device Portal ?",
+                "Launch this app on Xbox via Device Portal?"))
+            {
+                return;
+            }
             DevicePortalOpResult<bool> res = await DevicePortalService.LaunchOrStopAppAsync(
                 PortalUrlBox.Text, PortalAllowSelfSignedCheck.IsChecked == true, true, pkg.PackageFullName, pkg.PackageRelativeId, CancellationToken.None);
             PortalStatusText.Text = res.Message;
@@ -3254,6 +3588,14 @@ namespace XenonStudio.Xbox
         {
             DevicePortalPackageInfo pkg = PortalAppsList.SelectedItem as DevicePortalPackageInfo;
             if (pkg == null) return;
+            if (!await EnsurePermissionAsync(
+                "deploy_operation",
+                "stop · " + pkg.PackageFullName,
+                "Arrêter cette application sur Xbox via Device Portal ?",
+                "Stop this app on Xbox via Device Portal?"))
+            {
+                return;
+            }
             DevicePortalOpResult<bool> res = await DevicePortalService.LaunchOrStopAppAsync(
                 PortalUrlBox.Text, PortalAllowSelfSignedCheck.IsChecked == true, false, pkg.PackageFullName, pkg.PackageRelativeId, CancellationToken.None);
             PortalStatusText.Text = res.Message;

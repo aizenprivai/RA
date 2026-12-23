@@ -17,6 +17,14 @@ namespace XenonStudio.Xbox.Interop
         public string Error { get; set; }
     }
 
+    public sealed class PermissionCheckResult
+    {
+        public bool Ok { get; set; }
+        public string Decision { get; set; }
+        public string Target { get; set; }
+        public string Error { get; set; }
+    }
+
     /// <summary>
     /// Safe P/Invoke boundary to the UWP-compiled Rust core engine (<c>xenon_core.dll</c>).
     /// Never throws unhandled native load errors so the Xenon Cockpit shell can report
@@ -774,6 +782,56 @@ namespace XenonStudio.Xbox.Interop
                 return JsonHelpers.GetString(root, "rendered");
             }
             return null;
+        }
+
+        public static PermissionCheckResult CheckPermission(string kind, string target)
+        {
+            PermissionCheckResult res = new PermissionCheckResult
+            {
+                Ok = false,
+                Decision = string.Empty,
+                Target = target ?? string.Empty
+            };
+            JsonObject req = new JsonObject();
+            JsonHelpers.SetSafeString(req, "command", "permissions.check");
+            JsonObject payload = new JsonObject();
+            JsonHelpers.SetSafeString(payload, "kind", kind ?? string.Empty);
+            JsonHelpers.SetSafeString(payload, "target", target ?? string.Empty);
+            req.SetNamedValue("payload", payload);
+
+            CoreCallResult call = DispatchJson(req.Stringify());
+            res.Error = call.Error;
+            JsonObject root;
+            if (call.Ok && JsonObject.TryParse(call.RawJson, out root))
+            {
+                res.Ok = true;
+                res.Decision = JsonHelpers.GetString(root, "decision", "require_approval");
+                res.Target = JsonHelpers.GetString(root, "target", target ?? string.Empty);
+            }
+            return res;
+        }
+
+        public static CoreCallResult ApplyPermissionPosture(string posture)
+        {
+            JsonObject req = new JsonObject();
+            JsonHelpers.SetSafeString(req, "command", "permissions.posture");
+            JsonObject payload = new JsonObject();
+            JsonHelpers.SetSafeString(payload, "posture", string.IsNullOrWhiteSpace(posture) ? "ask" : posture);
+            req.SetNamedValue("payload", payload);
+            return DispatchJson(req.Stringify());
+        }
+
+        public static CoreCallResult ResetPermission(string kind = null)
+        {
+            JsonObject req = new JsonObject();
+            JsonHelpers.SetSafeString(req, "command", "permissions.reset");
+            JsonObject payload = new JsonObject();
+            if (!string.IsNullOrWhiteSpace(kind))
+            {
+                JsonHelpers.SetSafeString(payload, "kind", kind);
+            }
+            req.SetNamedValue("payload", payload);
+            return DispatchJson(req.Stringify());
         }
 
         public static CoreCallResult DecidePermission(string kind, string choice)
