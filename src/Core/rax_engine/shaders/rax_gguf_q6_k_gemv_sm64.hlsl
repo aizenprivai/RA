@@ -1,7 +1,8 @@
-// RA-X-3.1 Official GGUF Q6_K x Q8_0 GEMV Compute Shader (Shader Model 6.4 — Xbox Series S RDNA 2 DP4A)
+// RA-X-3.2 Exp C: Official GGUF Q6_K x Q8_0 GEMV Compute Shader (Shader Model 6.4 — Xbox Series S RDNA 2 DP4A)
 //
-// 64-weight work distribution (4 threads per 256-weight super-block: 2 halves x 2 16-element quarters):
-//   - On K=4864 (19 super-blocks): 76 work items across 64 threads -> 100% active lanes in iter 0 (vs 29.7%!)
+// Optimizations vs RA-X-3.1:
+//   - Vectorized Load4 for qlA, qlB, qh, scWords, and InputQ8 (8 Load4 calls instead of 32 scalar loads!)
+//   - 64-weight work distribution (4 threads per 256-weight super-block -> 100% active lanes in iter 0 on K=4864)
 //   - WaveActiveSum reduction (zero 6-step LDS barrier tree)
 
 ByteAddressBuffer WeightsQ6_K : register(t0);
@@ -18,15 +19,17 @@ cbuffer GemvParams : register(b0)
 
 groupshared float s_wave[8];
 
-uint load_u32_even(uint byteOff)
+uint4 load_u4_even(uint byteOff)
 {
     uint aligned = byteOff & ~3u;
-    if ((byteOff & 3u) == 0u)
-    {
-        return WeightsQ6_K.Load(aligned);
-    }
-    uint2 pair = WeightsQ6_K.Load2(aligned);
-    return (pair.x >> 16u) | (pair.y << 16u);
+    uint4 a = WeightsQ6_K.Load4(aligned);
+    if ((byteOff & 2u) == 0u) return a;
+    uint b = WeightsQ6_K.Load(aligned + 16u);
+    return uint4(
+        (a.x >> 16u) | (a.y << 16u),
+        (a.y >> 16u) | (a.z << 16u),
+        (a.z >> 16u) | (a.w << 16u),
+        (a.w >> 16u) | (b   << 16u));
 }
 
 uint load_u16_even(uint byteOff)
@@ -63,28 +66,29 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID)
 
     uint tid = gtid.x;
     uint rowBase = row * RowBytes;
-    uint totalItems = BlocksPerRow * 4u; // 4 items of 64 weights per 256-weight super-block
+    uint totalItems = BlocksPerRow * 4u;
     float sum = 0.0f;
 
     [loop]
     for (uint item = tid; item < totalItems; item += 64u)
     {
         uint sb = item >> 2u;
-        uint h = (item >> 1u) & 1u;  // 0 or 1 (128-element half)
-        uint q = item & 1u;          // 0 -> c=0..3 (is=0), 1 -> c=4..7 (is=1)
+        uint h = (item >> 1u) & 1u;
+        uint q = item & 1u;
         uint sbOff = rowBase + sb * 210u;
 
-        uint4 scWords = uint4(
-            load_u32_even(sbOff + 192u),
-            load_u32_even(sbOff + 196u),
-            load_u32_even(sbOff + 200u),
-            load_u32_even(sbOff + 204u));
+        uint4 scWords = load_u4_even(sbOff + 192u);
         float d = f16tof32(load_u16_even(sbOff + 208u));
 
         uint actBaseBlock = sb * 8u;
+        uint cOff = q * 16u;
         uint qlBase = sbOff + h * 64u;
         uint qhBase = sbOff + 128u + h * 32u;
         uint scBase = h * 8u + q;
+
+        uint4 qlA = load_u4_even(qlBase + cOff);
+        uint4 qlB = load_u4_even(qlBase + 32u + cOff);
+        uint4 qhW = load_u4_even(qhBase + cOff);
 
         uint xOff0 = (actBaseBlock + h * 4u + 0u) * 36u;
         uint xOff1 = (actBaseBlock + h * 4u + 1u) * 36u;
@@ -96,27 +100,32 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID)
         float xScale2 = asfloat(InputQ8.Load(xOff2));
         float xScale3 = asfloat(InputQ8.Load(xOff3));
 
+        uint4 x0 = InputQ8.Load4(xOff0 + 4u + cOff);
+        uint4 x1 = InputQ8.Load4(xOff1 + 4u + cOff);
+        uint4 x2 = InputQ8.Load4(xOff2 + 4u + cOff);
+        uint4 x3 = InputQ8.Load4(xOff3 + 4u + cOff);
+
         int d0 = 0, d1 = 0, d2 = 0, d3 = 0;
-        uint cStart = q * 4u;
 
-        [unroll]
-        for (uint k = 0u; k < 4u; ++k)
-        {
-            uint c = cStart + k;
-            uint qlA = load_u32_even(qlBase + c * 4u);
-            uint qlB = load_u32_even(qlBase + 32u + c * 4u);
-            uint qhW = load_u32_even(qhBase + c * 4u);
+        d0 = dot4add_i8packed(pack_q6_4(qlA.x, qhW.x, 0u, 0u), x0.x, d0);
+        d0 = dot4add_i8packed(pack_q6_4(qlA.y, qhW.y, 0u, 0u), x0.y, d0);
+        d0 = dot4add_i8packed(pack_q6_4(qlA.z, qhW.z, 0u, 0u), x0.z, d0);
+        d0 = dot4add_i8packed(pack_q6_4(qlA.w, qhW.w, 0u, 0u), x0.w, d0);
 
-            uint x0 = InputQ8.Load(xOff0 + 4u + c * 4u);
-            uint x1 = InputQ8.Load(xOff1 + 4u + c * 4u);
-            uint x2 = InputQ8.Load(xOff2 + 4u + c * 4u);
-            uint x3 = InputQ8.Load(xOff3 + 4u + c * 4u);
+        d1 = dot4add_i8packed(pack_q6_4(qlB.x, qhW.x, 0u, 2u), x1.x, d1);
+        d1 = dot4add_i8packed(pack_q6_4(qlB.y, qhW.y, 0u, 2u), x1.y, d1);
+        d1 = dot4add_i8packed(pack_q6_4(qlB.z, qhW.z, 0u, 2u), x1.z, d1);
+        d1 = dot4add_i8packed(pack_q6_4(qlB.w, qhW.w, 0u, 2u), x1.w, d1);
 
-            d0 = dot4add_i8packed(pack_q6_4(qlA, qhW, 0u, 0u), x0, d0);
-            d1 = dot4add_i8packed(pack_q6_4(qlB, qhW, 0u, 2u), x1, d1);
-            d2 = dot4add_i8packed(pack_q6_4(qlA, qhW, 4u, 4u), x2, d2);
-            d3 = dot4add_i8packed(pack_q6_4(qlB, qhW, 4u, 6u), x3, d3);
-        }
+        d2 = dot4add_i8packed(pack_q6_4(qlA.x, qhW.x, 4u, 4u), x2.x, d2);
+        d2 = dot4add_i8packed(pack_q6_4(qlA.y, qhW.y, 4u, 4u), x2.y, d2);
+        d2 = dot4add_i8packed(pack_q6_4(qlA.z, qhW.z, 4u, 4u), x2.z, d2);
+        d2 = dot4add_i8packed(pack_q6_4(qlA.w, qhW.w, 4u, 4u), x2.w, d2);
+
+        d3 = dot4add_i8packed(pack_q6_4(qlB.x, qhW.x, 4u, 6u), x3.x, d3);
+        d3 = dot4add_i8packed(pack_q6_4(qlB.y, qhW.y, 4u, 6u), x3.y, d3);
+        d3 = dot4add_i8packed(pack_q6_4(qlB.z, qhW.z, 4u, 6u), x3.z, d3);
+        d3 = dot4add_i8packed(pack_q6_4(qlB.w, qhW.w, 4u, 6u), x3.w, d3);
 
         float qSum = 0.0f;
         qSum += xScale0 * (float)get_i8_from_u4(scWords, scBase + 0u) * (float)d0;

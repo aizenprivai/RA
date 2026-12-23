@@ -710,7 +710,7 @@ private:
         uint32_t dispatchGroups = M;
         if (qtype == RAX_QTYPE_Q4_0) { pso = psoQ4_0.Get(); blocksPerRow = K / 32u; rowBytes = blocksPerRow * 18u; }
         else if (qtype == RAX_QTYPE_Q5_0) { pso = psoQ5_0.Get(); blocksPerRow = K / 32u; rowBytes = blocksPerRow * 22u; }
-        else if (qtype == RAX_QTYPE_Q8_0) { pso = psoQ8_0.Get(); blocksPerRow = K / 32u; rowBytes = blocksPerRow * 34u; }
+        else if (qtype == RAX_QTYPE_Q8_0) { pso = psoQ8_0.Get(); blocksPerRow = K / 32u; rowBytes = blocksPerRow * 34u; dispatchGroups = (M + 1u) / 2u; }
         else if (qtype == RAX_QTYPE_Q4_K) { pso = psoQ4_K.Get(); blocksPerRow = K / 256u; rowBytes = blocksPerRow * 144u; }
         else if (qtype == RAX_QTYPE_Q6_K) { pso = psoQ6_K.Get(); blocksPerRow = K / 256u; rowBytes = blocksPerRow * 210u; }
         const uint32_t consts[4] = { M, K, blocksPerRow, rowBytes };
@@ -768,7 +768,8 @@ private:
         cmdList->SetComputeRootShaderResourceView(1, weightBuffers[static_cast<size_t>(weightHandle)]->GetGPUVirtualAddress());
         cmdList->SetComputeRootShaderResourceView(2, xUploadBuf->GetGPUVirtualAddress());
         cmdList->SetComputeRootUnorderedAccessView(3, yDefaultBuf->GetGPUVirtualAddress());
-        cmdList->Dispatch(M, 1, 1);
+        uint32_t dispatchGroups = (pso == psoQ8_0.Get()) ? ((M + 1u) / 2u) : M;
+        cmdList->Dispatch(dispatchGroups, 1, 1);
 
         D3D12_RESOURCE_BARRIER toCopy{};
         toCopy.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;

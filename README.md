@@ -20,16 +20,18 @@
 
 ---
 
-## Physical Xbox Series S Benchmarks (`RA-X 3.1`, `SraKmd_arden`)
+## Physical Xbox Series S Benchmarks (`RA-X 3.2`, `SraKmd_arden`)
 
-Verified directly on a physical **Xbox Series S (500 GB, Developer Mode, Game designation)** at `ctx=2048` with `D3D_FEATURE_LEVEL_11_0`, **Shader Model 6.4 DP4A**, Wave32/Wave64, Dedicated Compute Queue, UMA, **3,801 MB** GPU budget, **145.2 GB/s** `DEFAULT` heap bandwidth, **Full-GPU Single-Command-List execution**, vectorized Wave32 `Q5_0`/`Q8_0`, 64-weight `Q4_K`/`Q6_K` sub-blocks, `WaveActiveSum`, and parallel zero-barrier `RMSNorm+Q8` (3-run medians):
+Verified directly on a physical **Xbox Series S (500 GB, Developer Mode, Game designation)** at `ctx=2048` with `D3D_FEATURE_LEVEL_11_0`, **Shader Model 6.4 DP4A**, fixed Wave64, Dedicated Compute Queue, UMA, **3,801 MB** GPU budget, **136.4–145.2 GB/s** measured `DEFAULT` heap peak bandwidth, **Full-GPU Single-Command-List execution**, 2-row Wave64 `Q8_0`, vectorized Wave32 `Q5_0`, vectorized `Load4` 64-weight `Q6_K`/`Q4_K`, and parallel zero-barrier `RMSNorm+Q8` (3-run medians):
 
-| Model (Official HuggingFace GGUF) | Engine | Size | GPU Offload | Prefill | Decode | Result |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`Qwen2.5-0.5B-Instruct` (`Q4_K_M`)** | **RA-X 3.1** | 469 MB | **100%** (169/169 mat) | **225.62 tok/s** | **97.84 tok/s** | **PASS (11/11)** |
-| **`Qwen2.5-0.5B-Instruct` (`Q4_K_M`)** | RA-X 3.0 | 469 MB | 100% (169/169 mat) | 101.15 tok/s | 57.27 tok/s | PASS (11/11) |
-| **`Qwen2.5-0.5B-Instruct` (`Q4_K_M`)** | RA-X 2.2 | 469 MB | 100% (169/169 mat) | 41.21 tok/s | 34.29 tok/s | PASS (11/11) |
-| **`Qwen2.5-Coder-1.5B-Instruct` (`Q4_K_M`)** | RA-X 2.2 | 1.04 GB | 100% (197/197 mat) | 18.03 tok/s | 16.36 tok/s | PASS (11/11) |
+| Model (Official HuggingFace GGUF) | Engine | Size | GPU Offload | Prefill | Decode | TTFT | GPU Mem | Peak RAM | Result |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`Qwen2.5-0.5B-Instruct` (`Q4_K_M`)** | **RA-X 3.2** | 469 MB | **100%** (169/169) | **251.81 tok/s** | **104.55 tok/s** | **147 ms** | 446 MB | 1,097 MB | **PASS (11/11)** |
+| **`Qwen2.5-Coder-1.5B-Instruct` (`Q4_K_M`)** | **RA-X 3.2** | 1.04 GB | **100%** (197/197) | **115.44 tok/s** | **59.42 tok/s** | **346 ms** | 1,076 MB | 2,342 MB | **PASS (11/11)** |
+| `Qwen2.5-0.5B-Instruct` (`Q4_K_M`) | RA-X 3.1 | 469 MB | 100% (169/169) | 225.62 tok/s | 97.84 tok/s | 164 ms | 447 MB | 1,097 MB | PASS (11/11) |
+| `Qwen2.5-0.5B-Instruct` (`Q4_K_M`) | RA-X 3.0 | 469 MB | 100% (169/169) | 101.15 tok/s | 57.27 tok/s | 366 ms | 447 MB | 1,097 MB | PASS (11/11) |
+| `Qwen2.5-0.5B-Instruct` (`Q4_K_M`) | RA-X 2.2 | 469 MB | 100% (169/169) | 41.21 tok/s | 34.29 tok/s | — | 390 MB | 1,077 MB | PASS (11/11) |
+| `Qwen2.5-Coder-1.5B-Instruct` (`Q4_K_M`) | RA-X 2.2 | 1.04 GB | 100% (197/197) | 18.03 tok/s | 16.36 tok/s | — | 954 MB | 2,303 MB | PASS (11/11) |
 
 See [docs/RA_X_BENCHMARKS.md](docs/RA_X_BENCHMARKS.md) for full hardware telemetry and test methodology.
 
