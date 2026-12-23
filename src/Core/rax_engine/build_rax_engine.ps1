@@ -25,13 +25,18 @@ $dxc = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filt
     Select-Object -First 1 -ExpandProperty FullName
 if (-not $dxc) { throw "dxc.exe not found." }
 
-Write-Host "[RA-X-2.2] Compiling official GGUF DP4A shaders (Q4_0, Q5_0, Q8_0, Q4_K, Q6_K, cs_6_4)..."
+Write-Host "[RA-X-3.0] Compiling official GGUF DP4A & Full-GPU pipeline shaders (cs_6_4)..."
 $shaders = @(
     @{ File = "rax_gguf_q4_0_gemv_sm64.hlsl"; Var = "g_rax_gguf_q4_0_gemv_sm64_dxil"; Out = "rax_gguf_q4_0_gemv_sm64_dxil.h" },
     @{ File = "rax_gguf_q5_0_gemv_sm64.hlsl"; Var = "g_rax_gguf_q5_0_gemv_sm64_dxil"; Out = "rax_gguf_q5_0_gemv_sm64_dxil.h" },
     @{ File = "rax_gguf_q8_0_gemv_sm64.hlsl"; Var = "g_rax_gguf_q8_0_gemv_sm64_dxil"; Out = "rax_gguf_q8_0_gemv_sm64_dxil.h" },
     @{ File = "rax_gguf_q4_k_gemv_sm64.hlsl"; Var = "g_rax_gguf_q4_k_gemv_sm64_dxil"; Out = "rax_gguf_q4_k_gemv_sm64_dxil.h" },
-    @{ File = "rax_gguf_q6_k_gemv_sm64.hlsl"; Var = "g_rax_gguf_q6_k_gemv_sm64_dxil"; Out = "rax_gguf_q6_k_gemv_sm64_dxil.h" }
+    @{ File = "rax_gguf_q6_k_gemv_sm64.hlsl"; Var = "g_rax_gguf_q6_k_gemv_sm64_dxil"; Out = "rax_gguf_q6_k_gemv_sm64_dxil.h" },
+    @{ File = "rax_rmsnorm_q8_sm64.hlsl";     Var = "g_rax_rmsnorm_q8_sm64_dxil";     Out = "rax_rmsnorm_q8_sm64_dxil.h" },
+    @{ File = "rax_rope_kv_sm64.hlsl";        Var = "g_rax_rope_kv_sm64_dxil";        Out = "rax_rope_kv_sm64_dxil.h" },
+    @{ File = "rax_gqa_attn_sm64.hlsl";       Var = "g_rax_gqa_attn_sm64_dxil";       Out = "rax_gqa_attn_sm64_dxil.h" },
+    @{ File = "rax_quant_swiglu_q8_sm64.hlsl";Var = "g_rax_quant_swiglu_q8_sm64_dxil";Out = "rax_quant_swiglu_q8_sm64_dxil.h" },
+    @{ File = "rax_residual_add_sm64.hlsl";   Var = "g_rax_residual_add_sm64_dxil";   Out = "rax_residual_add_sm64_dxil.h" }
 )
 foreach ($s in $shaders) {
     & $dxc -T cs_6_4 -E main -O3 -Vn $s.Var `

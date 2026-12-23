@@ -64,6 +64,7 @@ public:
     std::string chatFormat = "plain";
 
     bool gpuEnabled = false;
+    bool fullGpuPipeline = false;
     int totalMatrices = 0;
     int gpuOffloadedMatrices = 0;
     uint64_t totalWeightBytes = 0;
@@ -71,6 +72,8 @@ public:
 
     RaxTokenizer tokenizer;
     RaxD3D12Backend gpu;
+    std::vector<RaxGpuLayerDesc> gpuLayers;
+    int gpuOutputNormHandle = -1;
 
     // Weights
     RaxMatrix tokenEmbd;
@@ -86,6 +89,9 @@ public:
     void Unload() {
         loaded = false;
         gpuEnabled = false;
+        fullGpuPipeline = false;
+        gpuLayers.clear();
+        gpuOutputNormHandle = -1;
         totalMatrices = 0;
         gpuOffloadedMatrices = 0;
         totalWeightBytes = 0;
@@ -196,11 +202,51 @@ public:
         keyCache.assign(static_cast<size_t>(nLayers) * maxCtx * kvDim, 0.0f);
         valCache.assign(static_cast<size_t>(nLayers) * maxCtx * kvDim, 0.0f);
 
+        // RA-X-3.0: If 100% of layer matrices + LM head are GPU-resident, initialize Single-Command-List Full-GPU pipeline!
+        const RaxMatrix& headMatRef = tiedOutputWeight ? tokenEmbd : outputWeight;
+        bool allOnGpu = gpuEnabled && headMatRef.gpuHandle >= 0 &&
+                        headDim <= 256u && (dim & 31u) == 0u && (hiddenDim & 31u) == 0u;
+        for (uint32_t l = 0; allOnGpu && l < nLayers; ++l) {
+            const RaxLayerWeights& lw = layers[l];
+            if (lw.wq.gpuHandle < 0 || lw.wk.gpuHandle < 0 || lw.wv.gpuHandle < 0 || lw.wo.gpuHandle < 0 ||
+                lw.wGate.gpuHandle < 0 || lw.wUp.gpuHandle < 0 || lw.wDown.gpuHandle < 0) {
+                allOnGpu = false;
+            }
+        }
+        if (allOnGpu) {
+            std::string fgErr;
+            gpuLayers.resize(nLayers);
+            bool uploadOk = true;
+            for (uint32_t l = 0; l < nLayers && uploadOk; ++l) {
+                const RaxLayerWeights& lw = layers[l];
+                RaxGpuLayerDesc& gd = gpuLayers[l];
+                gd.attnNorm = gpu.UploadWeightRaw(reinterpret_cast<const uint8_t*>(lw.attnNorm.data()), lw.attnNorm.size() * sizeof(float), fgErr);
+                gd.ffnNorm = gpu.UploadWeightRaw(reinterpret_cast<const uint8_t*>(lw.ffnNorm.data()), lw.ffnNorm.size() * sizeof(float), fgErr);
+                if (gd.attnNorm < 0 || gd.ffnNorm < 0) { uploadOk = false; break; }
+                if (lw.bq.size() == dim) gd.bq = gpu.UploadWeightRaw(reinterpret_cast<const uint8_t*>(lw.bq.data()), lw.bq.size() * sizeof(float), fgErr);
+                if (lw.bk.size() == kvDim) gd.bk = gpu.UploadWeightRaw(reinterpret_cast<const uint8_t*>(lw.bk.data()), lw.bk.size() * sizeof(float), fgErr);
+                if (lw.bv.size() == kvDim) gd.bv = gpu.UploadWeightRaw(reinterpret_cast<const uint8_t*>(lw.bv.data()), lw.bv.size() * sizeof(float), fgErr);
+                gd.wq = lw.wq.gpuHandle; gd.wqType = static_cast<uint32_t>(lw.wq.type); gd.wqM = lw.wq.rows; gd.wqK = lw.wq.cols;
+                gd.wk = lw.wk.gpuHandle; gd.wkType = static_cast<uint32_t>(lw.wk.type); gd.wkM = lw.wk.rows; gd.wkK = lw.wk.cols;
+                gd.wv = lw.wv.gpuHandle; gd.wvType = static_cast<uint32_t>(lw.wv.type); gd.wvM = lw.wv.rows; gd.wvK = lw.wv.cols;
+                gd.wo = lw.wo.gpuHandle; gd.woType = static_cast<uint32_t>(lw.wo.type); gd.woM = lw.wo.rows; gd.woK = lw.wo.cols;
+                gd.wGate = lw.wGate.gpuHandle; gd.wGateType = static_cast<uint32_t>(lw.wGate.type); gd.wGateM = lw.wGate.rows; gd.wGateK = lw.wGate.cols;
+                gd.wUp = lw.wUp.gpuHandle; gd.wUpType = static_cast<uint32_t>(lw.wUp.type); gd.wUpM = lw.wUp.rows; gd.wUpK = lw.wUp.cols;
+                gd.wDown = lw.wDown.gpuHandle; gd.wDownType = static_cast<uint32_t>(lw.wDown.type); gd.wDownM = lw.wDown.rows; gd.wDownK = lw.wDown.cols;
+            }
+            if (uploadOk) {
+                gpuOutputNormHandle = gpu.UploadWeightRaw(reinterpret_cast<const uint8_t*>(outputNorm.data()), outputNorm.size() * sizeof(float), fgErr);
+                if (gpuOutputNormHandle >= 0 && gpu.InitFullGpuGraph(dim, hiddenDim, kvDim, nLayers, maxCtx, vocabSize, fgErr)) {
+                    fullGpuPipeline = true;
+                }
+            }
+        }
+
         loaded = true;
         return true;
     }
 
-    bool ForwardToken(int32_t tokenId, uint32_t pos, std::string& err) {
+    bool ForwardToken(int32_t tokenId, uint32_t pos, std::string& err, bool computeLogits = true) {
         if (!loaded || pos >= maxCtx) {
             err = "Model not loaded or context exceeded";
             return false;
@@ -209,6 +255,16 @@ public:
 
         // 1. Token embedding lookup
         ReadRowAsF32(tokenEmbd, static_cast<uint32_t>(tokenId), x.data());
+
+        // Fast path: RA-X-3.0 Full-GPU Single-Command-List execution (1 GPU submit per token!)
+        if (fullGpuPipeline) {
+            const RaxMatrix& headMat = tiedOutputWeight ? tokenEmbd : outputWeight;
+            return gpu.ForwardTokenFullGpu(
+                x.data(), dim, hiddenDim, nHeads, nKvHeads, headDim, kvDim, maxCtx, pos,
+                rmsEps, ropeTheta, useNeoxRope, gpuLayers, gpuOutputNormHandle,
+                headMat.gpuHandle, static_cast<uint32_t>(headMat.type), vocabSize,
+                computeLogits, logits.data(), err);
+        }
 
         const uint32_t kvMul = nHeads / nKvHeads;
 
@@ -279,10 +335,12 @@ public:
             for (uint32_t i = 0; i < dim; ++i) x[i] += xb[i];
         }
 
-        // 3. Final RMSNorm & LM Head
-        RmsNorm(x.data(), x.data(), outputNorm.data(), dim, rmsEps);
-        const RaxMatrix& headMat = tiedOutputWeight ? tokenEmbd : outputWeight;
-        if (!MatVec(headMat, x.data(), logits.data(), err)) return false;
+        // 3. Final RMSNorm & LM Head (skipped on non-final prefill tokens!)
+        if (computeLogits) {
+            RmsNorm(x.data(), x.data(), outputNorm.data(), dim, rmsEps);
+            const RaxMatrix& headMat = tiedOutputWeight ? tokenEmbd : outputWeight;
+            if (!MatVec(headMat, x.data(), logits.data(), err)) return false;
+        }
         return true;
     }
 
@@ -346,7 +404,8 @@ public:
 
         uint32_t pos = 0;
         for (size_t i = 0; i < promptIds.size(); ++i) {
-            if (!ForwardToken(promptIds[i], pos, err)) return false;
+            bool isLastPromptTok = (i + 1 == promptIds.size());
+            if (!ForwardToken(promptIds[i], pos, err, isLastPromptTok)) return false;
             pos++;
         }
         QueryPerformanceCounter(&t1);
