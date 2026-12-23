@@ -932,7 +932,7 @@
                                     <Button Content="Chercher" Style="{StaticResource RaSubtleChipButtonStyle}" Click="OnToggleFindBarClick" />
                                     <Button Content="Formater" Style="{StaticResource RaSubtleChipButtonStyle}" Click="OnFormatCodeClick" />
                                     <Button Content="Symboles" Style="{StaticResource RaSubtleChipButtonStyle}" Click="OnToggleSymbolsClick" />
-                                    <Button Content="{ }" Style="{StaticResource RaSubtleChipButtonStyle}" Click="OnMatchBracketClick" />
+                                    <Button Content="{}{ }" Style="{StaticResource RaSubtleChipButtonStyle}" Click="OnMatchBracketClick" />
                                 </StackPanel>
                             </Border>
 
