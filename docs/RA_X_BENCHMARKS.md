@@ -59,6 +59,28 @@
 - **Observed throughput (single desktop run)**: `prefill 12.0 tok/s` · `decode 10.7 tok/s` · `chatml` · `D3D12 DP4A`.
 - **Honest note**: The answer is a fluent generic model response (not a claim of factual accuracy about RA-X). This is a **desktop Intel UHD** measurement only; no Xbox Series S runtime measurement exists yet.
 
-### Run 4 — Xbox Series S Developer Mode (`Pending`)
-- **Validation harness ready (`2026-12-23`)**: Local Release x64 `.NET Native` MSIX compiled (`TargetPlatformVersion=10.0.26100.0`) and verified to package `xenon_core.dll` (`777,728` B), `rax_probe.dll` (`93,696` B), and `rax_engine.dll` (`200,192` B). `RaxValidationService` + `scripts/xbox_validate.py` automate model upload, real GPU generation, and JSON evidence capture; prefill/decode ms and prefill tok/s are now streamed through `rax_engine.dll` and parsed by the C# bridge.
-- **Status**: **Awaiting Xbox validation** — deploy CI MSIX containing `rax_probe.dll` and `rax_engine.dll` and inspect `Console & Build → Diagnostics` on physical Xbox Series S hardware (verify both App Mode and Game Mode budgets, `DEFAULT` vs `UPLOAD` UMA ratio, SM 6.4+ DP4A parity for Q4_0/Q5_0/Q8_0/Q4_K/Q6_K, real GGUF throughput, and Q4_0 GEMV bandwidth against the `xllama` 143 GB/s reference ceiling).
+### Run 4 — Physical Xbox Series S Developer Mode (`2026-12-23`, **TESTED ON PHYSICAL XBOX SERIES S**)
+- **Environment**: Physical **Xbox Series S (500 GB)** · Developer Mode · **Game Designation** (`Windows.Xbox`, `Microsoft Windows NT 10.0.26100.0`, `app_limit_mb = 5120`, `gpu_budget_mb = 3801`).
+- **Adapter**: **`SraKmd_arden`** (AMD RDNA 2, `VendorId=5140`, `DeviceId=53248`, `UMA=true`, `CacheCoherentUMA=true`, `dedicated_compute_queue=true`, Wave 64, Root Sig 1.1, Binding Tier 3, Heap Tier 2).
+- **Critical Xbox UWP Discovery**: `SraKmd_arden` rejects `D3D_FEATURE_LEVEL_12_0` and `11_1` with `0x887A0004` (`DXGI_ERROR_UNSUPPORTED`) under Xbox UWP, and requires `D3D_FEATURE_LEVEL_11_0` for `D3D12CreateDevice` (`max_feature_level = 11.0`), while exposing **Shader Model 6.4 (`dot4add_i8packed` DP4A)**.
+
+#### A. Live Xbox Series S Hardware & Kernel Probe (`rax_probe.dll`, `RA-X-1.1`)
+| Metric (Physical Xbox Series S) | Measured Value |
+| :--- | :--- |
+| Shader Model / DP4A | **`6.4`** (`supports_dp4a = true`, `wave_ops = true`, 64 lanes) |
+| GPU Memory Budget | **`3,801 MB`** (Game Mode) |
+| Compute Round-Trip Latency | **`55.05–56.38 µs`** median |
+| `DEFAULT` vs `UPLOAD` Heap Bandwidth (32 MB) | **`143.62–145.24 GB/s`** vs **`52.20–52.48 GB/s`** (**2.78× faster in `DEFAULT`**) |
+| Q4_0 × Q8_0 DP4A GEMV (`4096×4096`) | **`81.71–81.86 GB/s`** / **`261.95 GFLOP/s`** (`q4_parity_ok = true`, `max_abs_err = 0.000011`, **68.6× vs 1T CPU `1.19 GB/s`**) |
+| Q4_K × Q8_0 DP4A GEMV (`4096×4096`) | **`87.05–89.36 GB/s`** / **`238.30 GFLOP/s`** (`q4k_parity_ok = true`, `max_abs_err = 0.000013`) |
+| Fused RMSNorm + Mul (`512×4096`) | **`77.44–80.71 GB/s`** (`rmsnorm_mul_parity_ok = true`) |
+| Fused SwiGLU (`2M elements`) | **`120.93–131.24 GB/s`** (`swiglu_parity_ok = true`) |
+
+#### B. Real Pretrained LLM GPU Inference on Physical Xbox Series S (`rax_engine.dll`, `RA-X-2.2`, `ctx=2048`)
+| Model (Official HuggingFace GGUF) | Size | GPU Offload (`SraKmd_arden`) | Prefill | Decode | TTFT | GPU Usage | Peak Private RAM | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`Qwen2.5-0.5B-Instruct` (`Q4_K_M`)** | 468.6 MB | **100%** (169/169 mat) | **39.94–41.21 tok/s** | **33.74–34.29 tok/s** | 1,301 ms | 390 MB / 3,801 MB | 1,077 MB / 5,120 MB | **PASS (11/11)** |
+| **`Qwen2.5-Coder-1.5B-Instruct` (`Q4_K_M`)** | 1.04 GB | **100%** (197/197 mat) | **18.03 tok/s** | **16.36 tok/s** | 2,828 ms | 954 MB / 3,801 MB | 2,303 MB / 5,120 MB | **PASS (11/11)** |
+
+- **Xbox Series S Verdict**: `Qwen2.5-Coder-1.5B-Instruct (Q4_K_M)` is the recommended sweet-spot model for coding & general use on Xbox Series S (**16.36 tok/s**, 100% GPU, <45% of Game-Mode RAM); `Qwen2.5-0.5B-Instruct (Q4_K_M)` is the recommended ultra-fast chat model (**34.29 tok/s**).
+- **Xbox Series X Note**: Series X compatibility profiles (~10 GB RAM / ~8+ GB GPU) are marked **estimated** until physically tested on a Series X console.

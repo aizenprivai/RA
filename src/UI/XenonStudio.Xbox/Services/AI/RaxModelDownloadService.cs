@@ -89,11 +89,11 @@ namespace XenonStudio.Xbox.Services.AI
                     RepoId = "Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF",
                     FileName = "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
                     DownloadUrl = "https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
-                    ApproxSizeMb = 986,
+                    ApproxSizeMb = 1065,
                     Quantization = "Q4_K_M",
-                    SeriesSFit = "Recommandé (Game Mode)",
+                    SeriesSFit = "Vérifié (16.4 tok/s GPU)",
                     SeriesXFit = "Excellent (est.)",
-                    BenchmarkNote = "Code & Chat"
+                    BenchmarkNote = "Meilleur équilibre Code Series S"
                 },
                 new RaxCatalogModel
                 {
